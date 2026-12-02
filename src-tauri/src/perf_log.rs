@@ -74,7 +74,7 @@ impl PerfSpan {
 
     fn emit(&self, stage: &str, micros: u128) {
         let entry = format!(
-            "[{}] event=timing scope={} stage={} elapsedMs={:.2} subject=\"{}\"",
+            "[{}] event=timing scope={} stage={} elapsedMs={:.2} subject=\"{}\"\n",
             now_rfc3339(),
             self.scope,
             stage,
@@ -103,7 +103,7 @@ pub fn log_payload_size(scope: &'static str, subject: &str, bytes: usize) {
         return;
     }
     let entry = format!(
-        "[{}] event=timing scope={} stage=payload bytes={} subject=\"{}\"",
+        "[{}] event=timing scope={} stage=payload bytes={} subject=\"{}\"\n",
         now_rfc3339(),
         scope,
         bytes,

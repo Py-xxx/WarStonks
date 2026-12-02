@@ -224,6 +224,11 @@ pub(crate) fn ensure_price_book_schema(connection: &Connection) -> Result<()> {
 /// an item known only to history stores an empty one. Nothing reads that field — the app keys on
 /// (item_key, variant_key) — and resolving it would mean opening the catalogue here purely to
 /// populate something unused.
+///
+/// The `{stats_filter}` / `{hist_filter}` slots exist because **SQLite will not push an outer
+/// `WHERE` down into a window-function CTE**. Filtering one item at the bottom ranked every row of
+/// both tables first: ~2 s per call on a 388k + 730k row database, inside every market lookup.
+/// See `latest_samples_sql`.
 const LATEST_SAMPLES_SQL: &str = "
     WITH stats_ranked AS (
       SELECT item_key, variant_key, slug, domain_key, source_kind,
@@ -233,7 +238,7 @@ const LATEST_SAMPLES_SQL: &str = "
                ORDER BY bucket_at DESC
              ) AS rn
       FROM statistics_cache
-      WHERE source_kind IN ('closed', 'live_buy')
+      WHERE source_kind IN ('closed', 'live_buy'){stats_filter}
     ),
     stats AS (
       SELECT
@@ -259,7 +264,7 @@ const LATEST_SAMPLES_SQL: &str = "
                PARTITION BY item_key, variant_key, order_type
                ORDER BY day DESC
              ) AS rn
-      FROM price_history_daily
+      FROM price_history_daily{hist_filter}
     ),
     hist AS (
       SELECT
@@ -292,8 +297,22 @@ const LATEST_SAMPLES_SQL: &str = "
     FROM keys
     LEFT JOIN stats ON stats.item_key = keys.item_key AND stats.variant_key = keys.variant_key
     LEFT JOIN hist ON hist.item_key = keys.item_key AND hist.variant_key = keys.variant_key
-    WHERE 1 = 1
 ";
+
+/// The sample query for the whole book, or for one (item, variant) bound as `?1`, `?2`.
+fn latest_samples_sql(single_item: bool) -> String {
+    let (stats_filter, hist_filter) = if single_item {
+        (
+            " AND item_key = ?1 AND variant_key = ?2",
+            " WHERE item_key = ?1 AND variant_key = ?2",
+        )
+    } else {
+        ("", "")
+    };
+    LATEST_SAMPLES_SQL
+        .replace("{stats_filter}", stats_filter)
+        .replace("{hist_filter}", hist_filter)
+}
 
 /// One item's samples as read back out of the pivot above.
 struct SampledItem {
@@ -316,10 +335,10 @@ fn sample_from_columns(
 fn read_sampled_items(connection: &Connection, filter: Option<(&str, &str)>) -> Result<Vec<SampledItem>> {
     let (sql, bound): (String, Vec<String>) = match filter {
         Some((item_key, variant_key)) => (
-            format!("{LATEST_SAMPLES_SQL} AND keys.item_key = ?1 AND keys.variant_key = ?2"),
+            latest_samples_sql(true),
             vec![item_key.to_string(), variant_key.to_string()],
         ),
-        None => (LATEST_SAMPLES_SQL.to_string(), Vec::new()),
+        None => (latest_samples_sql(false), Vec::new()),
     };
 
     let mut statement = connection.prepare(&sql).context("failed to prepare the price sample query")?;
@@ -743,6 +762,40 @@ mod tests {
                 params![format!("key-{slug}"), slug, domain, kind, bucket_at, volume, median],
             )
             .expect("insert");
+    }
+
+    /// Guards the latency, not the result: a single-item refresh that scans either source table
+    /// is the 8-second market lookup again.
+    #[test]
+    fn single_item_refresh_seeks_instead_of_scanning_the_source_tables() {
+        let connection = statistics_fixture();
+        connection
+            .execute_batch(
+                "CREATE INDEX idx_statistics_cache_lookup
+                   ON statistics_cache (item_key, variant_key, domain_key, source_kind, bucket_at DESC);",
+            )
+            .expect("index");
+        ensure_price_book_schema(&connection).expect("schema");
+
+        let mut statement = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", latest_samples_sql(true)))
+            .expect("plan");
+        let plan: Vec<String> = statement
+            .query_map(params!["key", "base"], |row| row.get(3))
+            .expect("rows")
+            .flatten()
+            .collect();
+
+        for table in ["statistics_cache", "price_history_daily"] {
+            assert!(
+                plan.iter().any(|line| line.starts_with(&format!("SEARCH {table} "))),
+                "{table} is not searched by key: {plan:#?}"
+            );
+            assert!(
+                !plan.iter().any(|line| line.starts_with(&format!("SCAN {table}"))),
+                "{table} is scanned: {plan:#?}"
+            );
+        }
     }
 
     #[test]
