@@ -2212,8 +2212,8 @@ pub(crate) enum WfstatFallback {
 /// into "a few more per-item fetches", never into wrong data.
 ///
 /// Every fallback is a stand-in, never a new source of truth: the cache is refreshed on each
-/// successful fetch, and any build that used a fallback is still reported stale, so the next
-/// launch tries live again.
+/// successful fetch, and any build that used a fallback is still reported stale. That is not
+/// persisted, though: a later launch only rebuilds for the reasons in `catalog_v2_needs_rebuild`.
 fn acquire_wfstat_items(
     cache_path: Option<&Path>,
     seed_path: Option<&Path>,
@@ -2492,6 +2492,9 @@ fn build_catalog_v2_with_progress(
 /// freshness" rather than "definitely stale" — forcing a rebuild we can't complete anyway, on
 /// top of whatever already has the network struggling, would only make a bad moment worse.
 ///
+/// A catalog without relic reward tables is rebuilt on the same terms: it is a local fact, and
+/// nothing else would ever replace it until WFM's item list happened to change.
+///
 /// A schema-version mismatch always forces a rebuild regardless of the collection hash or
 /// network reachability — it's a purely local fact (no fetch required to know the on-disk file
 /// predates the current `initialize_schema`), so there's no case where it's safe to defer.
@@ -2500,8 +2503,9 @@ fn catalog_v2_needs_rebuild(
     latest_collection_hash: Option<&str>,
     stored_collection_hash: Option<&str>,
     stored_schema_version: Option<&str>,
+    lacks_relic_rewards: bool,
 ) -> bool {
-    if !file_exists {
+    if !file_exists || lacks_relic_rewards {
         return true;
     }
     if stored_schema_version != Some(CATALOG_V2_SCHEMA_VERSION) {
@@ -2512,6 +2516,26 @@ fn catalog_v2_needs_rebuild(
         (None, _) => false,
         (Some(_), None) => true,
     }
+}
+
+/// Relics in the catalog and not one reward table means it was built without WFStat's relic
+/// data. Such a build succeeds, and then Relic ROI and What To Farm Now come up empty with
+/// nothing to say why: the scan finds every relic and no drops for any of them.
+fn catalog_lacks_relic_rewards(path: &Path) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    let Ok(connection) = Connection::open(path) else {
+        return false;
+    };
+    connection
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM items WHERE item_family = 'relic')
+                AND NOT EXISTS (SELECT 1 FROM wfstat_relic_variants)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(false)
 }
 
 fn read_stored_collection_hash(path: &Path) -> Option<String> {
@@ -2666,8 +2690,9 @@ fn log_catalog_v2_build_result(
     // failure reason was discarded instead of surfaced. It must never be quiet again: a catalog
     // with zero enrichment matches is a symptom, not a successful outcome, even though the build
     // itself did not fail.
-    // Either way the build is reported stale, so the next launch tries live again — but the two
-    // cases are logged apart because they are not remotely equally bad.
+    // Either way the build is reported stale, but the cases are logged apart because they are not
+    // remotely equally bad. With no payload at all there are no relic rewards, which the next
+    // launch notices (`catalog_lacks_relic_rewards`) and rebuilds.
     let wfstat_stale = wfstat_degraded.is_some();
     if let Some(degraded) = wfstat_degraded {
         let message = match degraded.fallback {
@@ -2864,11 +2889,21 @@ pub fn initialize_catalog_v2_on_startup(app: &tauri::AppHandle) -> Result<Startu
         let stored_collection_hash = read_stored_collection_hash(&final_path);
         let stored_schema_version = read_stored_schema_version(&final_path);
         let file_exists = final_path.exists();
+        let lacks_relic_rewards = catalog_lacks_relic_rewards(&final_path);
+        if lacks_relic_rewards {
+            log_feature_event_best_effort(
+                app,
+                "catalog-v2",
+                "relic-rewards-missing",
+                "The item catalog has relics but no relic reward tables, so it will be rebuilt.",
+            );
+        }
         let need_rebuild = catalog_v2_needs_rebuild(
             file_exists,
             latest_collection_hash.as_deref(),
             stored_collection_hash.as_deref(),
             stored_schema_version.as_deref(),
+            lacks_relic_rewards,
         );
 
         if !need_rebuild {
@@ -3701,24 +3736,46 @@ mod tests {
     // catalog silently never updates. Both are real regressions the boot sequence would hide.
 
     #[test]
+    fn a_catalog_with_relics_and_no_reward_tables_is_detected() {
+        let path = std::env::temp_dir()
+            .join(format!("warstonks-relic-rewards-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert!(!catalog_lacks_relic_rewards(&path), "no file is the first-install path");
+
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE items (item_family TEXT);
+                 CREATE TABLE wfstat_relic_variants (item_key TEXT);
+                 INSERT INTO items VALUES ('relic');",
+            )
+            .unwrap();
+        assert!(catalog_lacks_relic_rewards(&path));
+
+        connection.execute("INSERT INTO wfstat_relic_variants VALUES ('a')", []).unwrap();
+        assert!(!catalog_lacks_relic_rewards(&path));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn rebuild_decision_covers_every_case() {
         const V: Option<&str> = Some(CATALOG_V2_SCHEMA_VERSION);
 
         // No file at all: nothing to reuse, must build regardless of hash state.
-        assert!(catalog_v2_needs_rebuild(false, Some("a"), None, V));
-        assert!(catalog_v2_needs_rebuild(false, None, None, V));
+        assert!(catalog_v2_needs_rebuild(false, Some("a"), None, V, false));
+        assert!(catalog_v2_needs_rebuild(false, None, None, V, false));
 
         // File exists, WFM reachable, hash changed: WFM's own item collection actually moved.
-        assert!(catalog_v2_needs_rebuild(true, Some("new"), Some("old"), V));
+        assert!(catalog_v2_needs_rebuild(true, Some("new"), Some("old"), V, false));
         // File exists, WFM reachable, hash unchanged: nothing to do.
-        assert!(!catalog_v2_needs_rebuild(true, Some("same"), Some("same"), V));
+        assert!(!catalog_v2_needs_rebuild(true, Some("same"), Some("same"), V, false));
         // File exists, WFM unreachable: can't confirm either way — keep what we have rather than
         // force a rebuild we can't complete.
-        assert!(!catalog_v2_needs_rebuild(true, None, Some("old"), V));
-        assert!(!catalog_v2_needs_rebuild(true, None, None, V));
+        assert!(!catalog_v2_needs_rebuild(true, None, Some("old"), V, false));
+        assert!(!catalog_v2_needs_rebuild(true, None, None, V, false));
         // File exists but predates this check (no recorded hash) even though WFM IS reachable:
         // rebuild once to backfill it, so every launch after this one can fast-skip correctly.
-        assert!(catalog_v2_needs_rebuild(true, Some("new"), None, V));
+        assert!(catalog_v2_needs_rebuild(true, Some("new"), None, V, false));
 
         // Schema version mismatch always forces a rebuild, even when the hash matches and even
         // when WFM is unreachable — this is exactly the bug this check exists to catch (an
@@ -3727,10 +3784,15 @@ mod tests {
             true,
             Some("same"),
             Some("same"),
-            Some("0")
+            Some("0"),
+            false
         ));
-        assert!(catalog_v2_needs_rebuild(true, None, Some("old"), Some("0")));
-        assert!(catalog_v2_needs_rebuild(true, None, Some("old"), None));
+        assert!(catalog_v2_needs_rebuild(true, None, Some("old"), Some("0"), false));
+        assert!(catalog_v2_needs_rebuild(true, None, Some("old"), None, false));
+
+        // No relic reward tables: rebuild even though hash and schema both match.
+        assert!(catalog_v2_needs_rebuild(true, Some("same"), Some("same"), V, true));
+        assert!(catalog_v2_needs_rebuild(true, None, Some("old"), V, true));
     }
 
     #[test]

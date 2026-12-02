@@ -9673,6 +9673,16 @@ fn build_arbitrage_scanner_inner(
         if was_stopped {
             Vec::new()
         } else {
+            // A relic without a reward table is passed over silently, so a catalog with none at
+            // all would otherwise finish as a successful scan of zero relics.
+            if relic_entries.is_empty() && !relic_roots.is_empty() {
+                skipped_entry_count += 1;
+                runtime.skipped_entry_count = skipped_entry_count;
+                skipped_entries.push(ScannerSkippedEntry {
+                    name: "Relic ROI".to_string(),
+                    reason: "The item catalog has no relic reward tables. Restart WarStonks to rebuild it, then scan again.".to_string(),
+                });
+            }
             relic_entries.sort_by(|left, right| {
                 let right_score = right
                     .refinements
