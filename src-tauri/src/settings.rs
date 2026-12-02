@@ -1257,6 +1257,10 @@ pub fn save_alecaframe_settings(
         )
     })?;
 
+    if !settings.alecaframe.enabled {
+        crate::alecaframe::forget_saved_inventory(&app);
+    }
+
     Ok(settings)
 }
 

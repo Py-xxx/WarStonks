@@ -11766,7 +11766,7 @@ fn fetch_owned_relic_inventory_rows(app: &tauri::AppHandle) -> Result<Vec<OwnedR
     // Sourced from AlecaFrame's local app data rather than its API: same numbers, no network
     // request, and it carries every refinement rather than the API's narrower view.
     let inventory = crate::alecaframe::load_inventory_for_internal_use(app)?.ok_or_else(|| {
-        anyhow!("Turn on AlecaFrame app data in Settings to read your owned relics.")
+        anyhow!("No AlecaFrame inventory to read yet. Check that app data is on in Settings and open Warframe.")
     })?;
 
     let mut aggregates = BTreeMap::<(String, String), OwnedRelicRefinementCounts>::new();

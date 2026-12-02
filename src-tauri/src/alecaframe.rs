@@ -13,13 +13,14 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tauri::Manager;
 
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 
@@ -501,6 +502,7 @@ pub fn read_alecaframe_inventory(
         .map(|settings| settings.alecaframe.enabled)
         .unwrap_or(false);
     if !enabled {
+        forget_saved_inventory(&app);
         return Ok(None);
     }
 
@@ -511,8 +513,9 @@ pub fn read_alecaframe_inventory(
         return Ok(None);
     };
 
-    let blob = std::fs::read(path).map_err(|error| error.to_string())?;
-    let json = decrypt_last_data(&blob).map_err(|error| error.to_string())?;
+    let (json, source) = read_payload(&app, path)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| NO_INVENTORY_YET.to_string())?;
     let directory = path.parent().unwrap_or(Path::new("."));
 
     // Without the catalog every item would read as untradable and the inventory would come
@@ -520,9 +523,111 @@ pub fn read_alecaframe_inventory(
     let catalog = crate::item_catalog_v2::open_catalog_v2_from_remembered_path()
         .ok_or_else(|| "Item catalog is not ready yet — try again once startup finishes.".to_string())?;
 
-    parse_against_catalog(&app, &json, directory, &catalog)
+    parse_against_catalog(&app, &json, source, directory, &catalog)
         .map(Some)
         .map_err(|error| error.to_string())
+}
+
+/// The last copy of `lastData.dat` that held an inventory, kept in our app data folder and left
+/// encrypted exactly as AlecaFrame wrote it.
+const SAVED_INVENTORY_FILE: &str = "alecaframe-last-inventory.dat";
+
+const NO_INVENTORY_YET: &str =
+    "AlecaFrame hasn’t loaded your inventory yet. Open Warframe and wait a moment.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PayloadSource {
+    AlecaFrame,
+    SavedCopy,
+}
+
+fn has_inventory(json: &str) -> Result<bool> {
+    let root: Value =
+        serde_json::from_str(json).context("decrypted AlecaFrame payload is not valid JSON")?;
+    Ok(STACK_BUCKETS.iter().copied().chain(["Upgrades"]).any(|bucket| {
+        root.get(bucket).and_then(Value::as_array).is_some_and(|entries| !entries.is_empty())
+    }))
+}
+
+/// Chooses what to read: AlecaFrame's file, or the saved copy while that file holds no inventory.
+///
+/// AlecaFrame writes a valid, decryptable `lastData.dat` with **no inventory in it** until it has
+/// fetched one. Reading that as the truth emptied every inventory tab and saved zero relics over
+/// the relic cache. `None` means there is nothing to read yet, which is not the same as owning
+/// nothing.
+///
+/// A file that fails to decrypt or parse stays an error: falling back there would hide a rotated
+/// key behind old data forever.
+fn payload_with_fallback(
+    blob: &[u8],
+    saved_path: Option<&Path>,
+    decrypt: impl Fn(&[u8]) -> Result<String>,
+) -> Result<Option<(String, PayloadSource)>> {
+    let json = decrypt(blob)?;
+    if has_inventory(&json)? {
+        if let Some(path) = saved_path {
+            // Best-effort: failing to save the copy must not fail the read of a good file.
+            let _ = save_copy(path, blob);
+        }
+        return Ok(Some((json, PayloadSource::AlecaFrame)));
+    }
+
+    Ok(saved_path
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|saved| decrypt(&saved).ok())
+        .filter(|saved| has_inventory(saved).unwrap_or(false))
+        .map(|saved| (saved, PayloadSource::SavedCopy)))
+}
+
+fn save_copy(path: &Path, blob: &[u8]) -> std::io::Result<()> {
+    // The tab, the wallet and the background sync can all read at once.
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    if std::fs::read(path).is_ok_and(|saved| saved == blob) {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temporary = path.with_extension("tmp");
+    std::fs::write(&temporary, blob)?;
+    std::fs::rename(&temporary, path)
+}
+
+fn saved_inventory_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|directory| directory.join(SAVED_INVENTORY_FILE))
+}
+
+/// Turning AlecaFrame off means we stop holding its data, not merely stop reading it.
+pub(crate) fn forget_saved_inventory(app: &tauri::AppHandle) {
+    if let Some(path) = saved_inventory_path(app) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn read_payload(
+    app: &tauri::AppHandle,
+    source: &Path,
+) -> Result<Option<(String, PayloadSource)>> {
+    let blob = std::fs::read(source)?;
+    let payload =
+        payload_with_fallback(&blob, saved_inventory_path(app).as_deref(), decrypt_last_data)?;
+    if payload.is_none() {
+        log_read_if_changed(app, "AlecaFrame's file has no inventory and there is no saved copy");
+    }
+    Ok(payload)
+}
+
+/// The inventory tab polls every few seconds, so only a changed summary is worth a line.
+fn log_read_if_changed(app: &tauri::AppHandle, summary: &str) {
+    static LAST_SUMMARY: Mutex<Option<String>> = Mutex::new(None);
+    if let Ok(mut last) = LAST_SUMMARY.lock() {
+        if last.as_deref() != Some(summary) {
+            crate::error_log::log_feature_event_best_effort(app, "alecaframe", "inventory-read", summary);
+            *last = Some(summary.to_string());
+        }
+    }
 }
 
 /// What one read kept, so an empty tab can be told apart from an empty inventory after the fact.
@@ -530,12 +635,17 @@ fn describe_read(
     inventory: &AlecaframeInventory,
     unresolved_relic_stacks: usize,
     lookup_error: Option<&str>,
+    source: PayloadSource,
 ) -> String {
     let count = |category: ItemCategory| {
         inventory.items.iter().filter(|item| item.category == category).count()
     };
     format!(
-        "kept prime_parts={} mods={} arcanes={} relics={}; unresolved stacks={} (relics={}); first catalog error: {}",
+        "read {}: kept prime_parts={} mods={} arcanes={} relics={}; unresolved stacks={} (relics={}); first catalog error: {}",
+        match source {
+            PayloadSource::AlecaFrame => "AlecaFrame's file",
+            PayloadSource::SavedCopy => "the saved copy (AlecaFrame's file has no inventory)",
+        },
         count(ItemCategory::Blueprint),
         count(ItemCategory::Mod),
         count(ItemCategory::Arcane),
@@ -555,6 +665,7 @@ fn describe_read(
 fn parse_against_catalog(
     app: &tauri::AppHandle,
     json: &str,
+    source: PayloadSource,
     directory: &Path,
     catalog: &rusqlite::Connection,
 ) -> Result<AlecaframeInventory> {
@@ -583,15 +694,10 @@ fn parse_against_catalog(
     let inventory = parse_inventory(json, &names, &resolve)?;
     let lookup_error = lookup_error.into_inner();
 
-    // The inventory tab polls every few seconds, so only a changed summary is worth a line.
-    static LAST_SUMMARY: Mutex<Option<String>> = Mutex::new(None);
-    let summary = describe_read(&inventory, unresolved_relic_stacks.get(), lookup_error.as_deref());
-    if let Ok(mut last) = LAST_SUMMARY.lock() {
-        if last.as_deref() != Some(summary.as_str()) {
-            crate::error_log::log_feature_event_best_effort(app, "alecaframe", "inventory-read", &summary);
-            *last = Some(summary);
-        }
-    }
+    log_read_if_changed(
+        app,
+        &describe_read(&inventory, unresolved_relic_stacks.get(), lookup_error.as_deref(), source),
+    );
 
     match lookup_error {
         Some(error) if inventory.items.is_empty() => {
@@ -632,6 +738,7 @@ pub fn refresh_wallet_from_appdata(
     };
 
     if !enabled {
+        forget_saved_inventory(&app);
         return Ok(empty);
     }
 
@@ -644,10 +751,10 @@ pub fn refresh_wallet_from_appdata(
         });
     };
 
-    let parsed = std::fs::read(path)
+    let parsed = read_payload(&app, path)
         .map_err(|error| error.to_string())
-        .and_then(|blob| decrypt_last_data(&blob).map_err(|error| error.to_string()))
-        .and_then(|json| {
+        .and_then(|payload| payload.ok_or_else(|| NO_INVENTORY_YET.to_string()))
+        .and_then(|(json, _)| {
             serde_json::from_str::<Value>(&json).map_err(|error| error.to_string())
         });
 
@@ -730,6 +837,7 @@ pub fn load_inventory_for_internal_use(
         .map(|settings| settings.alecaframe.enabled)
         .unwrap_or(false);
     if !enabled {
+        forget_saved_inventory(app);
         return Ok(None);
     }
 
@@ -739,17 +847,64 @@ pub fn load_inventory_for_internal_use(
         return Ok(None);
     };
 
-    let blob = std::fs::read(path)?;
-    let json = decrypt_last_data(&blob)?;
+    // `None` rather than an empty inventory: callers must not overwrite their caches with it.
+    let Some((json, source)) = read_payload(app, path)? else {
+        return Ok(None);
+    };
     let catalog = crate::item_catalog_v2::open_catalog_v2_from_remembered_path()
         .ok_or_else(|| anyhow!("Item catalog is not ready yet."))?;
     let directory = path.parent().unwrap_or(Path::new("."));
-    parse_against_catalog(app, &json, directory, &catalog).map(Some)
+    parse_against_catalog(app, &json, source, directory, &catalog).map(Some)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FULL: &[u8] = br#"{"MiscItems":[{"ItemType":"/Lotus/X","ItemCount":1}]}"#;
+    const EMPTY: &[u8] = br#"{"PremiumCredits":0,"MiscItems":[]}"#;
+
+    /// Stands in for decryption, so these exercise only the choice of payload.
+    fn plain(blob: &[u8]) -> Result<String> {
+        Ok(String::from_utf8(blob.to_vec())?)
+    }
+
+    fn saved_copy_path(name: &str) -> PathBuf {
+        let directory = std::env::temp_dir()
+            .join(format!("warstonks-aleca-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        directory.join(SAVED_INVENTORY_FILE)
+    }
+
+    #[test]
+    fn a_file_without_inventory_reads_the_saved_copy_and_never_replaces_it() {
+        let saved = saved_copy_path("fallback");
+
+        let (_, source) = payload_with_fallback(FULL, Some(&saved), plain).unwrap().unwrap();
+        assert_eq!(source, PayloadSource::AlecaFrame);
+
+        for _ in 0..2 {
+            let (json, source) = payload_with_fallback(EMPTY, Some(&saved), plain).unwrap().unwrap();
+            assert_eq!(source, PayloadSource::SavedCopy);
+            assert_eq!(json.as_bytes(), FULL);
+        }
+        assert_eq!(std::fs::read(&saved).unwrap(), FULL);
+    }
+
+    #[test]
+    fn a_file_without_inventory_and_no_saved_copy_reads_as_nothing_yet() {
+        let saved = saved_copy_path("first-run");
+        assert!(payload_with_fallback(EMPTY, Some(&saved), plain).unwrap().is_none());
+        assert!(payload_with_fallback(b"{}", Some(&saved), plain).unwrap().is_none());
+        assert!(!saved.exists());
+    }
+
+    #[test]
+    fn a_broken_file_stays_an_error_even_with_a_saved_copy() {
+        let saved = saved_copy_path("broken");
+        payload_with_fallback(FULL, Some(&saved), plain).unwrap();
+        assert!(payload_with_fallback(b"not json", Some(&saved), plain).is_err());
+    }
     use std::path::PathBuf;
 
     fn reference_dir() -> PathBuf {

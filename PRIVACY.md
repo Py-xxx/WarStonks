@@ -1,6 +1,6 @@
 # WarStonks Privacy Policy
 
-_Last updated: 2026-06-27_
+_Last updated: 2026-12-02_
 
 WarStonks is a **local-first desktop application**. The developer ("py.") does **not** operate any
 WarStonks server, does **not** collect, store, or transmit your personal data to us, and has **no
@@ -13,6 +13,8 @@ All of your data lives **locally** on your computer:
 - Your watchlist, owned inventory, accepted opportunities, trade log, and app settings (stored in
   local files / SQLite databases and your browser-engine local storage).
 - Cached market data (price snapshots, statistics) used to work offline.
+- If you turn on AlecaFrame app data: a copy of the last inventory file AlecaFrame wrote on your
+  PC, still encrypted. Turning the setting off deletes it.
 - Your Warframe.Market session token, stored in your **operating system's secure keychain**
   (Windows Credential Manager), never in plain files and never sent to the developer.
 
