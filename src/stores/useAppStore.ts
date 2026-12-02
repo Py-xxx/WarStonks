@@ -1529,19 +1529,46 @@ async function syncSearchTrackingSelection(
   };
 }
 
-async function persistSearchedItemSelection(
-  previousSelection: { itemKey: string; slug: string; variantKey: string } | null,
-  item: WfmAutocompleteItem,
-  sellerMode: SellerMode,
-): Promise<{ itemKey: string; slug: string; variantKey: string } | null> {
-  const syncedSelection = await syncSearchTrackingSelection(
-    previousSelection,
-    item,
-    'base',
-    sellerMode,
-  );
+// Search-tracking syncs run strictly one after another. Each stops the previous selection and
+// registers the next, and both halves capture an order book over the network, so two overlapping
+// syncs would each read the same "previous" and one of them would never be stopped.
+let searchTrackingSyncChain: Promise<unknown> = Promise.resolve();
 
-  return syncedSelection.nextTrackedSelection;
+/**
+ * Registers the selected item as tracked by search, off the paint path.
+ *
+ * This used to be awaited before the Quick View painted — a stop-capture for the previous item and
+ * an ensure-capture for the new one, each a rate-limited order-book request, and for a rank-variant
+ * item a second pair after that. Two to four sequential round trips (~0.6s each) gated a panel
+ * whose own data had already arrived, and gated the Market page's cached wave too, since that only
+ * starts once the variant key is set. Nothing on screen reads the result; the tracker only needs it
+ * to keep snapshotting the item while it stays selected.
+ *
+ * The previous selection is read when the sync *runs*, not when it is scheduled, so a queued sync
+ * sees what the one ahead of it left behind. A sync superseded before it starts is dropped.
+ */
+function syncSearchTrackingInBackground(
+  item: WfmAutocompleteItem,
+  variantKey: string | null,
+  sellerMode: SellerMode,
+  isCurrent: () => boolean,
+): void {
+  searchTrackingSyncChain = searchTrackingSyncChain.then(async () => {
+    if (!isCurrent()) {
+      return;
+    }
+    try {
+      const synced = await syncSearchTrackingSelection(
+        useAppStore.getState().searchTrackingSource,
+        item,
+        variantKey,
+        sellerMode,
+      );
+      useAppStore.setState({ searchTrackingSource: synced.nextTrackedSelection });
+    } catch (error) {
+      console.error('[market] failed to sync search tracking', error);
+    }
+  });
 }
 
 /** How long an underpriced-listing card lives before it's auto-removed (we can't see removals). */
@@ -4635,7 +4662,6 @@ export const useAppStore = create<AppStore>((set, get) => ({
   loadQuickViewItem: async (item) => {
     const requestId = ++quickViewRequestSequence;
     const state = get();
-    const previousTrackedSelection = state.searchTrackingSource;
     const sellerMode = state.sellerMode;
 
     set({
@@ -4673,33 +4699,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
         return;
       }
 
-      let nextTrackedSelection = await persistSearchedItemSelection(
-        previousTrackedSelection,
-        item,
-        sellerMode,
-      );
-      let nextSelectedVariantKey: string | null = resolvedQuickView.variantKey ?? defaultVariantKey;
-      let nextSelectedVariantLabel: string | null =
-        resolvedQuickView.variantLabel
-        ?? variants.find((variant) => variant.key === nextSelectedVariantKey)?.label
-        ?? (nextSelectedVariantKey?.startsWith('rank:')
-          ? tActive('watchlist.rankLabel', { n: nextSelectedVariantKey.slice(5) })
-          : 'Base Market');
-
-      if (nextTrackedSelection?.variantKey !== nextSelectedVariantKey) {
-        const syncedSelection = await syncSearchTrackingSelection(
-          nextTrackedSelection,
-          item,
-          nextSelectedVariantKey,
-          sellerMode,
-        );
-        nextTrackedSelection = syncedSelection.nextTrackedSelection;
-        nextSelectedVariantLabel = syncedSelection.selectedVariantLabel;
-      }
-
-      if (requestId !== quickViewRequestSequence) {
-        return;
-      }
+      const nextSelectedVariantKey = resolvedQuickView.variantKey ?? defaultVariantKey;
+      // A rank variant is always labelled the localized way, as tracking registration used to
+      // report it; the base market keeps the label the orders lookup returned.
+      const nextSelectedVariantLabel = nextSelectedVariantKey.startsWith('rank:')
+        ? tActive('watchlist.rankLabel', { n: nextSelectedVariantKey.slice(5) })
+        : nextSelectedVariantKey === 'base'
+          ? (resolvedQuickView.variantLabel
+            ?? variants.find((variant) => variant.key === nextSelectedVariantKey)?.label
+            ?? 'Base Market')
+          : 'Base Market';
 
       set({
         quickView: {
@@ -4716,16 +4725,20 @@ export const useAppStore = create<AppStore>((set, get) => ({
         marketVariantsError: null,
         selectedMarketVariantKey: nextSelectedVariantKey,
         selectedMarketVariantLabel: nextSelectedVariantLabel,
-        searchTrackingSource: nextTrackedSelection,
         selectedMarketAnalysis:
-          nextSelectedVariantKey
-            ? state.marketAnalysisCache[
-                buildMarketAnalysisCacheKey(item.itemId, nextSelectedVariantKey, sellerMode)
-              ] ?? null
-            : null,
+          state.marketAnalysisCache[
+            buildMarketAnalysisCacheKey(item.itemId, nextSelectedVariantKey, sellerMode)
+          ] ?? null,
         selectedMarketAnalysisLoading: false,
         selectedMarketAnalysisError: null,
       });
+
+      syncSearchTrackingInBackground(
+        item,
+        nextSelectedVariantKey,
+        sellerMode,
+        () => requestId === quickViewRequestSequence,
+      );
 
       // Wave 1 for the sparkline: SQLite only. It was waiting on a **full live analytics build**
       // — a snapshot capture over the network plus the whole chart assembly — to draw twenty-four
@@ -4822,7 +4835,6 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const requestId = ++quickViewRequestSequence;
     const state = get();
     const selectedItem = state.quickView.selectedItem;
-    const previousTrackedSelection = state.searchTrackingSource;
     const sellerMode = state.sellerMode;
 
     if (!selectedItem) {
@@ -4859,12 +4871,6 @@ export const useAppStore = create<AppStore>((set, get) => ({
     });
 
     try {
-      const syncedSelection = await syncSearchTrackingSelection(
-        previousTrackedSelection,
-        selectedItem,
-        variantKey,
-        sellerMode,
-      );
       const response = await loadQuickViewOrdersForSelection(selectedItem, variantKey, sellerMode);
       if (requestId !== quickViewRequestSequence) {
         return;
@@ -4873,7 +4879,6 @@ export const useAppStore = create<AppStore>((set, get) => ({
         selectedMarketVariantKey: variantKey,
         selectedMarketVariantLabel:
           currentState.marketVariants.find((entry) => entry.key === variantKey)?.label ?? null,
-        searchTrackingSource: syncedSelection.nextTrackedSelection,
         selectedMarketAnalysis:
           variantKey
             ? currentState.marketAnalysisCache[
@@ -4893,6 +4898,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
           errorMessage: null,
         },
       }));
+
+      // Off the paint path — see `syncSearchTrackingInBackground`.
+      syncSearchTrackingInBackground(
+        selectedItem,
+        variantKey,
+        sellerMode,
+        () => requestId === quickViewRequestSequence,
+      );
 
       if (selectedItem.wfmId) {
         void getItemAnalytics(

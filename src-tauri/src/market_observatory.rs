@@ -3437,12 +3437,28 @@ fn capture_tracking_snapshot_with_orders_priority(
 ) -> Result<(Vec<WfmDetailedOrder>, Vec<WfmDetailedOrder>, MarketSnapshot)> {
     let (_, sell_orders, buy_orders, snapshot) =
         fetch_filtered_orders(slug, variant_key, seller_mode, priority)?;
-    // Persist the snapshot, prune old rows, and bump the tracking row as a single transaction.
-    // The network fetch above stays outside it (don't hold a write lock across I/O); the DB
-    // writes are grouped so a failure between them can't leave a snapshot without its depth
-    // levels, or a tracking row whose next_snapshot_at disagrees with what was actually saved.
+    persist_tracking_snapshot(connection, item_key, slug, variant_key, seller_mode, &snapshot)?;
+    Ok((sell_orders, buy_orders, snapshot))
+}
+
+/// Persists a snapshot, prunes old rows, and bumps the tracking row as a single transaction.
+/// The network fetch stays outside it (don't hold a write lock across I/O); the DB writes are
+/// grouped so a failure between them can't leave a snapshot without its depth levels, or a
+/// tracking row whose next_snapshot_at disagrees with what was actually saved.
+///
+/// Split out of the capture so a caller that already holds the fetched orders — the live
+/// analytics build starts that request early, to overlap the statistics request — can persist
+/// without fetching again.
+fn persist_tracking_snapshot(
+    connection: &Connection,
+    item_key: &str,
+    slug: &str,
+    variant_key: &str,
+    seller_mode: &str,
+    snapshot: &MarketSnapshot,
+) -> Result<()> {
     let tx = connection.unchecked_transaction()?;
-    persist_snapshot(&tx, item_key, slug, variant_key, seller_mode, &snapshot)?;
+    persist_snapshot(&tx, item_key, slug, variant_key, seller_mode, snapshot)?;
     prune_old_rows(&tx)?;
     update_tracking_row(
         &tx,
@@ -3456,7 +3472,7 @@ fn capture_tracking_snapshot_with_orders_priority(
         Some(snapshot.captured_at.as_str()),
     )?;
     tx.commit()?;
-    Ok((sell_orders, buy_orders, snapshot))
+    Ok(())
 }
 
 fn capture_tracking_snapshot(
@@ -9761,7 +9777,21 @@ fn build_item_analysis_inner(
         "analysis",
         format!("{item_key}/{variant_key}/{}", if source.is_live() { "live" } else { "cached" }),
     );
-    let analytics_build = build_item_analytics_with_context(
+    // Everything the analysis needs from the network — the order book, and the snapshot built
+    // from it — arrives from the analytics build. This used to fetch the same order book again
+    // right after the build had returned it (a full extra round trip on every live analysis, and
+    // one the build had already paid for). A cached build makes no request, so `sell_orders` is
+    // empty there and `current_snapshot` is the last one captured, exactly as before.
+    //
+    // Also the connection and the 30-day closed rows, rather than a second handle and a third
+    // read of the same rows.
+    let AnalyticsBuild {
+        response: analytics,
+        connection,
+        support_closed_rows: stats_rows,
+        snapshot: current_snapshot,
+        live_sell_orders: sell_orders,
+    } = build_item_analytics_with_context(
         app.clone(),
         item_key.clone(),
         slug.clone(),
@@ -9775,30 +9805,7 @@ fn build_item_analysis_inner(
         ChartDetail::SignalsOnly,
         force_statistics,
     )?;
-    let analytics = &analytics_build.response;
-
-    // The third and last network call. Skipped entirely on a cached build; `current_snapshot`
-    // below already falls back to the analytics snapshot, which is why this is safe to drop.
-    let live_orders = if source.is_live() {
-        fetch_filtered_orders(&slug, &variant_key, &seller_mode, RequestPriority::Instant).ok()
-    } else {
-        None
-    };
-    let current_snapshot = live_orders
-        .as_ref()
-        .map(|entry| entry.3.clone())
-        .or_else(|| analytics.current_snapshot.clone())
-        .ok_or_else(|| anyhow!("market snapshot unavailable for analysis"))?;
-    let sell_orders = live_orders
-        .as_ref()
-        .map(|entry| entry.1.clone())
-        .unwrap_or_default();
-
-    perf.mark("orders-fetch");
-    // The analytics builder's connection and its 30-day closed rows, rather than a second handle
-    // and a third read of the same rows.
-    let connection = analytics_build.connection;
-    let stats_rows = analytics_build.support_closed_rows;
+    perf.mark("analytics-build");
     let recent_snapshots = recent_snapshots(&connection, &item_key, &variant_key, &seller_mode, 12)?;
     perf.mark("recent-snapshots");
 
@@ -10257,10 +10264,17 @@ enum ChartDetail {
 /// produced: an open database handle, and the 30-day closed rows behind its price model. It used
 /// to open a second connection and re-read those rows. Handing them over is the whole point of
 /// this struct.
+///
+/// It also hands over the order book it fetched. The analysis builder used to download the same
+/// `/orders/item/{slug}` a second time, straight after this one had returned it — a full extra
+/// round trip (~0.6s) on the critical path of every live analysis. `live_sell_orders` is empty on
+/// a cached build, which makes no request.
 struct AnalyticsBuild {
     response: ItemAnalyticsResponse,
     connection: Connection,
     support_closed_rows: Vec<InternalStatsRow>,
+    snapshot: MarketSnapshot,
+    live_sell_orders: Vec<WfmDetailedOrder>,
 }
 
 fn build_item_analytics_inner(
@@ -10339,6 +10353,18 @@ fn build_item_analytics_with_context(
         perf.mark("statistics-fresh-skip");
     }
 
+    // The statistics and order-book requests are independent, so the order book starts now and
+    // runs alongside the statistics request instead of queueing behind it. Only the network fetch
+    // moves to the thread; every SQLite write stays on this one, since the connection is not
+    // shared. On a cold item this was two sequential round trips; it is now the slower of the two.
+    let pending_orders = source.is_live().then(|| {
+        let (slug, variant_key, seller_mode) =
+            (slug.clone(), variant_key.clone(), seller_mode.clone());
+        std::thread::spawn(move || {
+            fetch_filtered_orders(&slug, &variant_key, &seller_mode, RequestPriority::Instant)
+        })
+    });
+
     if source.is_live() && !statistics_are_fresh {
         if let Err(error) = fetch_and_cache_statistics(
             &connection,
@@ -10358,15 +10384,11 @@ fn build_item_analytics_with_context(
         }
     }
 
-    let (live_sell_orders, snapshot) = if source.is_live() {
-        let (sell_orders, _, snapshot) = capture_tracking_snapshot_with_orders_priority(
-            &connection,
-            &item_key,
-            &slug,
-            &variant_key,
-            &seller_mode,
-            RequestPriority::Instant,
-        )?;
+    let (live_sell_orders, snapshot) = if let Some(pending_orders) = pending_orders {
+        let (_, sell_orders, _, snapshot) = pending_orders
+            .join()
+            .map_err(|_| anyhow!("the order book request thread panicked"))??;
+        persist_tracking_snapshot(&connection, &item_key, &slug, &variant_key, &seller_mode, &snapshot)?;
         (sell_orders, snapshot)
     } else {
         // Cached build: whatever the last capture stored. No snapshot yet means this item has
@@ -10448,6 +10470,8 @@ fn build_item_analytics_with_context(
             response: cached,
             connection,
             support_closed_rows,
+            snapshot,
+            live_sell_orders,
         });
     }
     perf.mark("analytics-cache-miss");
@@ -10515,7 +10539,7 @@ fn build_item_analytics_with_context(
         computed_at: format_timestamp(now_utc())?,
         source_snapshot_at,
         source_stats_fetched_at: latest_stats_fetched_at,
-        current_snapshot: Some(snapshot),
+        current_snapshot: Some(snapshot.clone()),
         chart_points,
         entry_exit_zone_overview: zone_overview,
         orderbook_pressure,
@@ -10550,6 +10574,8 @@ fn build_item_analytics_with_context(
         response,
         connection,
         support_closed_rows,
+        snapshot,
+        live_sell_orders,
     })
 }
 

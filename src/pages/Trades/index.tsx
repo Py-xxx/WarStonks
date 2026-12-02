@@ -18,7 +18,9 @@ import {
   deleteWfmBuyOrder,
   deleteWfmSellOrder,
   getItemAnalysis,
+  getItemAnalysisCached,
   getItemAnalytics,
+  getItemAnalyticsCached,
   getTradeSellOrderHealth,
   getTradeBuyOrderHealth,
   subscribeToTradeHealthStale,
@@ -700,6 +702,8 @@ interface ListingAnalysisState {
   analytics: ItemAnalyticsResponse | null;
   loading: boolean;
   error: string | null;
+  /** True while the figures come from the cache-only wave and the live build has not landed. */
+  fromCache: boolean;
 }
 
 function getTrendArrow(direction: string): string {
@@ -797,11 +801,12 @@ function AnalysisKeyValue({ label, value }: { label: string; value: React.ReactN
   );
 }
 
-function ListingAnalysisPanel({ analysis, analytics, loading, error, orderType }: {
+function ListingAnalysisPanel({ analysis, analytics, loading, error, fromCache, orderType }: {
   analysis: ItemAnalysisResponse | null;
   analytics: ItemAnalyticsResponse | null;
   loading: boolean;
   error: string | null;
+  fromCache: boolean;
   orderType: 'sell' | 'buy';
 }) {
   const { t } = useTranslation();
@@ -869,7 +874,7 @@ function ListingAnalysisPanel({ analysis, analytics, loading, error, orderType }
 
   return (
     <div className="flex min-w-0 flex-col divide-y divide-line-subtle">
-      {header(analysis.variantLabel)}
+      {header(fromCache ? `${analysis.variantLabel} · ${t('mkt.fresh.cachedFigure')}` : analysis.variantLabel)}
 
       {/* The one figure this column exists to deliver. `Stat`, stripped of its own frame so it
           reads as a band across the top of the column rather than a card inside it. */}
@@ -1291,6 +1296,7 @@ function ListingModal({
               analytics={analysis?.analytics ?? null}
               loading={analysis?.loading ?? false}
               error={analysis?.error ?? null}
+              fromCache={analysis?.fromCache ?? false}
               orderType={form.orderType}
             />
           </div>
@@ -1874,9 +1880,39 @@ function ListingsTab() {
       return;
     }
 
-    setListingAnalysis({ analysis: null, analytics: null, loading: true, error: null });
+    setListingAnalysis({ analysis: null, analytics: null, loading: true, error: null, fromCache: false });
     let cancelled = false;
+    let liveAnalysisLanded = false;
+    let liveAnalyticsLanded = false;
     const { wfmId: itemKey, slug } = analysisItem;
+
+    // Wave 1: SQLite only, no WFM calls, so it answers in milliseconds. The live build below waits
+    // on rate-limited requests (~0.6s each), and until it lands this panel was a skeleton — for an
+    // item the app has already looked at, that is a wait for numbers it already holds. Not
+    // debounced: it costs a few local reads, and the rank field's keystrokes are what the debounce
+    // below exists to absorb.
+    //
+    // Dropped if the live result already landed or the selection moved on — cached data must never
+    // overwrite fresher data. A miss rejects (an item never opened has nothing stored), which is
+    // the normal case rather than an error, so the skeleton simply stays until live arrives.
+    void getItemAnalysisCached(itemKey, slug, analysisVariantKey, sellerMode)
+      .then((analysis) => {
+        if (cancelled || liveAnalysisLanded) {
+          return;
+        }
+        setListingAnalysis((prev) =>
+          prev ? { ...prev, analysis, loading: false, fromCache: true } : prev,
+        );
+      })
+      .catch(() => { /* cache miss — wait for live */ });
+    void getItemAnalyticsCached(itemKey, slug, analysisVariantKey, sellerMode, '48h', '1h')
+      .then((analytics) => {
+        if (cancelled || liveAnalyticsLanded) {
+          return;
+        }
+        setListingAnalysis((prev) => (prev ? { ...prev, analytics } : prev));
+      })
+      .catch(() => { /* cache miss — wait for live */ });
 
     // Debounced: both calls run at Instant priority on the WFM scheduler, and the variant key
     // changes on every keystroke in the rank field — without the delay, typing "15" would fire
@@ -1886,6 +1922,7 @@ function ListingsTab() {
       // Analytics failure is non-fatal; the main analysis section still renders.
       void getItemAnalytics(itemKey, slug, analysisVariantKey, sellerMode, '48h', '1h')
         .then((analytics) => {
+          liveAnalyticsLanded = true;
           if (!cancelled) {
             setListingAnalysis((prev) => (prev ? { ...prev, analytics } : null));
           }
@@ -1895,11 +1932,12 @@ function ListingsTab() {
       // Main analysis fires at Instant priority — panel renders as soon as this resolves.
       void getItemAnalysis(itemKey, slug, analysisVariantKey, sellerMode)
         .then((analysis) => {
+          liveAnalysisLanded = true;
           if (!cancelled) {
             setListingAnalysis((prev) =>
               prev
-                ? { ...prev, analysis, loading: false }
-                : { analysis, analytics: null, loading: false, error: null },
+                ? { ...prev, analysis, loading: false, fromCache: false }
+                : { analysis, analytics: null, loading: false, error: null, fromCache: false },
             );
           }
         })
@@ -1910,6 +1948,7 @@ function ListingsTab() {
               analytics: null,
               loading: false,
               error: formatTradesErrorMessage('listing-analysis-load', error),
+              fromCache: false,
             });
           }
         });
@@ -1924,8 +1963,12 @@ function ListingsTab() {
 
   // Auto-fill price with the recommended price when analysis arrives and the
   // price field has not yet been touched by the user.
-  const recommendedAutoFillPrice =
-    listingModal?.orderType === 'buy'
+  // Only from the live build. The cached wave fills the panel so there is something to read, but
+  // the price field is what actually gets posted, and a figure from an old snapshot must not be
+  // put there — it is replaced the moment the live analysis lands (~1s), while still untouched.
+  const recommendedAutoFillPrice = listingAnalysis?.fromCache
+    ? null
+    : listingModal?.orderType === 'buy'
       ? (listingAnalysis?.analysis?.headline.entryPrice ?? null)
       : (listingAnalysis?.analysis?.headline.exitPrice ?? null);
   useEffect(() => {
