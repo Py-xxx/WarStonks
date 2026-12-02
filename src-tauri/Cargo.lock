@@ -5497,7 +5497,7 @@ dependencies = [
 
 [[package]]
 name = "warstonks"
-version = "3.0.13"
+version = "3.0.14"
 dependencies = [
  "aes",
  "anyhow",
