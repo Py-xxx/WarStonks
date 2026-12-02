@@ -29,6 +29,11 @@ export default defineConfig(async () => ({
           port: hmrPort,
         }
       : undefined,
+    // Cargo owns this tree (the Tauri CLI does its own Rust watching). Watching it crashes the
+    // dev server on Windows with EBUSY when a build script's .exe is locked mid-compile.
+    watch: {
+      ignored: ["**/src-tauri/**"],
+    },
   },
   envPrefix: ["VITE_", "TAURI_ENV_*"],
   build: {
