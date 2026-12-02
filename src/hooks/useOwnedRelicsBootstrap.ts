@@ -12,10 +12,11 @@ import { useAppStore } from '../stores/useAppStore';
 export function useOwnedRelicsBootstrap(): void {
   const loadCache = useAppStore((state) => state.loadOwnedRelicsCache);
   const refresh = useAppStore((state) => state.refreshOwnedRelics);
-  const alecaframeConnected = useAppStore(
-    (state) =>
-      state.appSettings.alecaframe.enabled && Boolean(state.appSettings.alecaframe.publicLink),
-  );
+  // `publicLink` used to be required here, back when relics came from AlecaFrame's *API*. They
+  // now come from `lastData.dat` on disk, and enabling AlecaFrame saves `publicLink: null`, so
+  // the old condition could never be true: the refresh never ran and Relic ROI / Farm Now saw
+  // no relics. The backend applies the real gate (setting on + file present).
+  const alecaframeConnected = useAppStore((state) => state.appSettings.alecaframe.enabled);
 
   // Load the cached relics once the shell is up.
   useEffect(() => {

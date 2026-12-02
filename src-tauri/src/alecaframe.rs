@@ -11,8 +11,10 @@
 //! the relic cache, because those are keyed by WFM slug and the `uniqueName` → slug
 //! bridge doesn't exist yet.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use anyhow::{anyhow, Context, Result};
@@ -512,29 +514,91 @@ pub fn read_alecaframe_inventory(
     let blob = std::fs::read(path).map_err(|error| error.to_string())?;
     let json = decrypt_last_data(&blob).map_err(|error| error.to_string())?;
     let directory = path.parent().unwrap_or(Path::new("."));
-    let names = load_name_lookup(directory);
 
     // Without the catalog every item would read as untradable and the inventory would come
     // back empty — which looks identical to "you own nothing". Say so instead.
     let catalog = crate::item_catalog_v2::open_catalog_v2_from_remembered_path()
         .ok_or_else(|| "Item catalog is not ready yet — try again once startup finishes.".to_string())?;
 
-    let resolve = |unique_name: &str| {
-        crate::item_catalog_v2::lookup_item_v2_inner(&catalog, unique_name)
-            .ok()
-            .flatten()
-            .map(|item| CatalogEntry {
-                item_key: item.item_key,
-                slug: item.slug,
-                name: item.name_en,
-                max_rank: item.max_rank,
-                image_path: item.preferred_image,
-            })
-    };
-
-    parse_inventory(&json, &names, &resolve)
+    parse_against_catalog(&app, &json, directory, &catalog)
         .map(Some)
         .map_err(|error| error.to_string())
+}
+
+/// What one read kept, so an empty tab can be told apart from an empty inventory after the fact.
+fn describe_read(
+    inventory: &AlecaframeInventory,
+    unresolved_relic_stacks: usize,
+    lookup_error: Option<&str>,
+) -> String {
+    let count = |category: ItemCategory| {
+        inventory.items.iter().filter(|item| item.category == category).count()
+    };
+    format!(
+        "kept prime_parts={} mods={} arcanes={} relics={}; unresolved stacks={} (relics={}); first catalog error: {}",
+        count(ItemCategory::Blueprint),
+        count(ItemCategory::Mod),
+        count(ItemCategory::Arcane),
+        count(ItemCategory::Relic),
+        inventory.untradable_count,
+        unresolved_relic_stacks,
+        lookup_error.unwrap_or("none"),
+    )
+}
+
+/// Parses a decrypted payload against the item catalog.
+///
+/// A failing lookup used to be indistinguishable from "WFM has no such item", so a catalog that
+/// could not be read produced an **empty inventory, successfully** — "No items match this filter"
+/// on screen, and an empty relic cache written over a good one. Nothing resolving *because*
+/// lookups errored is now an error.
+fn parse_against_catalog(
+    app: &tauri::AppHandle,
+    json: &str,
+    directory: &Path,
+    catalog: &rusqlite::Connection,
+) -> Result<AlecaframeInventory> {
+    let names = load_name_lookup(directory);
+    let lookup_error = RefCell::new(None::<String>);
+    let unresolved_relic_stacks = Cell::new(0_usize);
+
+    let resolve = |unique_name: &str| {
+        let found = crate::item_catalog_v2::lookup_item_v2_inner(catalog, unique_name)
+            .unwrap_or_else(|error| {
+                lookup_error.borrow_mut().get_or_insert_with(|| format!("{error:#}"));
+                None
+            });
+        if found.is_none() && unique_name.contains("/Projections/") {
+            unresolved_relic_stacks.set(unresolved_relic_stacks.get() + 1);
+        }
+        found.map(|item| CatalogEntry {
+            item_key: item.item_key,
+            slug: item.slug,
+            name: item.name_en,
+            max_rank: item.max_rank,
+            image_path: item.preferred_image,
+        })
+    };
+
+    let inventory = parse_inventory(json, &names, &resolve)?;
+    let lookup_error = lookup_error.into_inner();
+
+    // The inventory tab polls every few seconds, so only a changed summary is worth a line.
+    static LAST_SUMMARY: Mutex<Option<String>> = Mutex::new(None);
+    let summary = describe_read(&inventory, unresolved_relic_stacks.get(), lookup_error.as_deref());
+    if let Ok(mut last) = LAST_SUMMARY.lock() {
+        if last.as_deref() != Some(summary.as_str()) {
+            crate::error_log::log_feature_event_best_effort(app, "alecaframe", "inventory-read", &summary);
+            *last = Some(summary);
+        }
+    }
+
+    match lookup_error {
+        Some(error) if inventory.items.is_empty() => {
+            Err(anyhow!("Could not read the item catalog: {error}"))
+        }
+        _ => Ok(inventory),
+    }
 }
 
 /// Builds the wallet snapshot from AlecaFrame's local data.
@@ -677,22 +741,10 @@ pub fn load_inventory_for_internal_use(
 
     let blob = std::fs::read(path)?;
     let json = decrypt_last_data(&blob)?;
-    let names = load_name_lookup(path.parent().unwrap_or(Path::new(".")));
     let catalog = crate::item_catalog_v2::open_catalog_v2_from_remembered_path()
         .ok_or_else(|| anyhow!("Item catalog is not ready yet."))?;
-    let resolve = |unique_name: &str| {
-        crate::item_catalog_v2::lookup_item_v2_inner(&catalog, unique_name)
-            .ok()
-            .flatten()
-            .map(|item| CatalogEntry {
-                item_key: item.item_key,
-                slug: item.slug,
-                name: item.name_en,
-                max_rank: item.max_rank,
-                image_path: item.preferred_image,
-            })
-    };
-    parse_inventory(&json, &names, &resolve).map(Some)
+    let directory = path.parent().unwrap_or(Path::new("."));
+    parse_against_catalog(app, &json, directory, &catalog).map(Some)
 }
 
 #[cfg(test)]
