@@ -5,7 +5,9 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { ScriptError, confirm, main, onWindows, requireTools, root, run, step } from './script-utils.mjs';
+import {
+  ScriptError, confirm, main, onWindows, realChanges, requireTools, root, run, step,
+} from './script-utils.mjs';
 
 main(async () => {
   const perf = process.argv.includes('--perf');
@@ -21,6 +23,8 @@ main(async () => {
   }
 
   step('Pulling the latest code');
+  // Clears line-ending-only noise from the last build, which would otherwise block the pull.
+  realChanges();
   // --autostash: files a previous build touched are set aside and put back, never discarded.
   run('git', ['pull', '--ff-only', '--autostash']);
   console.log(`Now at: ${run('git', ['log', '-1', '--format=%h %s'], { capture: true })}`);

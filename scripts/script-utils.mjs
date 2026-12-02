@@ -41,6 +41,31 @@ export function run(command, args, { capture = false, env, allowFail = false } =
   return capture ? result.stdout.trim() : '';
 }
 
+/**
+ * Lines of `git status` for tracked files that really changed.
+ *
+ * Dev and build runs rewrite some files with LF endings. On Windows git then lists them as
+ * modified although their content is what is committed; those are restored here. A file is only
+ * restored when git itself hashes it to the committed content, so no edit can be lost.
+ */
+export function realChanges() {
+  const hash = (args) => run('git', args, { capture: true, allowFail: true });
+  return run('git', ['status', '--porcelain', '--untracked-files=no'], { capture: true })
+    .split('\n')
+    .filter(Boolean)
+    .filter((line) => {
+      const file = /^\s*M+\s+(.+)$/.exec(line)?.[1];
+      if (!file) return true;
+      const committed = hash(['rev-parse', `HEAD:${file}`]);
+      const unchanged =
+        committed !== null &&
+        hash(['rev-parse', `:${file}`]) === committed &&
+        hash(['hash-object', `--path=${file}`, file]) === committed;
+      if (unchanged) run('git', ['checkout', '--', file]);
+      return !unchanged;
+    });
+}
+
 export function requireTools(tools) {
   const missing = tools.filter((tool) => run(tool, ['--version'], { capture: true, allowFail: true }) === null);
   if (missing.length > 0) {

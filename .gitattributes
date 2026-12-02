@@ -1,2 +1,9 @@
 # cmd.exe needs CRLF line endings.
 *.cmd text eol=crlf
+
+# Rewritten with LF by the dev, build and release commands; check them out that way too.
+package.json text eol=lf
+package-lock.json text eol=lf
+src-tauri/Cargo.toml text eol=lf
+src-tauri/Cargo.lock text eol=lf
+src-tauri/tauri.conf.json text eol=lf

@@ -10,7 +10,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'no
 import { homedir } from 'node:os';
 import path from 'node:path';
 import {
-  ScriptError, ask, confirm, main, onWindows, requireTools, root, run, step,
+  ScriptError, ask, confirm, main, onWindows, realChanges, requireTools, root, run, step,
 } from './script-utils.mjs';
 
 const VERSION_FILES = [
@@ -34,9 +34,7 @@ const isVersion = (value) => /^\d+\.\d+\.\d+$/.test(value);
 
 /** Tracked files with changes, release notes excepted (writing those here is fine). */
 function unexpectedChanges() {
-  return run('git', ['status', '--porcelain', '--untracked-files=no'], { capture: true })
-    .split('\n')
-    .filter((line) => line && !/release-notes-[\d.]+\.md$/.test(line));
+  return realChanges().filter((line) => !/release-notes-[\d.]+\.md$/.test(line));
 }
 
 function releasedVersions() {
@@ -158,17 +156,16 @@ function buildInstaller(version, notes) {
 function commitTagAndPush(version, notes) {
   const tag = `v${version}`;
   const before = run('git', ['rev-parse', 'HEAD'], { capture: true });
-  run('git', ['add', '--', ...VERSION_FILES, notes]);
-  // Nothing staged means this version is already committed; the tag then goes on that commit.
-  if (run('git', ['diff', '--cached', '--name-only'], { capture: true })) {
-    run('git', ['commit', '-m', `Release ${tag}`]);
-  }
-  run('git', ['tag', '-a', tag, '-m', `WarStonks ${tag}`]);
-
   try {
+    run('git', ['add', '--', ...VERSION_FILES, notes]);
+    // Nothing staged means this version is already committed; the tag then goes on that commit.
+    if (run('git', ['diff', '--cached', '--name-only'], { capture: true })) {
+      run('git', ['commit', '-m', `Release ${tag}`]);
+    }
+    run('git', ['tag', '-a', tag, '-m', `WarStonks ${tag}`]);
     run('git', ['push', '--atomic', 'origin', 'main', `refs/tags/${tag}`]);
   } catch (error) {
-    run('git', ['tag', '-d', tag]);
+    run('git', ['tag', '-d', tag], { allowFail: true });
     run('git', ['reset', '--mixed', before]);
     restoreVersionFiles();
     throw error;
@@ -182,6 +179,12 @@ main(async () => {
   requireTools(dryRun ? ['git', 'pnpm', 'cargo'] : ['git', 'pnpm', 'cargo', 'gh']);
   if (!dryRun && run('gh', ['auth', 'status'], { capture: true, allowFail: true }) === null) {
     throw new ScriptError('GitHub CLI is not signed in. Run: gh auth login');
+  }
+  // The release makes a commit and a tag. Found out now, not after a twenty-minute build.
+  for (const key of ['user.name', 'user.email']) {
+    if (!dryRun && !run('git', ['config', key], { capture: true, allowFail: true })) {
+      throw new ScriptError(`Git has no ${key} on this PC. Run: git config --global ${key} "..."`);
+    }
   }
   for (const file of [KEY_FILE, PASSWORD_FILE]) {
     if (!existsSync(file)) throw new ScriptError(`Signing file missing: ${file}`);
