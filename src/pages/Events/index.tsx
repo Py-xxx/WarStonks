@@ -38,7 +38,12 @@ export function EventsPage() {
   const refreshAll = async () => {
     setRefreshing(true);
     try {
-      await store.getState().refreshAllWorldState();
+      const healthy = await store.getState().refreshAllWorldState();
+      // Each panel keeps its own error and swallows its own failure, so without this the button
+      // had no result of its own: against an upstream outage it flashed and left the same banners.
+      store
+        .getState()
+        .pushToast(t(healthy ? 'evt.refreshed' : 'evt.refreshFailed'), healthy ? 'success' : 'error');
     } finally {
       setRefreshing(false);
     }

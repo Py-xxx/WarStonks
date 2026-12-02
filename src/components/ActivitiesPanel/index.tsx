@@ -139,7 +139,7 @@ function StagedActivityCard({
   stages: Array<{ label: string; title: string; detail?: string | null; tags?: React.ReactNode }>;
   nowMs: number;
   emptyTitle: string;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
   hasData: boolean;
 }) {
   const { t } = useTranslation();
@@ -199,7 +199,7 @@ function InvasionsCard({
   loading: boolean;
   error: string | null;
   lastUpdatedAt: string | null;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
 }) {
   const { t } = useTranslation();
   const activeInvasions = invasions.filter((invasion) => !invasion.completed);
@@ -331,7 +331,7 @@ export function ActivitiesPanel() {
           hasData={Boolean(sortie)}
           emptyTitle={t('evt.noActiveSortie')}
           nowMs={nowMs}
-          onRefresh={() => void refreshWorldStateSortie()}
+          onRefresh={() => refreshWorldStateSortie()}
           stages={(sortie?.variants ?? []).map((variant) => ({
             label: '',
             title: `${variant.missionType ?? t('evt.unknownMission')} · ${variant.node ?? t('mkt.unknownNode')}`,
@@ -350,7 +350,7 @@ export function ActivitiesPanel() {
           hasData={Boolean(archonHunt)}
           emptyTitle={t('evt.noActiveArchonHunt')}
           nowMs={nowMs}
-          onRefresh={() => void refreshWorldStateArchonHunt()}
+          onRefresh={() => refreshWorldStateArchonHunt()}
           stages={(archonHunt?.missions ?? []).map((mission) => ({
             label: '',
             title: `${mission.type ?? t('evt.unknownMission')} · ${mission.node ?? t('mkt.unknownNode')}`,
@@ -371,7 +371,7 @@ export function ActivitiesPanel() {
         loading={invasionsLoading}
         error={invasionsError}
         lastUpdatedAt={invasionsLastUpdatedAt}
-        onRefresh={() => void refreshWorldStateInvasions()}
+        onRefresh={() => refreshWorldStateInvasions()}
       />
     </div>
   );

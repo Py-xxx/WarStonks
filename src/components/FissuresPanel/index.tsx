@@ -224,7 +224,7 @@ export function FissuresPanel({ layout = 'grid' }: { layout?: 'grid' | 'rail' } 
         <EventError
           error={error}
           stale={hasUsableFissures}
-          onRetry={() => void refreshWorldStateFissures()}
+          onRetry={() => refreshWorldStateFissures()}
         />
       ) : null}
 

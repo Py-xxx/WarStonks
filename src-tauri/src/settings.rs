@@ -1424,11 +1424,17 @@ pub(crate) fn send_trade_detected_discord_notification_inner(
 }
 
 #[tauri::command]
-pub fn send_watchlist_found_discord_notification(
+pub async fn send_watchlist_found_discord_notification(
     app: tauri::AppHandle,
     input: DiscordWatchlistNotificationInput,
 ) -> Result<bool, String> {
-    send_watchlist_found_discord_notification_inner(&app, &input).map_err(|error| error.to_string())
+    // A webhook POST is a blocking HTTP call, and a plain `fn` command runs on the main thread —
+    // the whole UI waited on Discord every time a notification fired.
+    tauri::async_runtime::spawn_blocking(move || {
+        send_watchlist_found_discord_notification_inner(&app, &input).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 pub(crate) fn send_underpriced_listing_discord_notification_inner(
@@ -1626,12 +1632,18 @@ fn build_app_update_payload(input: &DiscordAppUpdateNotificationInput) -> serde_
 }
 
 #[tauri::command]
-pub fn send_underpriced_listing_discord_notification(
+pub async fn send_underpriced_listing_discord_notification(
     app: tauri::AppHandle,
     input: DiscordUnderpricedNotificationInput,
 ) -> Result<bool, String> {
-    send_underpriced_listing_discord_notification_inner(&app, &input)
-        .map_err(|error| error.to_string())
+    // A webhook POST is a blocking HTTP call, and a plain `fn` command runs on the main thread —
+    // the whole UI waited on Discord every time a notification fired.
+    tauri::async_runtime::spawn_blocking(move || {
+        send_underpriced_listing_discord_notification_inner(&app, &input)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 pub(crate) fn send_listing_health_discord_notification_inner(
@@ -1650,11 +1662,17 @@ pub(crate) fn send_listing_health_discord_notification_inner(
 }
 
 #[tauri::command]
-pub fn send_listing_health_discord_notification(
+pub async fn send_listing_health_discord_notification(
     app: tauri::AppHandle,
     input: DiscordListingHealthNotificationInput,
 ) -> Result<bool, String> {
-    send_listing_health_discord_notification_inner(&app, &input).map_err(|error| error.to_string())
+    // A webhook POST is a blocking HTTP call, and a plain `fn` command runs on the main thread —
+    // the whole UI waited on Discord every time a notification fired.
+    tauri::async_runtime::spawn_blocking(move || {
+        send_listing_health_discord_notification_inner(&app, &input).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Deliberately one line.
@@ -1693,12 +1711,18 @@ pub(crate) fn send_private_message_discord_notification_inner(
 }
 
 #[tauri::command]
-pub fn send_private_message_discord_notification(
+pub async fn send_private_message_discord_notification(
     app: tauri::AppHandle,
     input: DiscordPrivateMessageNotificationInput,
 ) -> Result<bool, String> {
-    send_private_message_discord_notification_inner(&app, &input)
-        .map_err(|error| error.to_string())
+    // A webhook POST is a blocking HTTP call, and a plain `fn` command runs on the main thread —
+    // the whole UI waited on Discord every time a notification fired.
+    tauri::async_runtime::spawn_blocking(move || {
+        send_private_message_discord_notification_inner(&app, &input)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 pub(crate) fn send_scanner_stale_discord_notification_inner(
@@ -1717,11 +1741,17 @@ pub(crate) fn send_scanner_stale_discord_notification_inner(
 }
 
 #[tauri::command]
-pub fn send_scanner_stale_discord_notification(
+pub async fn send_scanner_stale_discord_notification(
     app: tauri::AppHandle,
     input: DiscordScannerStaleNotificationInput,
 ) -> Result<bool, String> {
-    send_scanner_stale_discord_notification_inner(&app, &input).map_err(|error| error.to_string())
+    // A webhook POST is a blocking HTTP call, and a plain `fn` command runs on the main thread —
+    // the whole UI waited on Discord every time a notification fired.
+    tauri::async_runtime::spawn_blocking(move || {
+        send_scanner_stale_discord_notification_inner(&app, &input).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 pub(crate) fn send_app_update_discord_notification_inner(
@@ -1740,11 +1770,17 @@ pub(crate) fn send_app_update_discord_notification_inner(
 }
 
 #[tauri::command]
-pub fn send_app_update_discord_notification(
+pub async fn send_app_update_discord_notification(
     app: tauri::AppHandle,
     input: DiscordAppUpdateNotificationInput,
 ) -> Result<bool, String> {
-    send_app_update_discord_notification_inner(&app, &input).map_err(|error| error.to_string())
+    // A webhook POST is a blocking HTTP call, and a plain `fn` command runs on the main thread —
+    // the whole UI waited on Discord every time a notification fired.
+    tauri::async_runtime::spawn_blocking(move || {
+        send_app_update_discord_notification_inner(&app, &input).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

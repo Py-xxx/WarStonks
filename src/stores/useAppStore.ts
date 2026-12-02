@@ -112,6 +112,7 @@ import { formatEventsErrorMessage } from '../lib/eventsErrorHandling';
 import { formatHomeErrorMessage } from '../lib/homeErrorHandling';
 import { formatMarketErrorMessage } from '../lib/marketErrorHandling';
 import { formatSettingsErrorMessage } from '../lib/settingsErrorHandling';
+import { isWorldStateDataStale } from '../lib/worldStateRefreshWindow';
 import type {
   OpportunitiesSubTab,
   InventorySubTab,
@@ -967,8 +968,13 @@ function upsertWorldStateSystemAlert(
 function shouldCreateWorldStateOfflineAlert(input: {
   dismissed: boolean;
   hasUsableData: boolean;
+  /** When the data last refreshed successfully; data that old is not usable however much of it there is. */
+  lastUpdatedAt: string | null;
 }): boolean {
-  return !input.dismissed && !input.hasUsableData;
+  if (input.dismissed) {
+    return false;
+  }
+  return !input.hasUsableData || isWorldStateDataStale(input.lastUpdatedAt, Date.now());
 }
 
 function clearWorldStateSystemAlertSource(
@@ -1692,7 +1698,8 @@ interface AppStore {
   // Reference worldstate sources (cycles / steel-path / nightwave / vault-trader), held generically.
   worldStateExtra: Record<WorldStateExtraKey, WorldStateExtraEntry>;
   refreshWorldStateExtra: (key: WorldStateExtraKey) => Promise<void>;
-  refreshAllWorldState: () => Promise<void>;
+  /** Resolves true when every source is error-free afterwards. */
+  refreshAllWorldState: () => Promise<boolean>;
   openSettings: (section?: SettingsSection) => void;
   closeSettings: () => void;
   setSettingsSection: (section: SettingsSection) => void;
@@ -2447,6 +2454,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.events,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateEventsLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData:
                 state.worldStateEvents.length > 0 || (cachedSnapshot?.payload.length ?? 0) > 0,
             }),
@@ -2512,6 +2520,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.alerts,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateAlertsLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData:
                 state.worldStateAlerts.length > 0 || (cachedSnapshot?.payload.length ?? 0) > 0,
             }),
@@ -2575,6 +2584,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.sortie,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateSortieLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData: state.worldStateSortie !== null || cachedSnapshot?.payload !== null,
             }),
           ),
@@ -2637,6 +2647,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.arbitration,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateArbitrationLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData:
                 state.worldStateArbitration !== null || cachedSnapshot?.payload !== null,
             }),
@@ -2700,6 +2711,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.archonHunt,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateArchonHuntLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData:
                 state.worldStateArchonHunt !== null || cachedSnapshot?.payload !== null,
             }),
@@ -2765,6 +2777,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.fissures,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateFissuresLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData:
                 state.worldStateFissures.length > 0 || (cachedSnapshot?.payload.length ?? 0) > 0,
             }),
@@ -2837,6 +2850,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.marketNews,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateMarketNewsLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData:
                 state.worldStateNews.length > 0 ||
                 state.worldStateFlashSales.length > 0 ||
@@ -2905,6 +2919,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.invasions,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateInvasionsLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData:
                 state.worldStateInvasions.length > 0 || (cachedSnapshot?.payload.length ?? 0) > 0,
             }),
@@ -2970,6 +2985,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.syndicateMissions,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateSyndicateMissionsLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData:
                 state.worldStateSyndicateMissions.length > 0 ||
                 (cachedSnapshot?.payload.length ?? 0) > 0,
@@ -3034,6 +3050,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
             WORLDSTATE_ENDPOINT_KEYS.voidTrader,
             shouldCreateWorldStateOfflineAlert({
               dismissed: state.worldStateSystemAlertDismissed,
+              lastUpdatedAt: state.worldStateVoidTraderLastUpdatedAt ?? cachedSnapshot?.fetchedAt ?? null,
               hasUsableData: state.worldStateVoidTrader !== null || cachedSnapshot?.payload !== null,
             }),
           ),
@@ -3152,6 +3169,25 @@ export const useAppStore = create<AppStore>((set, get) => ({
       state.refreshWorldStateExtra('steel-path'),
       state.refreshWorldStateExtra('vault-trader'),
     ]);
+
+    // Whether the refresh actually worked, so a caller can say so. Each source keeps its own error
+    // and swallows its own failure, which left "Refresh" with no result of its own — against an
+    // upstream outage it flashed and changed nothing visible.
+    const after = get();
+    return ![
+      after.worldStateEventsError,
+      after.worldStateAlertsError,
+      after.worldStateSortieError,
+      after.worldStateArchonHuntError,
+      after.worldStateFissuresError,
+      after.worldStateInvasionsError,
+      after.worldStateVoidTraderError,
+      after.worldStateMarketNewsError,
+      after.worldStateExtra.cycles.error,
+      after.worldStateExtra.nightwave.error,
+      after.worldStateExtra['steel-path'].error,
+      after.worldStateExtra['vault-trader'].error,
+    ].some(Boolean);
   },
 
   sellerMode: 'ingame',

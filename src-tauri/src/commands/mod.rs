@@ -298,6 +298,8 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 fn build_wfstat_client() -> Result<Client, String> {
     Client::builder()
         .timeout(Duration::from_secs(30))
+        // A dead origin should fail in seconds, not hold a thread for the whole request timeout.
+        .connect_timeout(Duration::from_secs(10))
         .build()
         .map_err(|error| error.to_string())
 }
@@ -394,6 +396,33 @@ fn execute_wfm_bytes_request(
     )
 }
 
+/// A non-2xx answer as an error that carries the status. `error_for_status` + `.to_string()` kept
+/// only the outermost context ("WFStat fissures request failed"), which threw away the one fact that
+/// separates an upstream outage (5xx) from everything else — the UI reads it to say so.
+fn check_wfstat_status(
+    response: reqwest::blocking::Response,
+    label: &str,
+) -> Result<reqwest::blocking::Response, String> {
+    let status = response.status();
+    if status.is_success() {
+        Ok(response)
+    } else {
+        Err(format!("WFStat {label} request failed with status {}", status.as_u16()))
+    }
+}
+
+/// Runs a blocking worldstate fetch off the main thread. These were plain `fn` commands, and a
+/// plain `fn` command runs inline on the IPC handler — the main thread — so every fetch froze the
+/// whole UI for as long as warframestat.us took to answer, up to the client's timeout when it is
+/// down. There are a dozen of them and they poll.
+async fn run_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 fn fetch_wfstat_array(endpoint: &str, label: &str) -> Result<Vec<serde_json::Value>, String> {
     let client = shared_wfstat_client()?;
     let response = client
@@ -403,10 +432,8 @@ fn fetch_wfstat_array(endpoint: &str, label: &str) -> Result<Vec<serde_json::Val
         .header("Accept", "application/json")
         .send()
         .with_context(|| format!("failed to request WFStat {label}"))
-        .map_err(|error| error.to_string())?
-        .error_for_status()
-        .with_context(|| format!("WFStat {label} request failed"))
         .map_err(|error| error.to_string())?;
+    let response = check_wfstat_status(response, label)?;
 
     response
         .json::<Vec<serde_json::Value>>()
@@ -423,10 +450,8 @@ fn fetch_wfstat_object(endpoint: &str, label: &str) -> Result<serde_json::Value,
         .header("Accept", "application/json")
         .send()
         .with_context(|| format!("failed to request WFStat {label}"))
-        .map_err(|error| error.to_string())?
-        .error_for_status()
-        .with_context(|| format!("WFStat {label} request failed"))
         .map_err(|error| error.to_string())?;
+    let response = check_wfstat_status(response, label)?;
 
     response
         .json::<serde_json::Value>()
@@ -435,95 +460,119 @@ fn fetch_wfstat_object(endpoint: &str, label: &str) -> Result<serde_json::Value,
 }
 
 #[tauri::command]
-pub fn get_worldstate_events() -> Result<Vec<serde_json::Value>, String> {
-    fetch_wfstat_array("/pc/events", "events")
+pub async fn get_worldstate_events() -> Result<Vec<serde_json::Value>, String> {
+    run_blocking(move || {
+        fetch_wfstat_array("/pc/events", "events")
+    }).await
 }
 
 #[tauri::command]
-pub fn get_worldstate_alerts() -> Result<Vec<serde_json::Value>, String> {
-    fetch_wfstat_array("/pc/alerts", "alerts")
+pub async fn get_worldstate_alerts() -> Result<Vec<serde_json::Value>, String> {
+    run_blocking(move || {
+        fetch_wfstat_array("/pc/alerts", "alerts")
+    }).await
 }
 
 #[tauri::command]
-pub fn get_worldstate_invasions() -> Result<Vec<serde_json::Value>, String> {
-    fetch_wfstat_array("/pc/invasions", "invasions")
+pub async fn get_worldstate_invasions() -> Result<Vec<serde_json::Value>, String> {
+    run_blocking(move || {
+        fetch_wfstat_array("/pc/invasions", "invasions")
+    }).await
 }
 
 #[tauri::command]
-pub fn get_worldstate_syndicate_missions() -> Result<Vec<serde_json::Value>, String> {
-    fetch_wfstat_array("/pc/syndicateMissions", "syndicate missions")
+pub async fn get_worldstate_syndicate_missions() -> Result<Vec<serde_json::Value>, String> {
+    run_blocking(move || {
+        fetch_wfstat_array("/pc/syndicateMissions", "syndicate missions")
+    }).await
 }
 
 #[tauri::command]
-pub fn get_worldstate_sortie() -> Result<serde_json::Value, String> {
-    fetch_wfstat_object("/pc/sortie", "sortie")
+pub async fn get_worldstate_sortie() -> Result<serde_json::Value, String> {
+    run_blocking(move || {
+        fetch_wfstat_object("/pc/sortie", "sortie")
+    }).await
 }
 
 #[tauri::command]
-pub fn get_worldstate_arbitration() -> Result<serde_json::Value, String> {
-    fetch_wfstat_object("/pc/arbitration", "arbitration")
+pub async fn get_worldstate_arbitration() -> Result<serde_json::Value, String> {
+    run_blocking(move || {
+        fetch_wfstat_object("/pc/arbitration", "arbitration")
+    }).await
 }
 
 #[tauri::command]
-pub fn get_worldstate_archon_hunt() -> Result<serde_json::Value, String> {
-    fetch_wfstat_object("/pc/archonHunt", "archon hunt")
+pub async fn get_worldstate_archon_hunt() -> Result<serde_json::Value, String> {
+    run_blocking(move || {
+        fetch_wfstat_object("/pc/archonHunt", "archon hunt")
+    }).await
 }
 
 #[tauri::command]
-pub fn get_worldstate_fissures() -> Result<Vec<serde_json::Value>, String> {
-    fetch_wfstat_array("/pc/fissures", "fissures")
+pub async fn get_worldstate_fissures() -> Result<Vec<serde_json::Value>, String> {
+    run_blocking(move || {
+        fetch_wfstat_array("/pc/fissures", "fissures")
+    }).await
 }
 
 #[tauri::command]
-pub fn get_worldstate_market_news() -> Result<MarketNewsResponse, String> {
-    let payload = fetch_wfstat_object("/pc", "market & news")?;
-    let record = payload
-        .as_object()
-        .ok_or_else(|| "WFStat market & news response was not an object.".to_string())?;
+pub async fn get_worldstate_market_news() -> Result<MarketNewsResponse, String> {
+    run_blocking(move || {
+        let payload = fetch_wfstat_object("/pc", "market & news")?;
+        let record = payload
+            .as_object()
+            .ok_or_else(|| "WFStat market & news response was not an object.".to_string())?;
 
-    let news = record
-        .get("news")
-        .and_then(|value| value.as_array())
-        .cloned()
-        .ok_or_else(|| "WFStat market & news payload did not include a news array.".to_string())?;
-    let flash_sales = record
-        .get("flashSales")
-        .and_then(|value| value.as_array())
-        .cloned()
-        .ok_or_else(|| {
-            "WFStat market & news payload did not include a flashSales array.".to_string()
-        })?;
+        let news = record
+            .get("news")
+            .and_then(|value| value.as_array())
+            .cloned()
+            .ok_or_else(|| "WFStat market & news payload did not include a news array.".to_string())?;
+        let flash_sales = record
+            .get("flashSales")
+            .and_then(|value| value.as_array())
+            .cloned()
+            .ok_or_else(|| {
+                "WFStat market & news payload did not include a flashSales array.".to_string()
+            })?;
 
-    Ok(MarketNewsResponse { news, flash_sales })
+        Ok(MarketNewsResponse { news, flash_sales })
+    }).await
 }
 
 /// Open-world day/night & temperature cycles (Cetus, Orb Vallis, Cambion Drift, Earth). Pulled
 /// from the `/pc` master payload in one request so all cycles stay consistent.
 #[tauri::command]
-pub fn get_worldstate_cycles() -> Result<serde_json::Value, String> {
-    let payload = fetch_wfstat_object("/pc", "cycles")?;
-    let record = payload
-        .as_object()
-        .ok_or_else(|| "WFStat cycles response was not an object.".to_string())?;
-    let pick = |key: &str| record.get(key).cloned().unwrap_or(serde_json::Value::Null);
-    Ok(serde_json::json!({
-        "cetusCycle": pick("cetusCycle"),
-        "vallisCycle": pick("vallisCycle"),
-        "cambionCycle": pick("cambionCycle"),
-        "earthCycle": pick("earthCycle"),
-    }))
+pub async fn get_worldstate_cycles() -> Result<serde_json::Value, String> {
+    run_blocking(move || {
+        let payload = fetch_wfstat_object("/pc", "cycles")?;
+        let record = payload
+            .as_object()
+            .ok_or_else(|| "WFStat cycles response was not an object.".to_string())?;
+        let pick = |key: &str| record.get(key).cloned().unwrap_or(serde_json::Value::Null);
+        Ok(serde_json::json!({
+            "cetusCycle": pick("cetusCycle"),
+            "vallisCycle": pick("vallisCycle"),
+            "cambionCycle": pick("cambionCycle"),
+            "earthCycle": pick("earthCycle"),
+        }))
+    }).await
 }
 
 /// Teshin's weekly Steel Path offering (current reward + rotation).
 #[tauri::command]
-pub fn get_worldstate_steel_path() -> Result<serde_json::Value, String> {
-    fetch_wfstat_object("/pc/steelPath", "steel path")
+pub async fn get_worldstate_steel_path() -> Result<serde_json::Value, String> {
+    run_blocking(move || {
+        fetch_wfstat_object("/pc/steelPath", "steel path")
+    }).await
 }
 
 /// Current Nightwave season (active challenges + rewards).
 #[tauri::command]
-pub fn get_worldstate_nightwave() -> Result<serde_json::Value, String> {
-    fetch_wfstat_object("/pc/nightwave", "nightwave")
+pub async fn get_worldstate_nightwave() -> Result<serde_json::Value, String> {
+    run_blocking(move || {
+        fetch_wfstat_object("/pc/nightwave", "nightwave")
+    }).await
 }
 
 /// Strips WFM's set-root naming convention down to how players actually refer to the item — WFM
@@ -602,74 +651,76 @@ fn worldstate_window_active(activation: Option<&str>, expiry: Option<&str>) -> b
 /// path are kept — she also sells cosmetics, bundles, and the relics themselves, none of which
 /// the UI needs.
 #[tauri::command]
-pub fn get_worldstate_vault_trader(app: tauri::AppHandle) -> Result<VaultTraderInfo, String> {
-    let payload = fetch_wfstat_object("/pc/vaultTrader", "vault trader")?;
-    let catalog = crate::item_catalog_v2::open_catalog_v2_readonly(&app).ok();
+pub async fn get_worldstate_vault_trader(app: tauri::AppHandle) -> Result<VaultTraderInfo, String> {
+    run_blocking(move || {
+        let payload = fetch_wfstat_object("/pc/vaultTrader", "vault trader")?;
+        let catalog = crate::item_catalog_v2::open_catalog_v2_readonly(&app).ok();
 
-    let location = payload.get("location").and_then(|value| value.as_str()).map(str::to_string);
-    let activation = payload.get("activation").and_then(|value| value.as_str()).map(str::to_string);
-    let expiry = payload.get("expiry").and_then(|value| value.as_str()).map(str::to_string);
-    let active = worldstate_window_active(activation.as_deref(), expiry.as_deref());
+        let location = payload.get("location").and_then(|value| value.as_str()).map(str::to_string);
+        let activation = payload.get("activation").and_then(|value| value.as_str()).map(str::to_string);
+        let expiry = payload.get("expiry").and_then(|value| value.as_str()).map(str::to_string);
+        let active = worldstate_window_active(activation.as_deref(), expiry.as_deref());
 
-    let mut tradeable_items = Vec::new();
-    if let Some(inventory) = payload.get("inventory").and_then(|value| value.as_array()) {
-        for entry in inventory {
-            let Some(unique_name) = entry.get("uniqueName").and_then(|value| value.as_str()) else {
-                continue;
-            };
-            let family = if unique_name.starts_with("/Lotus/StoreItems/Powersuits/") {
-                "warframe"
-            } else if unique_name.starts_with("/Lotus/StoreItems/Weapons/") {
-                "weapon"
-            } else {
-                continue;
-            };
+        let mut tradeable_items = Vec::new();
+        if let Some(inventory) = payload.get("inventory").and_then(|value| value.as_array()) {
+            for entry in inventory {
+                let Some(unique_name) = entry.get("uniqueName").and_then(|value| value.as_str()) else {
+                    continue;
+                };
+                let family = if unique_name.starts_with("/Lotus/StoreItems/Powersuits/") {
+                    "warframe"
+                } else if unique_name.starts_with("/Lotus/StoreItems/Weapons/") {
+                    "weapon"
+                } else {
+                    continue;
+                };
 
-            let leaf = unique_name.rsplit_once('/').map(|(_, leaf)| leaf).unwrap_or(unique_name);
-            let resolved = catalog.as_ref().and_then(|connection| {
-                crate::item_catalog_v2::lookup_item_v2_inner(connection, leaf)
-                    .ok()
-                    .flatten()
-            });
+                let leaf = unique_name.rsplit_once('/').map(|(_, leaf)| leaf).unwrap_or(unique_name);
+                let resolved = catalog.as_ref().and_then(|connection| {
+                    crate::item_catalog_v2::lookup_item_v2_inner(connection, leaf)
+                        .ok()
+                        .flatten()
+                });
 
-            let (name, slug, image_path, affected_slugs) = match &resolved {
-                Some(item) => {
-                    let mut affected = vec![item.slug.clone()];
-                    affected.extend(item.set_parts.iter().map(|part| part.slug.clone()));
-                    (
-                        strip_trailing_set_suffix(&item.name_en),
-                        Some(item.slug.clone()),
-                        item.preferred_image.clone(),
-                        affected,
-                    )
-                }
-                // Catalog lookup failed (e.g. offline first run) — fall back to WFStat's own
-                // name rather than silently dropping the entry; nothing to link/group by though.
-                None => (
-                    entry
-                        .get("item")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or("Unknown Item")
-                        .to_string(),
-                    None,
-                    None,
-                    Vec::new(),
-                ),
-            };
-            let regal_aya_cost = entry.get("ducats").and_then(|value| value.as_i64());
+                let (name, slug, image_path, affected_slugs) = match &resolved {
+                    Some(item) => {
+                        let mut affected = vec![item.slug.clone()];
+                        affected.extend(item.set_parts.iter().map(|part| part.slug.clone()));
+                        (
+                            strip_trailing_set_suffix(&item.name_en),
+                            Some(item.slug.clone()),
+                            item.preferred_image.clone(),
+                            affected,
+                        )
+                    }
+                    // Catalog lookup failed (e.g. offline first run) — fall back to WFStat's own
+                    // name rather than silently dropping the entry; nothing to link/group by though.
+                    None => (
+                        entry
+                            .get("item")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("Unknown Item")
+                            .to_string(),
+                        None,
+                        None,
+                        Vec::new(),
+                    ),
+                };
+                let regal_aya_cost = entry.get("ducats").and_then(|value| value.as_i64());
 
-            tradeable_items.push(VaultTraderTradeableItem {
-                name,
-                family: family.to_string(),
-                slug,
-                image_path,
-                regal_aya_cost,
-                affected_slugs,
-            });
+                tradeable_items.push(VaultTraderTradeableItem {
+                    name,
+                    family: family.to_string(),
+                    slug,
+                    image_path,
+                    regal_aya_cost,
+                    affected_slugs,
+                });
+            }
         }
-    }
 
-    Ok(VaultTraderInfo { active, location, activation, expiry, tradeable_items })
+        Ok(VaultTraderInfo { active, location, activation, expiry, tradeable_items })
+    }).await
 }
 
 fn normalize_catalog_lookup_value(value: &str) -> Option<String> {

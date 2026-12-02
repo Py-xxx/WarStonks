@@ -35,3 +35,22 @@ export function clampRefreshAt(refreshAt: string, nowMs: number): string {
   }
   return refreshAt;
 }
+
+/**
+ * How long a source can keep failing before its cached data stops counting as usable.
+ *
+ * "Usable" used to mean "the cache is not empty". With a 13-day-old cache that is true forever, so
+ * an outage that began after launch never raised the WFStat-unavailable alert — the user was left
+ * with a per-panel error line and no signal that *everything* was stale. Poll cadence is at most
+ * five minutes, so half an hour of failure is an outage, not a blip.
+ */
+export const WORLDSTATE_STALE_AFTER_MS = 30 * 60_000;
+
+/** True once the last successful read is old enough that showing it is not the same as being current. */
+export function isWorldStateDataStale(lastUpdatedAt: string | null, nowMs: number): boolean {
+  if (!lastUpdatedAt) {
+    return false;
+  }
+  const updatedMs = Date.parse(lastUpdatedAt);
+  return Number.isFinite(updatedMs) && nowMs - updatedMs > WORLDSTATE_STALE_AFTER_MS;
+}

@@ -83,7 +83,7 @@ export function ActiveEventsPanel() {
         <EventError
           error={error}
           stale={hasUsableEvents}
-          onRetry={() => void refreshWorldStateEvents()}
+          onRetry={() => refreshWorldStateEvents()}
         />
       ) : null}
 

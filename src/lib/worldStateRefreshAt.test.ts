@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { clampRefreshAt, MAX_WORLDSTATE_REFRESH_MS } from './worldStateRefreshWindow.ts';
+import {
+  clampRefreshAt,
+  isWorldStateDataStale,
+  MAX_WORLDSTATE_REFRESH_MS,
+} from './worldStateRefreshWindow.ts';
 
 /**
  * The ceiling is the whole point. Every `selectWorldState*RefreshAt` derives the next poll from
@@ -40,4 +44,17 @@ test('an unparseable timestamp falls back to the ceiling rather than propagating
 test('an expiry already in the past is left alone for the caller to handle', () => {
   const past = at(-60_000);
   assert.equal(clampRefreshAt(past, NOW), past);
+});
+
+test('data older than the outage window is stale, data inside it is not', () => {
+  const now = Date.parse('2026-09-19T12:00:00.000Z');
+  assert.equal(isWorldStateDataStale('2026-09-19T11:45:00.000Z', now), false);
+  assert.equal(isWorldStateDataStale('2026-09-19T11:20:00.000Z', now), true);
+  assert.equal(isWorldStateDataStale('2026-09-06T18:30:00.000Z', now), true);
+});
+
+test('no timestamp and an unparseable one are never called stale', () => {
+  const now = Date.now();
+  assert.equal(isWorldStateDataStale(null, now), false);
+  assert.equal(isWorldStateDataStale('not a date', now), false);
 });

@@ -122,7 +122,7 @@ export function VoidTraderPanel() {
         <EventError
           error={error}
           stale={hasUsableVoidTrader}
-          onRetry={() => void refreshWorldStateVoidTrader()}
+          onRetry={() => refreshWorldStateVoidTrader()}
         />
       ) : null}
 

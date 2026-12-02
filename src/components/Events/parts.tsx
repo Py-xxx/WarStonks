@@ -20,10 +20,13 @@
  * Everything here composes `Panel`/`EmptyState`/`Button` from `components/ui`. There is no second
  * panel surface on this page any more.
  */
+import { useState } from 'react';
+
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Panel, PanelHeader, PanelTitle } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
+import { useTranslation } from '../../i18n';
 
 /**
  * A panel of worldstate. `count` renders the "how many" every one of these wants; `aside` takes a
@@ -211,8 +214,31 @@ export function EventError({
 }: {
   error: string;
   stale: boolean;
-  onRetry: () => void;
+  onRetry: () => void | Promise<void>;
 }) {
+  const { t } = useTranslation();
+  // A retry against a source that is still down fails with the very message already on screen, so
+  // the press changed nothing anyone could see. The spinner shows it is running; the stamp shows it
+  // ran (to the second, so two presses read differently).
+  const [pending, setPending] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<string | null>(null);
+  const retry = () => {
+    if (pending) {
+      return;
+    }
+    setPending(true);
+    void Promise.resolve(onRetry()).finally(() => {
+      setCheckedAt(
+        new Date().toLocaleTimeString(undefined, {
+          hour: 'numeric',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      );
+      setPending(false);
+    });
+  };
+
   return (
     <p
       role="alert"
@@ -225,14 +251,22 @@ export function EventError({
     >
       <i className="ti ti-alert-triangle mt-px shrink-0 text-sm" aria-hidden="true" />
       <span className="min-w-0 flex-1">{error}</span>
+      {checkedAt && !pending ? (
+        <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-70">
+          {t('evt.checkedAt', { time: checkedAt })}
+        </span>
+      ) : null}
       <Button
         variant="ghost"
         size="sm"
         static
-        onClick={onRetry}
+        disabled={pending}
+        aria-label={t('common.refresh')}
+        title={t('common.refresh')}
+        onClick={retry}
         className="-my-0.5 h-5 shrink-0 px-1.5 text-[10px] text-current hover:bg-white/10 hover:text-current"
       >
-        <i className="ti ti-refresh" aria-hidden="true" />
+        <i className={cn('ti ti-refresh', pending && 'animate-spin')} aria-hidden="true" />
       </Button>
     </p>
   );

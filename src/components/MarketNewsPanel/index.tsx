@@ -74,7 +74,7 @@ export function MarketNewsPanel() {
         <EventError
           error={error}
           stale={hasUsableData}
-          onRetry={() => void refreshWorldStateMarketNews()}
+          onRetry={() => refreshWorldStateMarketNews()}
         />
       ) : null}
 

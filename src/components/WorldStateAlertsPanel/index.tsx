@@ -33,7 +33,7 @@ function AlertsCardView({
   error: string | null;
   lastUpdatedAt: string | null;
   nowMs: number;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
 }) {
   const { t } = useTranslation();
   const activeAlerts = alerts.filter(
@@ -108,9 +108,7 @@ export function WorldStateAlertsPanel() {
       error={error}
       lastUpdatedAt={lastUpdatedAt}
       nowMs={nowMs}
-      onRefresh={() => {
-        void refreshWorldStateAlerts();
-      }}
+      onRefresh={() => refreshWorldStateAlerts()}
     />
   );
 }

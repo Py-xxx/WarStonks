@@ -60,6 +60,21 @@ function buildDegradedEventsMessage(context: EventsErrorContext, lastAvailableAt
     : tActive('err.ev.refresh', { subject: getEventsSubject(context) });
 }
 
+/**
+ * warframestat.us answering 5xx, or not answering at all. The backend carries the status through
+ * (`WFStat fissures request failed with status 521`), which is the one fact that separates "their
+ * server is down" from "we could not read what they sent" — and only the first is something to wait
+ * out rather than report.
+ */
+export function isWorldStateOutage(raw: string): boolean {
+  const lower = raw.toLowerCase();
+  return (
+    /request failed with status 5\d\d/.test(lower)
+    || lower.includes('failed to request wfstat')
+    || lower.includes('timed out')
+  );
+}
+
 export function formatEventsErrorMessage(
   context: EventsErrorContext,
   error: unknown,
@@ -80,6 +95,13 @@ export function formatEventsErrorMessage(
 
   if (raw.startsWith('Couldn’t ')) {
     return raw;
+  }
+
+  if (isWorldStateOutage(raw)) {
+    const formatted = lastAvailableAt ? formatShortLocalDateTime(lastAvailableAt) : null;
+    return formatted
+      ? tActive('err.ev.downAt', { subject: getEventsSubject(context), time: formatted })
+      : tActive('err.ev.down');
   }
 
   return lastAvailableAt
