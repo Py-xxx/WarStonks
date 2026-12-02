@@ -1339,6 +1339,7 @@ function SignInPanel() {
   const tradeAccountLoading = useAppStore((s) => s.tradeAccountLoading);
   const tradeAccountError = useAppStore((s) => s.tradeAccountError);
   const signInTradeAccount = useAppStore((s) => s.signInTradeAccount);
+  const tradeAccountRetryAt = useAppStore((s) => s.tradeAccountRetryAt);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -1347,7 +1348,24 @@ function SignInPanel() {
   const [stayLoggedIn, setStayLoggedIn] = useState(true);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  // A rate-limit cooldown is refused locally, so a press during it would do nothing at all. It is
+  // counted down here instead, with Connect held until it lapses.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (tradeAccountRetryAt === null) {
+      return;
+    }
+    setNowMs(Date.now());
+    const intervalId = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(intervalId);
+  }, [tradeAccountRetryAt]);
+  const waitSeconds =
+    tradeAccountRetryAt === null ? 0 : Math.max(0, Math.ceil((tradeAccountRetryAt - nowMs) / 1000));
+
   const handleSubmit = async () => {
+    if (tradeAccountLoading || waitSeconds > 0) {
+      return;
+    }
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
     if (!trimmedEmail || !trimmedPassword) {
@@ -1373,7 +1391,8 @@ function SignInPanel() {
     }
   };
 
-  const error = localError ?? tradeAccountError;
+  const error =
+    waitSeconds > 0 ? t('err.trd.signInWait', { n: waitSeconds }) : (localError ?? tradeAccountError);
 
   return (
     <div className="grid min-h-[60vh] place-items-center">
@@ -1460,7 +1479,7 @@ function SignInPanel() {
             <Button
               className="w-full"
               onClick={() => void handleSubmit()}
-              disabled={tradeAccountLoading}
+              disabled={tradeAccountLoading || waitSeconds > 0}
             >
               {tradeAccountLoading ? t('trades.auth.connecting') : t('trades.auth.connect')}
             </Button>

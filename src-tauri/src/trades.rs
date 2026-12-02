@@ -10173,7 +10173,18 @@ pub async fn sign_in_wfm_trade_account(
     })
     .await
     .map_err(|error| error.to_string())?
-    .map_err(|error: anyhow::Error| friendly_sign_in_error(&error))?;
+    .map_err(|error: anyhow::Error| {
+        // The UI shows a plain-language message, so the raw response (status + body, never the
+        // password) is kept here for diagnosis instead of on screen.
+        log_feature_error_best_effort(
+            &app,
+            "trades-session",
+            "manual-signin-failed",
+            "Manual sign-in to Warframe.Market failed.",
+            &error,
+        );
+        friendly_sign_in_error(&error)
+    })?;
 
     // A successful manual sign-in is the escape hatch: re-enable automatic sign-in and clear
     // any rate-limit cooldown so the app resumes normal session keeping.

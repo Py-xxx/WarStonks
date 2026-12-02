@@ -112,6 +112,7 @@ import { formatEventsErrorMessage } from '../lib/eventsErrorHandling';
 import { formatHomeErrorMessage } from '../lib/homeErrorHandling';
 import { formatMarketErrorMessage } from '../lib/marketErrorHandling';
 import { formatSettingsErrorMessage } from '../lib/settingsErrorHandling';
+import { describeSignInError } from '../lib/tradesErrorHandling';
 import { isWorldStateDataStale } from '../lib/worldStateRefreshWindow';
 import type {
   OpportunitiesSubTab,
@@ -565,6 +566,21 @@ function toErrorMessage(error: unknown): string {
   }
 
   return String(error);
+}
+
+/**
+ * The store fields for a failed sign-in. A local cooldown is not shown as fixed text: the panel
+ * counts it down from `tradeAccountRetryAt` and holds the Connect button until it lapses, so a
+ * press is never silently refused.
+ */
+function signInFailureState(error: unknown): {
+  tradeAccountError: string | null;
+  tradeAccountRetryAt: number | null;
+} {
+  const { message, retryAfterSeconds } = describeSignInError(error);
+  return retryAfterSeconds === null
+    ? { tradeAccountError: message, tradeAccountRetryAt: null }
+    : { tradeAccountError: null, tradeAccountRetryAt: Date.now() + retryAfterSeconds * 1000 };
 }
 
 function buildWatchlistDiscordLabels(currentPrice: number, targetPrice: number) {
@@ -1878,6 +1894,8 @@ interface AppStore {
   tradeAccount: TradeAccountSummary | null;
   tradeAccountLoading: boolean;
   tradeAccountError: string | null;
+  /** Epoch ms before which another sign-in attempt would be refused locally (rate-limit cooldown). */
+  tradeAccountRetryAt: number | null;
   loadTradeAccount: () => Promise<void>;
   syncWatchlistTradeOverview: (overview: TradeOverview) => Promise<TradeOverview>;
   signInTradeAccount: (input: TradeSignInInput) => Promise<void>;
@@ -5067,6 +5085,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   tradeAccount: null,
   tradeAccountLoading: false,
   tradeAccountError: null,
+  tradeAccountRetryAt: null,
   syncWatchlistTradeOverview: async (overview) => {
     const currentState = get();
     const reconciled = reconcileWatchlistWithTradeBuyOrders({
@@ -5099,7 +5118,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
 
     const loadPromise = (async () => {
-      set({ tradeAccountLoading: true, tradeAccountError: null });
+      set({ tradeAccountLoading: true, tradeAccountError: null, tradeAccountRetryAt: null });
 
       try {
         const sessionState = await tryAutoSignInWfmTradeAccount();
@@ -5133,7 +5152,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         set({
           tradeAccount: null,
           tradeAccountLoading: false,
-          tradeAccountError: toErrorMessage(error),
+          ...signInFailureState(error),
         });
       } finally {
         tradeAccountLoadPromise = null;
@@ -5144,7 +5163,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     return loadPromise;
   },
   signInTradeAccount: async (input) => {
-    set({ tradeAccountLoading: true, tradeAccountError: null });
+    set({ tradeAccountLoading: true, tradeAccountError: null, tradeAccountRetryAt: null });
 
     try {
       const sessionState = await signInWfmTradeAccount(input);
@@ -5179,7 +5198,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     } catch (error) {
       set({
         tradeAccountLoading: false,
-        tradeAccountError: toErrorMessage(error),
+        ...signInFailureState(error),
       });
       throw error;
     }
