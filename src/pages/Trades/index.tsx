@@ -1609,7 +1609,19 @@ function HealthTabContainer() {
   const [fixAllRunning, setFixAllRunning] = useState(false);
   const isHealthActionPending = (orderId: string) => healthActionPending.includes(orderId);
 
-  const applyHealthPrice = async (order: TradeSellOrder): Promise<boolean> => {
+  // The update answers with an overview patched from its own response; this fetches the real one
+  // afterwards and replaces it. Best-effort — the write already succeeded.
+  const reconcileHealthOverview = () => {
+    void getWfmTradeOverview(sellerMode)
+      .then((fresh) => {
+        const hydrated = hydrateOverviewFromCache(fresh);
+        tradeOverviewCache.set(sellerMode, hydrated.overview);
+        setOverview(hydrated.overview);
+      })
+      .catch(() => { /* the patched view stands until the next load */ });
+  };
+
+  const applyHealthPrice = async (order: TradeSellOrder, reconcile = true): Promise<boolean> => {
     const target = order.health?.recommendedPrice;
     if (target == null || target <= 0 || target === order.yourPrice) {
       return false;
@@ -1630,10 +1642,14 @@ function HealthTabContainer() {
           perTrade: order.bulkTradable ? order.perTrade : null,
         } satisfies TradeUpdateListingInput,
         sellerMode,
+        { fast: true },
       );
       const hydrated = hydrateOverviewFromCache(nextOverview);
       tradeOverviewCache.set(sellerMode, hydrated.overview);
       setOverview(hydrated.overview);
+      if (reconcile) {
+        reconcileHealthOverview();
+      }
       return true;
     } catch {
       setError(t('trades.refreshHealthFailed'));
@@ -1651,9 +1667,11 @@ function HealthTabContainer() {
     try {
       // Sequential so we don't fire a burst of WFM writes at once.
       for (const order of fixableOrders) {
-        await applyHealthPrice(order);
+        await applyHealthPrice(order, false);
       }
     } finally {
+      // One fetch for the whole run, not one per order.
+      reconcileHealthOverview();
       setFixAllRunning(false);
     }
   };
@@ -1996,6 +2014,27 @@ function ListingsTab() {
     setOverview(hydratedSynced);
   };
 
+  // A write answers with the overview *patched* from the last fetch, not a fresh one — it saves the
+  // second round trip that used to sit between "the order was placed" and the UI showing it. This
+  // is the fresh one, fetched afterwards, and it is what corrects any drift (a server-side
+  // normalisation, another client editing the same account). Only the latest reconcile applies: an
+  // older one resolving late would put back a state the user has since changed.
+  //
+  // Best-effort by design. The write already succeeded, so a failed fetch here must not surface as
+  // if the write had failed; the next visit to the page reloads anyway.
+  const reconcileSeqRef = useRef(0);
+  const reconcileOverview = () => {
+    const seq = ++reconcileSeqRef.current;
+    void getWfmTradeOverview(sellerMode)
+      .then((fresh) => {
+        if (seq !== reconcileSeqRef.current) {
+          return undefined;
+        }
+        return applyOverview(fresh);
+      })
+      .catch(() => { /* the write succeeded; the patched view stands until the next load */ });
+  };
+
   const handleToggleOrderVisibility = async (order: TradeSellOrder) => {
     if (!beginOrderAction(order.orderId)) {
       return;
@@ -2013,8 +2052,10 @@ function ListingsTab() {
           perTrade: order.bulkTradable ? order.perTrade : null,
         } satisfies TradeUpdateListingInput,
         sellerMode,
+        { fast: true },
       );
       await applyOverview(nextOverview);
+      reconcileOverview();
     } catch (error) {
       handleTradeActionFailure(error);
     } finally {
@@ -2034,8 +2075,9 @@ function ListingsTab() {
     try {
       // One bulk call (PATCH /orders/group/all, scoped to this tab's order type) instead of
       // one request per order — far lighter on WFM and instant for the user.
-      const latestOverview = await setWfmOrdersVisibility(visible, orderType, sellerMode);
+      const latestOverview = await setWfmOrdersVisibility(visible, orderType, sellerMode, { fast: true });
       await applyOverview(latestOverview);
+      reconcileOverview();
     } catch (error) {
       handleTradeActionFailure(error);
     } finally {
@@ -2190,6 +2232,7 @@ function ListingsTab() {
                 subtype: listingModal.subtype || null,
               } satisfies TradeCreateListingInput,
               sellerMode,
+              { fast: true },
             )
           : await (listingModal.orderType === 'sell' ? updateWfmSellOrder : updateWfmBuyOrder)(
               {
@@ -2202,6 +2245,7 @@ function ListingsTab() {
                 perTrade,
               } satisfies TradeUpdateListingInput,
               sellerMode,
+              { fast: true },
             );
 
       // Close the modal immediately — the order was created/updated on WFM's side.
@@ -2211,9 +2255,11 @@ function ListingsTab() {
       setListingActionPending(false);
       // An edit hands manual control back to the user — resync the per-listing Auto chips.
       smartStates.refresh();
-      void applyOverview(nextOverview).catch((error) => {
-        setOverviewError(formatTradesErrorMessage('trade-overview-refresh', error));
-      });
+      void applyOverview(nextOverview)
+        .catch((error) => {
+          setOverviewError(formatTradesErrorMessage('trade-overview-refresh', error));
+        })
+        .finally(reconcileOverview);
     } catch (error) {
       const rawMessage = error instanceof Error ? error.message : String(error);
       if (isTradeSessionExpiredMessage(rawMessage)) {
@@ -2245,8 +2291,10 @@ function ListingsTab() {
         order.orderId,
         Math.min(quantity, order.quantity),
         sellerMode,
+        { fast: true },
       );
       await applyOverview(nextOverview);
+      reconcileOverview();
     } catch (error) {
       handleTradeActionFailure(error);
     } finally {
@@ -2280,8 +2328,10 @@ function ListingsTab() {
           perTrade: order.bulkTradable ? order.perTrade : null,
         } satisfies TradeUpdateListingInput,
         sellerMode,
+        { fast: true },
       );
       await applyOverview(nextOverview);
+      reconcileOverview();
       // A manual sell update flips this listing to manual on the backend — resync the chip.
       if (order.orderType === 'sell') {
         smartStates.refresh();
@@ -2300,9 +2350,10 @@ function ListingsTab() {
     try {
       const nextOverview =
         order.orderType === 'sell'
-          ? await deleteWfmSellOrder(order.orderId, sellerMode)
-          : await deleteWfmBuyOrder(order.orderId, sellerMode);
+          ? await deleteWfmSellOrder(order.orderId, sellerMode, { fast: true })
+          : await deleteWfmBuyOrder(order.orderId, sellerMode, { fast: true });
       await applyOverview(nextOverview);
+      reconcileOverview();
     } catch (error) {
       handleTradeActionFailure(error);
     } finally {

@@ -787,6 +787,7 @@ fn clear_session_cache() {
     if let Ok(mut guard) = session_cache().lock() {
         *guard = None;
     }
+    clear_own_orders_cache();
 }
 
 // ── Sign-in rate-limit cooldown ────────────────────────────────────────────────
@@ -9645,7 +9646,6 @@ fn count_completed_trades_best_effort(app: &tauri::AppHandle, username: &str) ->
 
 pub(crate) fn build_trade_overview_inner(app: &tauri::AppHandle, _seller_mode: &str) -> Result<TradeOverview> {
     let mut session = ensure_authenticated_session(app)?;
-    let connection = item_catalog_v2::open_catalog_v2_readonly(app)?;
     let client = shared_wfm_client()?;
     let orders = match fetch_my_orders(&client, &session.token) {
         Ok(orders) => orders,
@@ -9662,6 +9662,186 @@ pub(crate) fn build_trade_overview_inner(app: &tauri::AppHandle, _seller_mode: &
         }
         Err(error) => return Err(error),
     };
+    store_own_orders(&session.account.name, &orders);
+    build_trade_overview_from_orders(app, &session, orders)
+}
+
+/// The account's own orders as of the last fetch, kept so a write can be answered without asking
+/// Warframe.Market for the list again. Every full fetch replaces it; a write patches it in place.
+///
+/// Only the user-facing order commands read it (see `overview_after_write`). Smart Manage and
+/// listing auto-close still go through the `*_inner` functions, which re-fetch — they *verify*
+/// their own write against the rebuilt overview, so a locally patched one would defeat the check.
+struct CachedOwnOrders {
+    account: String,
+    orders: Vec<WfmOwnOrder>,
+}
+
+fn own_orders_cache() -> &'static Mutex<Option<CachedOwnOrders>> {
+    static CACHE: OnceLock<Mutex<Option<CachedOwnOrders>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn store_own_orders(account: &str, orders: &[WfmOwnOrder]) {
+    if let Ok(mut guard) = own_orders_cache().lock() {
+        *guard = Some(CachedOwnOrders {
+            account: account.to_string(),
+            orders: orders.to_vec(),
+        });
+    }
+}
+
+fn clear_own_orders_cache() {
+    if let Ok(mut guard) = own_orders_cache().lock() {
+        *guard = None;
+    }
+}
+
+/// Applies `patch` to the cached list for `account` and stores the result, atomically — two writes
+/// to different orders must not both patch the same base and lose one. `None` when there is no
+/// cache for this account, or when the patch declines (its order isn't in the cache, which means
+/// the cache is out of date); the caller then falls back to a real fetch.
+fn patch_own_orders(
+    account: &str,
+    patch: impl FnOnce(&[WfmOwnOrder]) -> Option<Vec<WfmOwnOrder>>,
+) -> Option<Vec<WfmOwnOrder>> {
+    let mut guard = own_orders_cache().lock().ok()?;
+    let cached = guard.as_mut()?;
+    if cached.account != account {
+        return None;
+    }
+    let patched = patch(&cached.orders)?;
+    cached.orders = patched.clone();
+    Some(patched)
+}
+
+/// What `POST /order` and `PATCH /order/{id}` answer with: `{ "data": <order> }`.
+#[derive(Debug, Deserialize)]
+struct WfmOrderEnvelope {
+    data: WfmOwnOrder,
+}
+
+fn parse_order_response(response: &WfmHttpResponse) -> Option<WfmOwnOrder> {
+    serde_json::from_slice::<WfmOrderEnvelope>(&response.body)
+        .ok()
+        .map(|envelope| envelope.data)
+}
+
+/// A created order, in place of a refetch. Fields the response leaves out fall back to what was
+/// sent, so a terse answer can't flip an order to hidden or drop its rank.
+fn with_created_order(
+    orders: &[WfmOwnOrder],
+    created: WfmOwnOrder,
+    input: &TradeCreateListingInput,
+) -> Vec<WfmOwnOrder> {
+    let created = WfmOwnOrder {
+        visible: created.visible.or(Some(input.visible)),
+        rank: created.rank.or(input.rank),
+        per_trade: created.per_trade.or(input.per_trade),
+        created_at: created.created_at.or_else(|| Some(created.updated_at.clone())),
+        ..created
+    };
+    let mut next: Vec<WfmOwnOrder> = orders
+        .iter()
+        .filter(|order| order.id != created.id)
+        .cloned()
+        .collect();
+    next.push(created);
+    next
+}
+
+/// An updated order. `None` when it isn't in the cache — the cache is stale, so refetch.
+fn with_updated_order(orders: &[WfmOwnOrder], updated: WfmOwnOrder) -> Option<Vec<WfmOwnOrder>> {
+    let existing = orders.iter().find(|order| order.id == updated.id)?;
+    let merged = WfmOwnOrder {
+        visible: updated.visible.or(existing.visible),
+        rank: updated.rank.or(existing.rank),
+        per_trade: updated.per_trade.or(existing.per_trade),
+        created_at: updated.created_at.or_else(|| existing.created_at.clone()),
+        ..updated
+    };
+    Some(
+        orders
+            .iter()
+            .map(|order| if order.id == merged.id { merged.clone() } else { order.clone() })
+            .collect(),
+    )
+}
+
+/// A partial or full close: the docs say a full close deletes the order and a partial close leaves
+/// the remainder, and that a quantity above what remains closes what remains.
+fn with_closed_quantity(
+    orders: &[WfmOwnOrder],
+    order_id: &str,
+    quantity: i64,
+) -> Option<Vec<WfmOwnOrder>> {
+    let existing = orders.iter().find(|order| order.id == order_id)?;
+    let remaining = existing.quantity - quantity;
+    Some(
+        orders
+            .iter()
+            .filter_map(|order| {
+                if order.id != order_id {
+                    Some(order.clone())
+                } else if remaining <= 0 {
+                    None
+                } else {
+                    Some(WfmOwnOrder { quantity: remaining, ..order.clone() })
+                }
+            })
+            .collect(),
+    )
+}
+
+fn without_order(orders: &[WfmOwnOrder], order_id: &str) -> Option<Vec<WfmOwnOrder>> {
+    orders.iter().any(|order| order.id == order_id).then(|| {
+        orders
+            .iter()
+            .filter(|order| order.id != order_id)
+            .cloned()
+            .collect()
+    })
+}
+
+fn with_group_visibility(
+    orders: &[WfmOwnOrder],
+    visible: bool,
+    order_type: Option<&str>,
+) -> Vec<WfmOwnOrder> {
+    orders
+        .iter()
+        .map(|order| {
+            if order_type.map_or(true, |kind| kind == order.order_type) {
+                WfmOwnOrder { visible: Some(visible), ..order.clone() }
+            } else {
+                order.clone()
+            }
+        })
+        .collect()
+}
+
+/// The overview after a successful write, built from the cached order list with `patch` applied —
+/// no second round trip to Warframe.Market. Falls back to a real fetch when there is nothing to
+/// patch (first call of the session, a different account, a patch that declined). The caller is
+/// expected to reconcile with a real fetch off the critical path, which also corrects any drift.
+fn overview_after_write(
+    app: &tauri::AppHandle,
+    seller_mode: &str,
+    patch: impl FnOnce(&[WfmOwnOrder]) -> Option<Vec<WfmOwnOrder>>,
+) -> Result<TradeOverview> {
+    let session = ensure_authenticated_session(app)?;
+    if let Some(orders) = patch_own_orders(&session.account.name, patch) {
+        return build_trade_overview_from_orders(app, &session, orders);
+    }
+    build_trade_overview_inner(app, seller_mode)
+}
+
+fn build_trade_overview_from_orders(
+    app: &tauri::AppHandle,
+    session: &StoredTradeSession,
+    orders: Vec<WfmOwnOrder>,
+) -> Result<TradeOverview> {
+    let connection = item_catalog_v2::open_catalog_v2_readonly(app)?;
     let mut sell_orders = Vec::new();
     let mut buy_orders = Vec::new();
 
@@ -9822,6 +10002,29 @@ pub(crate) fn create_order_inner(
     order_type: &str,
     seller_mode: &str,
 ) -> Result<TradeOverview> {
+    create_order_write(app, input, order_type)?;
+    build_trade_overview_inner(app, seller_mode)
+}
+
+/// The user-facing create: answers from the response instead of re-fetching the order list.
+fn create_order_fast(
+    app: &tauri::AppHandle,
+    input: &TradeCreateListingInput,
+    order_type: &str,
+    seller_mode: &str,
+) -> Result<TradeOverview> {
+    let response = create_order_write(app, input, order_type)?;
+    let created = parse_order_response(&response);
+    overview_after_write(app, seller_mode, |orders| {
+        created.map(|order| with_created_order(orders, order, input))
+    })
+}
+
+fn create_order_write(
+    app: &tauri::AppHandle,
+    input: &TradeCreateListingInput,
+    order_type: &str,
+) -> Result<WfmHttpResponse> {
     let session = ensure_authenticated_session(app)?;
     let client = shared_wfm_client()?;
     if !matches!(order_type, "sell" | "buy") {
@@ -9918,9 +10121,7 @@ pub(crate) fn create_order_inner(
             );
         }
     }
-    result?;
-
-    build_trade_overview_inner(app, seller_mode)
+    result
 }
 
 /// Applies a price/quantity/visibility update to a WFM order.
@@ -9936,6 +10137,30 @@ pub(crate) fn update_order_inner(
     seller_mode: &str,
     priority: RequestPriority,
 ) -> Result<TradeOverview> {
+    update_order_write(app, input, order_type, priority)?;
+    build_trade_overview_inner(app, seller_mode)
+}
+
+/// The user-facing update: answers from the response instead of re-fetching the order list.
+fn update_order_fast(
+    app: &tauri::AppHandle,
+    input: &TradeUpdateListingInput,
+    order_type: &str,
+    seller_mode: &str,
+) -> Result<TradeOverview> {
+    let response = update_order_write(app, input, order_type, RequestPriority::Instant)?;
+    let updated = parse_order_response(&response);
+    overview_after_write(app, seller_mode, |orders| {
+        updated.and_then(|order| with_updated_order(orders, order))
+    })
+}
+
+fn update_order_write(
+    app: &tauri::AppHandle,
+    input: &TradeUpdateListingInput,
+    order_type: &str,
+    priority: RequestPriority,
+) -> Result<WfmHttpResponse> {
     let session = ensure_authenticated_session(app)?;
     let client = shared_wfm_client()?;
     if !matches!(order_type, "sell" | "buy") {
@@ -9996,9 +10221,7 @@ pub(crate) fn update_order_inner(
             );
         }
     }
-    result?;
-
-    build_trade_overview_inner(app, seller_mode)
+    result
 }
 
 /// Bulk-toggles the visibility of all the user's orders (the `all` virtual group), optionally
@@ -10009,6 +10232,27 @@ fn set_orders_group_visibility_inner(
     order_type: Option<&str>,
     seller_mode: &str,
 ) -> Result<TradeOverview> {
+    set_orders_group_visibility_write(app, visible, order_type)?;
+    build_trade_overview_inner(app, seller_mode)
+}
+
+fn set_orders_group_visibility_fast(
+    app: &tauri::AppHandle,
+    visible: bool,
+    order_type: Option<&str>,
+    seller_mode: &str,
+) -> Result<TradeOverview> {
+    set_orders_group_visibility_write(app, visible, order_type)?;
+    overview_after_write(app, seller_mode, |orders| {
+        Some(with_group_visibility(orders, visible, order_type))
+    })
+}
+
+fn set_orders_group_visibility_write(
+    app: &tauri::AppHandle,
+    visible: bool,
+    order_type: Option<&str>,
+) -> Result<()> {
     let session = ensure_authenticated_session(app)?;
     let client = shared_wfm_client()?;
     if let Some(order_type) = order_type {
@@ -10040,8 +10284,7 @@ fn set_orders_group_visibility_inner(
         }
     }
     result?;
-
-    build_trade_overview_inner(app, seller_mode)
+    Ok(())
 }
 
 pub(crate) fn close_order_inner(
@@ -10051,6 +10294,30 @@ pub(crate) fn close_order_inner(
     order_type: &str,
     seller_mode: &str,
 ) -> Result<TradeOverview> {
+    close_order_write(app, order_id, quantity, order_type)?;
+    build_trade_overview_inner(app, seller_mode)
+}
+
+/// The user-facing close: answers from the cached order list instead of re-fetching it.
+fn close_order_fast(
+    app: &tauri::AppHandle,
+    order_id: &str,
+    quantity: i64,
+    order_type: &str,
+    seller_mode: &str,
+) -> Result<TradeOverview> {
+    close_order_write(app, order_id, quantity, order_type)?;
+    overview_after_write(app, seller_mode, |orders| {
+        with_closed_quantity(orders, order_id, quantity)
+    })
+}
+
+fn close_order_write(
+    app: &tauri::AppHandle,
+    order_id: &str,
+    quantity: i64,
+    order_type: &str,
+) -> Result<()> {
     let session = ensure_authenticated_session(app)?;
     let client = shared_wfm_client()?;
     if !matches!(order_type, "sell" | "buy") {
@@ -10087,8 +10354,7 @@ pub(crate) fn close_order_inner(
             resolve_smart_manage_outcome(&conn, &session.account.name, order_id, quantity);
         }
     }
-
-    build_trade_overview_inner(app, seller_mode)
+    Ok(())
 }
 
 fn delete_order_inner(
@@ -10097,6 +10363,22 @@ fn delete_order_inner(
     order_type: &str,
     seller_mode: &str,
 ) -> Result<TradeOverview> {
+    delete_order_write(app, order_id, order_type)?;
+    build_trade_overview_inner(app, seller_mode)
+}
+
+/// The user-facing delete: answers from the cached order list instead of re-fetching it.
+fn delete_order_fast(
+    app: &tauri::AppHandle,
+    order_id: &str,
+    order_type: &str,
+    seller_mode: &str,
+) -> Result<TradeOverview> {
+    delete_order_write(app, order_id, order_type)?;
+    overview_after_write(app, seller_mode, |orders| without_order(orders, order_id))
+}
+
+fn delete_order_write(app: &tauri::AppHandle, order_id: &str, order_type: &str) -> Result<()> {
     let session = ensure_authenticated_session(app)?;
     let client = shared_wfm_client()?;
     if !matches!(order_type, "sell" | "buy") {
@@ -10120,8 +10402,7 @@ fn delete_order_inner(
         }
     }
     result?;
-
-    build_trade_overview_inner(app, seller_mode)
+    Ok(())
 }
 
 #[tauri::command]
@@ -10532,9 +10813,14 @@ pub async fn create_wfm_sell_order(
     app: tauri::AppHandle,
     input: TradeCreateListingInput,
     seller_mode: String,
+    fast: Option<bool>,
 ) -> Result<TradeOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        create_order_inner(&app, &input, "sell", seller_mode.trim())
+        if fast.unwrap_or(false) {
+            create_order_fast(&app, &input, "sell", seller_mode.trim())
+        } else {
+            create_order_inner(&app, &input, "sell", seller_mode.trim())
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -10546,9 +10832,14 @@ pub async fn create_wfm_buy_order(
     app: tauri::AppHandle,
     input: TradeCreateListingInput,
     seller_mode: String,
+    fast: Option<bool>,
 ) -> Result<TradeOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        create_order_inner(&app, &input, "buy", seller_mode.trim())
+        if fast.unwrap_or(false) {
+            create_order_fast(&app, &input, "buy", seller_mode.trim())
+        } else {
+            create_order_inner(&app, &input, "buy", seller_mode.trim())
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -10561,9 +10852,14 @@ pub async fn set_wfm_orders_visibility(
     visible: bool,
     order_type: Option<String>,
     seller_mode: String,
+    fast: Option<bool>,
 ) -> Result<TradeOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        set_orders_group_visibility_inner(&app, visible, order_type.as_deref(), seller_mode.trim())
+        if fast.unwrap_or(false) {
+            set_orders_group_visibility_fast(&app, visible, order_type.as_deref(), seller_mode.trim())
+        } else {
+            set_orders_group_visibility_inner(&app, visible, order_type.as_deref(), seller_mode.trim())
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -10575,9 +10871,14 @@ pub async fn update_wfm_sell_order(
     app: tauri::AppHandle,
     input: TradeUpdateListingInput,
     seller_mode: String,
+    fast: Option<bool>,
 ) -> Result<TradeOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let overview = update_order_inner(&app, &input, "sell", seller_mode.trim(), RequestPriority::Instant)?;
+        let overview = if fast.unwrap_or(false) {
+            update_order_fast(&app, &input, "sell", seller_mode.trim())?
+        } else {
+            update_order_inner(&app, &input, "sell", seller_mode.trim(), RequestPriority::Instant)?
+        };
         // Manual edit = you took the wheel: disable auto-manage for this listing until you
         // explicitly resume it. (Auto-apply uses `update_order_inner` directly, not this command,
         // so it never trips this.)
@@ -10601,9 +10902,14 @@ pub async fn update_wfm_buy_order(
     app: tauri::AppHandle,
     input: TradeUpdateListingInput,
     seller_mode: String,
+    fast: Option<bool>,
 ) -> Result<TradeOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        update_order_inner(&app, &input, "buy", seller_mode.trim(), RequestPriority::Instant)
+        if fast.unwrap_or(false) {
+            update_order_fast(&app, &input, "buy", seller_mode.trim())
+        } else {
+            update_order_inner(&app, &input, "buy", seller_mode.trim(), RequestPriority::Instant)
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -10616,9 +10922,14 @@ pub async fn close_wfm_sell_order(
     order_id: String,
     quantity: i64,
     seller_mode: String,
+    fast: Option<bool>,
 ) -> Result<TradeOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        close_order_inner(&app, order_id.trim(), quantity, "sell", seller_mode.trim())
+        if fast.unwrap_or(false) {
+            close_order_fast(&app, order_id.trim(), quantity, "sell", seller_mode.trim())
+        } else {
+            close_order_inner(&app, order_id.trim(), quantity, "sell", seller_mode.trim())
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -10631,9 +10942,14 @@ pub async fn close_wfm_buy_order(
     order_id: String,
     quantity: i64,
     seller_mode: String,
+    fast: Option<bool>,
 ) -> Result<TradeOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        close_order_inner(&app, order_id.trim(), quantity, "buy", seller_mode.trim())
+        if fast.unwrap_or(false) {
+            close_order_fast(&app, order_id.trim(), quantity, "buy", seller_mode.trim())
+        } else {
+            close_order_inner(&app, order_id.trim(), quantity, "buy", seller_mode.trim())
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -10645,9 +10961,14 @@ pub async fn delete_wfm_sell_order(
     app: tauri::AppHandle,
     order_id: String,
     seller_mode: String,
+    fast: Option<bool>,
 ) -> Result<TradeOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        delete_order_inner(&app, order_id.trim(), "sell", seller_mode.trim())
+        if fast.unwrap_or(false) {
+            delete_order_fast(&app, order_id.trim(), "sell", seller_mode.trim())
+        } else {
+            delete_order_inner(&app, order_id.trim(), "sell", seller_mode.trim())
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -10659,9 +10980,14 @@ pub async fn delete_wfm_buy_order(
     app: tauri::AppHandle,
     order_id: String,
     seller_mode: String,
+    fast: Option<bool>,
 ) -> Result<TradeOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        delete_order_inner(&app, order_id.trim(), "buy", seller_mode.trim())
+        if fast.unwrap_or(false) {
+            delete_order_fast(&app, order_id.trim(), "buy", seller_mode.trim())
+        } else {
+            delete_order_inner(&app, order_id.trim(), "buy", seller_mode.trim())
+        }
     })
     .await
     .map_err(|error| error.to_string())?
@@ -11038,6 +11364,167 @@ mod tests {
         assert!(resolve_per_trade(true, Some(0), 10).is_err());
         assert!(resolve_per_trade(true, Some(7), 14).is_err());
         assert!(resolve_per_trade(true, Some(3), 10).is_err());
+    }
+
+    fn own_order(id: &str, kind: &str, quantity: i64) -> super::WfmOwnOrder {
+        super::WfmOwnOrder {
+            id: id.to_string(),
+            order_type: kind.to_string(),
+            platinum: 10,
+            quantity,
+            rank: None,
+            visible: Some(true),
+            per_trade: None,
+            item_id: format!("item-{id}"),
+            updated_at: "2026-09-19T10:00:00Z".to_string(),
+            created_at: Some("2026-09-19T09:00:00Z".to_string()),
+        }
+    }
+
+    fn ids(orders: &[super::WfmOwnOrder]) -> Vec<&str> {
+        orders.iter().map(|order| order.id.as_str()).collect()
+    }
+
+    fn create_input(visible: bool, rank: Option<i64>) -> super::TradeCreateListingInput {
+        super::TradeCreateListingInput {
+            wfm_id: "item-new".to_string(),
+            price: 25,
+            quantity: 1,
+            rank,
+            visible,
+            per_trade: None,
+            subtype: None,
+        }
+    }
+
+    #[test]
+    fn a_created_order_is_appended_and_a_terse_response_keeps_what_was_sent() {
+        let orders = vec![own_order("a", "sell", 1)];
+        let mut created = own_order("new", "sell", 1);
+        // A response that leaves the optional fields out must not hide the order or drop its rank.
+        created.visible = None;
+        created.rank = None;
+        created.created_at = None;
+
+        let next = super::with_created_order(&orders, created, &create_input(true, Some(5)));
+
+        assert_eq!(ids(&next), vec!["a", "new"]);
+        let added = &next[1];
+        assert_eq!(added.visible, Some(true));
+        assert_eq!(added.rank, Some(5));
+        assert_eq!(added.created_at.as_deref(), Some("2026-09-19T10:00:00Z"));
+    }
+
+    #[test]
+    fn a_created_order_already_in_the_cache_is_replaced_not_duplicated() {
+        let orders = vec![own_order("a", "sell", 1)];
+        let next = super::with_created_order(&orders, own_order("a", "sell", 4), &create_input(true, None));
+        assert_eq!(ids(&next), vec!["a"]);
+        assert_eq!(next[0].quantity, 4);
+    }
+
+    #[test]
+    fn an_updated_order_replaces_in_place_and_keeps_fields_the_response_omits() {
+        let mut existing = own_order("a", "sell", 2);
+        existing.rank = Some(3);
+        existing.per_trade = Some(2);
+        let orders = vec![own_order("b", "buy", 1), existing];
+
+        let mut updated = own_order("a", "sell", 2);
+        updated.platinum = 99;
+        updated.visible = None;
+        updated.rank = None;
+        updated.per_trade = None;
+
+        let next = super::with_updated_order(&orders, updated).expect("order is cached");
+        assert_eq!(ids(&next), vec!["b", "a"]);
+        assert_eq!(next[1].platinum, 99);
+        assert_eq!(next[1].visible, Some(true));
+        assert_eq!(next[1].rank, Some(3));
+        assert_eq!(next[1].per_trade, Some(2));
+    }
+
+    #[test]
+    fn a_write_to_an_order_the_cache_never_saw_declines_so_the_caller_refetches() {
+        let orders = vec![own_order("a", "sell", 1)];
+        assert!(super::with_updated_order(&orders, own_order("zzz", "sell", 1)).is_none());
+        assert!(super::with_closed_quantity(&orders, "zzz", 1).is_none());
+        assert!(super::without_order(&orders, "zzz").is_none());
+    }
+
+    #[test]
+    fn closing_part_of_an_order_leaves_the_remainder_and_closing_all_of_it_removes_it() {
+        let orders = vec![own_order("a", "sell", 5), own_order("b", "sell", 1)];
+
+        let partial = super::with_closed_quantity(&orders, "a", 2).unwrap();
+        assert_eq!(ids(&partial), vec!["a", "b"]);
+        assert_eq!(partial[0].quantity, 3);
+
+        let full = super::with_closed_quantity(&orders, "a", 5).unwrap();
+        assert_eq!(ids(&full), vec!["b"]);
+
+        // More than what remains closes what remains, per the API.
+        let over = super::with_closed_quantity(&orders, "a", 50).unwrap();
+        assert_eq!(ids(&over), vec!["b"]);
+    }
+
+    #[test]
+    fn deleting_an_order_removes_only_that_order() {
+        let orders = vec![own_order("a", "sell", 1), own_order("b", "buy", 1)];
+        assert_eq!(ids(&super::without_order(&orders, "a").unwrap()), vec!["b"]);
+    }
+
+    #[test]
+    fn group_visibility_touches_only_the_requested_side() {
+        let orders = vec![own_order("a", "sell", 1), own_order("b", "buy", 1)];
+
+        let sells_hidden = super::with_group_visibility(&orders, false, Some("sell"));
+        assert_eq!(sells_hidden[0].visible, Some(false));
+        assert_eq!(sells_hidden[1].visible, Some(true));
+
+        let all_hidden = super::with_group_visibility(&orders, false, None);
+        assert!(all_hidden.iter().all(|order| order.visible == Some(false)));
+    }
+
+    #[test]
+    fn the_order_response_envelope_parses_and_garbage_is_not_an_order() {
+        let ok = super::WfmHttpResponse {
+            status: 200,
+            body: br#"{"apiVersion":"0.1","data":{"id":"x","type":"sell","platinum":12,"quantity":2,"itemId":"i","updatedAt":"2026-09-19T10:00:00Z"},"error":null}"#.to_vec(),
+            retry_after: None,
+            headers: Default::default(),
+        };
+        let parsed = super::parse_order_response(&ok).expect("parses");
+        assert_eq!((parsed.id.as_str(), parsed.platinum, parsed.quantity), ("x", 12, 2));
+
+        let garbage = super::WfmHttpResponse {
+            status: 200,
+            body: br#"{"data":{"id":"x"}}"#.to_vec(),
+            retry_after: None,
+            headers: Default::default(),
+        };
+        assert!(super::parse_order_response(&garbage).is_none());
+    }
+
+    #[test]
+    fn patching_the_cache_is_per_account_and_a_write_is_visible_to_the_next_patch() {
+        super::store_own_orders("alice", &[own_order("a", "sell", 3)]);
+
+        // Another account never sees alice's list.
+        assert!(super::patch_own_orders("bob", |orders| Some(orders.to_vec())).is_none());
+
+        // The stored result is the base of the next patch, so two writes compose.
+        super::patch_own_orders("alice", |orders| super::with_closed_quantity(orders, "a", 1)).unwrap();
+        let after = super::patch_own_orders("alice", |orders| super::with_closed_quantity(orders, "a", 1)).unwrap();
+        assert_eq!(after[0].quantity, 1);
+
+        // A declined patch leaves the cache alone.
+        assert!(super::patch_own_orders("alice", |_| None).is_none());
+        let unchanged = super::patch_own_orders("alice", |orders| Some(orders.to_vec())).unwrap();
+        assert_eq!(unchanged[0].quantity, 1);
+
+        super::clear_own_orders_cache();
+        assert!(super::patch_own_orders("alice", |orders| Some(orders.to_vec())).is_none());
     }
 
     #[test]

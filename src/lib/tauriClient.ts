@@ -810,32 +810,50 @@ export async function getWfmItemSubtypes(wfmId: string): Promise<string[]> {
   return invoke<string[]>('get_wfm_item_subtypes', { wfmId });
 }
 
+/**
+ * Every order write returns the account's overview. By default that overview is **fetched fresh**
+ * after the write, so a caller that confirms against it (the watchlist purchase flow does) is
+ * reading what Warframe.Market holds.
+ *
+ * `fast: true` skips that second round trip and returns the overview patched from the write's own
+ * response instead. It is for a UI that shows the result immediately and then reconciles with a
+ * real fetch of its own — see `TradesPage.reconcileOverview`. Never use it where the overview is
+ * treated as proof.
+ */
+export interface OrderWriteOptions {
+  fast?: boolean;
+}
+
 export async function createWfmSellOrder(
   input: TradeCreateListingInput,
   sellerMode: SellerMode,
+  options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
-  return invoke<TradeOverview>('create_wfm_sell_order', { input, sellerMode });
+  return invoke<TradeOverview>('create_wfm_sell_order', { input, sellerMode, fast: options?.fast });
 }
 
 export async function createWfmBuyOrder(
   input: TradeCreateListingInput,
   sellerMode: SellerMode,
+  options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
-  return invoke<TradeOverview>('create_wfm_buy_order', { input, sellerMode });
+  return invoke<TradeOverview>('create_wfm_buy_order', { input, sellerMode, fast: options?.fast });
 }
 
 export async function updateWfmSellOrder(
   input: TradeUpdateListingInput,
   sellerMode: SellerMode,
+  options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
-  return invoke<TradeOverview>('update_wfm_sell_order', { input, sellerMode });
+  return invoke<TradeOverview>('update_wfm_sell_order', { input, sellerMode, fast: options?.fast });
 }
 
 export async function updateWfmBuyOrder(
   input: TradeUpdateListingInput,
   sellerMode: SellerMode,
+  options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
-  return invoke<TradeOverview>('update_wfm_buy_order', { input, sellerMode });
+  return invoke<TradeOverview>('update_wfm_buy_order', { input, sellerMode, fast: options?.fast });
 }
 
 /**
@@ -846,11 +864,13 @@ export async function setWfmOrdersVisibility(
   visible: boolean,
   orderType: 'sell' | 'buy' | null,
   sellerMode: SellerMode,
+  options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
   return invoke<TradeOverview>('set_wfm_orders_visibility', {
     visible,
     orderType,
     sellerMode,
+    fast: options?.fast,
   });
 }
 
@@ -858,11 +878,13 @@ export async function closeWfmSellOrder(
   orderId: string,
   quantity: number,
   sellerMode: SellerMode,
+  options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
   return invoke<TradeOverview>('close_wfm_sell_order', {
     orderId,
     quantity,
     sellerMode,
+    fast: options?.fast,
   });
 }
 
@@ -895,26 +917,30 @@ export async function closeWfmBuyOrder(
   orderId: string,
   quantity: number,
   sellerMode: SellerMode,
+  options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
   return invoke<TradeOverview>('close_wfm_buy_order', {
     orderId,
     quantity,
     sellerMode,
+    fast: options?.fast,
   });
 }
 
 export async function deleteWfmSellOrder(
   orderId: string,
   sellerMode: SellerMode,
+  options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
-  return invoke<TradeOverview>('delete_wfm_sell_order', { orderId, sellerMode });
+  return invoke<TradeOverview>('delete_wfm_sell_order', { orderId, sellerMode, fast: options?.fast });
 }
 
 export async function deleteWfmBuyOrder(
   orderId: string,
   sellerMode: SellerMode,
+  options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
-  return invoke<TradeOverview>('delete_wfm_buy_order', { orderId, sellerMode });
+  return invoke<TradeOverview>('delete_wfm_buy_order', { orderId, sellerMode, fast: options?.fast });
 }
 
 export async function getTradeSellOrderHealth(
