@@ -6819,9 +6819,36 @@ fn settle_listings_for_detected_trades(app: &tauri::AppHandle, entries: &[Portfo
             )
         })
         .collect();
+    // Every exit below used to be silent, which made "the listing stayed open" impossible to
+    // diagnose after the fact. Each now leaves one line in the error log.
+    let describe = |entry: &PortfolioTradeLogEntry| {
+        format!(
+            "{} {} rank={:?} qty={} @{}p",
+            entry.order_type, entry.slug, entry.rank, entry.quantity, entry.platinum
+        )
+    };
     if candidates.is_empty() {
+        crate::error_log::log_feature_event_best_effort(
+            app,
+            "trades",
+            "listing-auto-close-no-candidates",
+            &format!(
+                "no detected row was usable for settling (needs a slug and a price): [{}]",
+                entries.iter().map(describe).collect::<Vec<_>>().join("; ")
+            ),
+        );
         return;
     }
+    crate::error_log::log_feature_event_best_effort(
+        app,
+        "trades",
+        "listing-auto-close-start",
+        &format!(
+            "settling {} detected row(s): [{}]",
+            entries.len(),
+            entries.iter().map(describe).collect::<Vec<_>>().join("; ")
+        ),
+    );
 
     let app = app.clone();
     std::thread::spawn(move || {
@@ -6829,9 +6856,19 @@ fn settle_listings_for_detected_trades(app: &tauri::AppHandle, entries: &[Portfo
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_else(|_| "ingame".to_string());
-        let Ok(overview) = build_trade_overview_inner(&app, &seller_mode) else {
-            // Signed out, or WFM unreachable. The listing simply stays open.
-            return;
+        let overview = match build_trade_overview_inner(&app, &seller_mode) {
+            Ok(overview) => overview,
+            Err(error) => {
+                // Signed out, or WFM unreachable. The listing stays open.
+                crate::error_log::log_feature_error_best_effort(
+                    &app,
+                    "trades",
+                    "listing-auto-close-overview",
+                    "could not load your listings to settle detected trades",
+                    &error,
+                );
+                return;
+            }
         };
         let listings: Vec<TradeSellOrder> = overview
             .sell_orders

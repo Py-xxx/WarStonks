@@ -335,8 +335,38 @@ pub fn settle_listing_for_trade(
                 );
             }
         }
-        // Not an error: most trades have no listing behind them at all.
-        Err(NoCloseReason::NoMatchingListing) => {}
+        // Not an error: most trades have no listing behind them at all. Still logged, because
+        // "no match" was silent before and that hid every case where a listing *should* have
+        // matched (a set sale that never collapsed into its set row, a rank mismatch). Trades
+        // are rare enough that one line each costs nothing.
+        Err(NoCloseReason::NoMatchingListing) => {
+            let same_slug: Vec<String> = listings
+                .iter()
+                .filter(|listing| listing.slug.eq_ignore_ascii_case(trade.slug))
+                .map(|listing| {
+                    format!(
+                        "{} rank={:?} qty={}",
+                        listing.order_type, listing.rank, listing.quantity
+                    )
+                })
+                .collect();
+            crate::error_log::log_feature_event_best_effort(
+                app,
+                "trades",
+                "listing-auto-close-no-match",
+                &format!(
+                    "no listing matched {} {} rank={:?} qty={} @{}p; {} listing(s) checked, \
+                     same-slug listings: [{}]",
+                    trade.order_type,
+                    trade.slug,
+                    trade.rank,
+                    trade.quantity,
+                    trade.unit_price,
+                    listings.len(),
+                    same_slug.join(", ")
+                ),
+            );
+        }
         Err(reason) => {
             crate::error_log::log_feature_event_best_effort(
                 app,
