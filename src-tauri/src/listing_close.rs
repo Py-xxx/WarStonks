@@ -445,6 +445,7 @@ mod tests {
             image_path: None,
             rank: None,
             max_rank: None,
+            subtype: None,
             quantity,
             per_trade: 1,
             bulk_tradable: false,

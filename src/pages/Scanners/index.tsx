@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useProgressiveRows } from '../../hooks/useProgressiveRows';
 import { PriceHistoryBar } from '../../components/PriceHistoryBar';
 import {
   getArbitrageScannerState,
@@ -585,11 +586,16 @@ function RelicRoiRow({
   );
 }
 
+/** The last saved scan read, so returning to the page shows it while it is read again. */
+let lastLoadedScan: ArbitrageScannerResponse | null = null;
+
 export function ScannersPage() {
   const { t } = useTranslation();
   // Sub-view selection lives in the store: the sidebar renders this page's sub-navigation.
   const activeTab = useAppStore((s) => s.scannersSubTab);
-  const [arbitrage, setArbitrage] = useState<ArbitrageScannerResponse | null>(null);
+  const [arbitrage, setArbitrage] = useState<ArbitrageScannerResponse | null>(
+    () => lastLoadedScan,
+  );
   /** Owned prime-part counts, so "add to watchlist" can want only the shortfall. Best-effort:
    *  an empty map simply means "own nothing", which watches the full requirement. */
   const [ownedPartQuantities, setOwnedPartQuantities] = useState<Map<string, number>>(new Map());
@@ -602,7 +608,7 @@ export function ScannersPage() {
    * "there is genuinely no saved scan". Skeletoning on the second would be a fake loading state
    * that never resolves. This flips exactly once, on a real response.
    */
-  const [scannerStateLoaded, setScannerStateLoaded] = useState(false);
+  const [scannerStateLoaded, setScannerStateLoaded] = useState(() => lastLoadedScan !== null);
   const [expandedSlug, setExpandedSlug] = useState<string | null>(null);
   const [expandedRelicSlug, setExpandedRelicSlug] = useState<string | null>(null);
   const [componentTargets, setComponentTargets] = useState<Record<string, string>>({});
@@ -649,6 +655,7 @@ export function ScannersPage() {
       if (!scannerEffectActiveRef.current) {
         return;
       }
+      lastLoadedScan = response.latestScan;
       setArbitrage(response.latestScan);
       setProgress(response.progress);
       syncScannerStaleAlert(response.latestScan?.scanFinishedAt ?? null);
@@ -844,6 +851,14 @@ export function ScannersPage() {
       return (rightSummary?.relicRoiScore ?? 0) - (leftSummary?.relicRoiScore ?? 0);
     });
   }, [arbitrage?.relicRoiResults, normalizedRelicSearch, relicRefinement, showOnlyUnvaulted, matchesItem]);
+
+  // Hundreds of rows each: rendered in slices so opening the page does not hang.
+  const arbitrageRows = useProgressiveRows(arbitrageResults, normalizedArbitrageSearch, 40);
+  const relicRows = useProgressiveRows(
+    relicResults,
+    `${normalizedRelicSearch}|${relicRefinement}|${showOnlyUnvaulted}`,
+    40,
+  );
 
   useEffect(() => {
     if (!arbitrageResults.length) {
@@ -1122,7 +1137,7 @@ export function ScannersPage() {
                 {!scannerStateLoaded ? (
                   <ScannerRowsSkeleton />
                 ) : arbitrageResults.length > 0 ? (
-                  arbitrageResults.map((entry, index) => (
+                  arbitrageRows.visible.map((entry, index) => (
                     <ArbitrageRow
                       key={entry.slug}
                       entry={entry}
@@ -1142,6 +1157,9 @@ export function ScannersPage() {
                 ) : (
                   <EmptyState icon="ti-search-off" title={t('scan.noSets')} detail={t('scan.tryAnotherSet')} />
                 )}
+                {arbitrageRows.hasMore ? (
+                  <div ref={arbitrageRows.sentinelRef} className="h-px" />
+                ) : null}
               </div>
             ) : activeTab === 'relic-roi' && (arbitrage || !scannerStateLoaded) ? (
               /* The search and filters render whatever the result count is. They used to sit
@@ -1204,7 +1222,7 @@ export function ScannersPage() {
                   {!scannerStateLoaded ? (
                     <ScannerRowsSkeleton rows={5} />
                   ) : relicResults.length > 0 ? (
-                    relicResults.map((entry, index) => (
+                    relicRows.visible.map((entry, index) => (
                       <RelicRoiRow
                         key={entry.slug}
                         entry={entry}
@@ -1228,6 +1246,9 @@ export function ScannersPage() {
                       }
                     />
                   )}
+                  {relicRows.hasMore ? (
+                    <div ref={relicRows.sentinelRef} className="h-px" />
+                  ) : null}
                 </div>
             ) : showBlockingScannerEmptyState && scannerError ? (
               <EmptyState

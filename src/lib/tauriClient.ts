@@ -584,6 +584,16 @@ export async function getTradeDetectionComparison(username: string): Promise<Tra
  * Returns `null` when AlecaFrame is off or unavailable — in that case the manually imported
  * baseline is deliberately left untouched rather than wiped.
  */
+/** Changes when anything the set planner shows from this PC does: owned parts or the saved scan.
+ *  Currency balances are not part of it. */
+export async function getSetPlannerStamp(): Promise<string> {
+  if (!isTauriRuntime()) {
+    return '';
+  }
+
+  return invoke<string>('get_set_planner_stamp');
+}
+
 export async function syncOwnedItemsFromAlecaframe(): Promise<SetCompletionOwnedItem[] | null> {
   if (!isTauriRuntime()) {
     return null;
@@ -854,6 +864,23 @@ export async function updateWfmBuyOrder(
   options?: OrderWriteOptions,
 ): Promise<TradeOverview> {
   return invoke<TradeOverview>('update_wfm_buy_order', { input, sellerMode, fast: options?.fast });
+}
+
+/**
+ * Raises a listing's quantity by `add`, keeping its price. Refused if the quantity on
+ * Warframe.Market is no longer `expectedQuantity`. `show` also unhides a hidden listing.
+ */
+export async function addWfmOrderQuantity(
+  input: {
+    orderId: string;
+    orderType: 'sell' | 'buy';
+    add: number;
+    expectedQuantity: number;
+    show: boolean;
+  },
+  sellerMode: SellerMode,
+): Promise<TradeOverview> {
+  return invoke<TradeOverview>('add_wfm_order_quantity', { ...input, sellerMode });
 }
 
 /**

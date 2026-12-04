@@ -9,10 +9,14 @@ import {
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { InventorySubTab, OpportunitiesSubTab } from '../../lib/navigation';
+import { completeSetCount, setSellState, type SetSellState } from '../../lib/existingListing';
+import { loadTradeOverviewSnapshot, tradeOverviewCache } from '../../lib/tradeCache';
+import { formatTradesErrorMessage } from '../../lib/tradesErrorHandling';
 import {
+  addWfmOrderQuantity,
   applySetCompletionScreenshotImportRows,
   getArbitrageScannerState,
   getSetCompletionCatalog,
@@ -20,6 +24,7 @@ import {
   getSetCompletionOwnedItems,
   getSetCompletionOwnedItemPrices,
   setSetCompletionOwnedItemQuantity,
+  getSetPlannerStamp,
   syncOwnedItemsFromAlecaframe,
 } from '../../lib/tauriClient';
 import {
@@ -80,6 +85,7 @@ import type {
   OwnedRelicEntry,
   RelicRefinementChanceProfile,
   SetCompletionOwnedItem,
+  TradeSellOrder,
   WfmAutocompleteItem,
 } from '../../types';
 
@@ -836,6 +842,19 @@ function SetCompletionScreenshotImportWarningModal({
   );
 }
 
+/** What the planner last loaded, so reopening the page paints it at once. `key` is the language
+ *  plus the backend's content stamp; the same key means there is nothing new to load. */
+interface PlannerCache {
+  key: string;
+  scannerResponse: ArbitrageScannerResponse | null;
+  historyCatalog: ArbitrageScannerSetEntry[];
+  ownedItems: SetCompletionOwnedItem[];
+  ownedItemPrices: Record<string, number | null>;
+  fallbackCatalog: PlannerCatalogItem[];
+}
+let plannerCache: PlannerCache | null = null;
+let farmCache: ArbitrageScannerState | null = null;
+
 export function OpportunitiesPage({
   mode = 'opportunities',
 }: {
@@ -849,7 +868,10 @@ export function OpportunitiesPage({
   const inventorySubTab = useAppStore((state) => state.inventorySubTab);
   const setOpportunitiesSubTab = useAppStore((state) => state.setOpportunitiesSubTab);
   const setInventorySubTab = useAppStore((state) => state.setInventorySubTab);
-  const activeTab: OppTab = mode === 'inventory' ? inventorySubTab : opportunitiesSubTab;
+  // Deferred, as in the page router: the sidebar moves first, the tab's content follows.
+  const activeTab: OppTab = useDeferredValue(
+    mode === 'inventory' ? inventorySubTab : opportunitiesSubTab,
+  );
   const setActiveTab = useCallback(
     (next: OppTab | ((current: OppTab) => OppTab)) => {
       if (mode === 'inventory') {
@@ -966,23 +988,46 @@ export function OpportunitiesPage({
   const [farmNowTab, setFarmNowTab] = useState<FarmNowTab>('part-profit');
   const [farmNowEra, setFarmNowEra] = useState<string>('all');
   const [farmNowSort, setFarmNowSort] = useState<string>('default');
-  const [farmNowScan, setFarmNowScan] = useState<ArbitrageScannerResponse | null>(null);
-  const [farmNowScanState, setFarmNowScanState] = useState<ArbitrageScannerState | null>(null);
+  const [farmNowScan, setFarmNowScan] = useState<ArbitrageScannerResponse | null>(
+    () => farmCache?.latestScan ?? null,
+  );
+  const [farmNowScanState, setFarmNowScanState] = useState<ArbitrageScannerState | null>(
+    () => farmCache,
+  );
   const [farmNowLoading, setFarmNowLoading] = useState(false);
   const [farmNowError, setFarmNowError] = useState<string | null>(null);
   const [expandedFarmRelicKey, setExpandedFarmRelicKey] = useState<string | null>(null);
-  const [scannerResponse, setScannerResponse] = useState<ArbitrageScannerResponse | null>(null);
+  const [scannerResponse, setScannerResponse] = useState<ArbitrageScannerResponse | null>(
+    () => plannerCache?.scannerResponse ?? null,
+  );
   // Populates the planner from the 30-day price-history backfill when no arbitrage scan has
   // ever run — see `getSetCompletionCatalog`. A scan, once available, still wins (fresher data).
   const [historyCompletionCatalog, setHistoryCompletionCatalog] = useState<
     ArbitrageScannerSetEntry[]
-  >([]);
-  const [plannerFallbackCatalog, setPlannerFallbackCatalog] = useState<PlannerCatalogItem[]>([]);
-  const [ownedItems, setOwnedItems] = useState<SetCompletionOwnedItem[]>([]);
-  const [ownedItemPrices, setOwnedItemPrices] = useState<Record<string, number | null>>({});
+  >(() => plannerCache?.historyCatalog ?? []);
+  const [plannerFallbackCatalog, setPlannerFallbackCatalog] = useState<PlannerCatalogItem[]>(
+    () => plannerCache?.fallbackCatalog ?? [],
+  );
+  const [ownedItems, setOwnedItems] = useState<SetCompletionOwnedItem[]>(
+    () => plannerCache?.ownedItems ?? [],
+  );
+  const [ownedItemPrices, setOwnedItemPrices] = useState<Record<string, number | null>>(
+    () => plannerCache?.ownedItemPrices ?? {},
+  );
   const [ownedSort, setOwnedSort] = useState<'name' | 'price'>('name');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => plannerCache === null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const inventoryEpoch = useAppStore((state) => state.inventoryEpoch);
+  // Your sell listings, so a finished set that is already up does not offer to list it again.
+  const sellerMode = useAppStore((state) => state.sellerMode);
+  const tradeAccountName = useAppStore((state) => state.tradeAccount?.name ?? null);
+  const tradeOverviewReloadNonce = useAppStore((state) => state.tradeOverviewReloadNonce);
+  const pushToast = useAppStore((state) => state.pushToast);
+  const [sellOrders, setSellOrders] = useState<TradeSellOrder[] | null>(
+    () => tradeOverviewCache.get(sellerMode)?.sellOrders ?? null,
+  );
+  const [addingToSetSlug, setAddingToSetSlug] = useState<string | null>(null);
+  const [orderReloadNonce, setOrderReloadNonce] = useState(0);
   // Owned relics live in the store now (persist across navigation; cooldown-gated refresh).
   const ownedRelics = useAppStore((state) => state.ownedRelics);
   const ownedRelicsLoading = useAppStore((state) => state.ownedRelicsLoading);
@@ -1026,6 +1071,40 @@ export function OpportunitiesPage({
   const setActivePage = useAppStore((state) => state.setActivePage);
   const addExplicitItemToWatchlist = useAppStore((state) => state.addExplicitItemToWatchlist);
 
+  useEffect(() => {
+    if (activeTab !== 'set-planner' || !tradeAccountName) {
+      return;
+    }
+    let cancelled = false;
+    const cached = tradeOverviewCache.get(sellerMode);
+    if (cached) {
+      setSellOrders(cached.sellOrders);
+    }
+    void loadTradeOverviewSnapshot(sellerMode)
+      .then((overview) => {
+        if (!cancelled) {
+          setSellOrders(overview.sellOrders);
+        }
+      })
+      .catch(() => {
+        // Without the orders the button falls back to listing the set, which Warframe.Market
+        // still refuses if it is a duplicate.
+        if (!cancelled && !cached) {
+          setSellOrders([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeTab,
+    tradeAccountName,
+    sellerMode,
+    inventoryEpoch,
+    tradeOverviewReloadNonce,
+    orderReloadNonce,
+  ]);
+
 
   useEffect(() => {
     if (activeTab !== 'set-planner' && activeTab !== 'inventory') {
@@ -1035,7 +1114,9 @@ export function OpportunitiesPage({
     let cancelled = false;
 
     const loadPlannerState = async () => {
-      setLoading(true);
+      // Whatever was loaded last stays on screen; only a first load shows the skeleton.
+      const cached = plannerCache;
+      setLoading(cached === null);
       setErrorMessage(null);
 
       try {
@@ -1052,6 +1133,13 @@ export function OpportunitiesPage({
           return;
         }
 
+        // Reload only when the owned parts or the saved scan changed. Currency is not part of
+        // the stamp, so spending platinum or credits reloads nothing.
+        const key = `${useAppStore.getState().language}|${await getSetPlannerStamp()}`;
+        if (cancelled || cached?.key === key) {
+          return;
+        }
+
         const [scannerState, historyCatalog, owned, autocompleteItems, ownedPrices] =
           await Promise.all([
             getArbitrageScannerState(),
@@ -1064,13 +1152,22 @@ export function OpportunitiesPage({
           return;
         }
 
-        setScannerResponse(scannerState.latestScan);
-        setHistoryCompletionCatalog(historyCatalog);
-        setOwnedItems(owned);
-        setOwnedItemPrices(
-          Object.fromEntries(ownedPrices.map((entry) => [entry.slug, entry.recommendedExitPrice])),
-        );
-        setPlannerFallbackCatalog(mapAutocompleteItemsToPlannerCatalog(autocompleteItems));
+        const loaded: PlannerCache = {
+          key,
+          scannerResponse: scannerState.latestScan,
+          historyCatalog,
+          ownedItems: owned,
+          ownedItemPrices: Object.fromEntries(
+            ownedPrices.map((entry) => [entry.slug, entry.recommendedExitPrice]),
+          ),
+          fallbackCatalog: mapAutocompleteItemsToPlannerCatalog(autocompleteItems),
+        };
+        plannerCache = loaded;
+        setScannerResponse(loaded.scannerResponse);
+        setHistoryCompletionCatalog(loaded.historyCatalog);
+        setOwnedItems(loaded.ownedItems);
+        setOwnedItemPrices(loaded.ownedItemPrices);
+        setPlannerFallbackCatalog(loaded.fallbackCatalog);
       } catch (error) {
         if (cancelled) {
           return;
@@ -1088,7 +1185,14 @@ export function OpportunitiesPage({
     return () => {
       cancelled = true;
     };
-  }, [activeTab]);
+  }, [activeTab, inventoryEpoch]);
+
+  // Quantities edited here must not be replaced by older ones when the page is reopened.
+  useEffect(() => {
+    if (plannerCache) {
+      plannerCache = { ...plannerCache, ownedItems };
+    }
+  }, [ownedItems]);
 
   useEffect(
     () => () => {
@@ -1105,7 +1209,7 @@ export function OpportunitiesPage({
     let cancelled = false;
 
     const loadFarmNow = async () => {
-      setFarmNowLoading(true);
+      setFarmNowLoading(farmCache === null);
       setFarmNowError(null);
 
       try {
@@ -1116,6 +1220,7 @@ export function OpportunitiesPage({
         if (cancelled) {
           return;
         }
+        farmCache = scannerState;
         setFarmNowScan(scannerState.latestScan);
         setFarmNowScanState(scannerState);
         setOwnedItems(owned);
@@ -2254,6 +2359,49 @@ export function OpportunitiesPage({
     });
   };
 
+  // Signed out there are no orders to compare against; `null` means they are still on their way.
+  const sellStateForSet = (planner: PlannerSetEntry): SetSellState | null => {
+    if (!tradeAccountName) {
+      return { kind: 'sell' };
+    }
+    return sellOrders
+      ? setSellState(sellOrders, planner.entry.slug, completeSetCount(
+          planner.components.map((part) => ({
+            ownedQuantity: part.ownedQuantity,
+            quantityInSet: part.component.quantityInSet,
+          })),
+        ))
+      : null;
+  };
+
+  const handleAddToSetListing = async (
+    planner: PlannerSetEntry,
+    state: Extract<SetSellState, { kind: 'add' }>,
+  ) => {
+    setAddingToSetSlug(planner.entry.slug);
+    try {
+      const overview = await addWfmOrderQuantity(
+        {
+          orderId: state.order.orderId,
+          orderType: 'sell',
+          add: state.count,
+          expectedQuantity: state.order.quantity,
+          show: false,
+        },
+        sellerMode,
+      );
+      tradeOverviewCache.set(sellerMode, overview);
+      setSellOrders(overview.sellOrders);
+      pushToast(t('opp.listingUpdated'), 'success');
+    } catch (error) {
+      pushToast(formatTradesErrorMessage('trade-action', error), 'error');
+      // The usual cause is a listing that changed under us, so read it again.
+      setOrderReloadNonce((nonce) => nonce + 1);
+    } finally {
+      setAddingToSetSlug(null);
+    }
+  };
+
   const handlePlannerTargetChange = (
     component: ArbitrageScannerComponentEntry,
     value: string,
@@ -2376,6 +2524,11 @@ export function OpportunitiesPage({
             // shows what your relics give you for it.
             onFarmComponent={(component) => requestOpportunitiesTab('farm-now', component.name)}
             onSellSet={handleSellCompletedSet}
+            sellStateFor={sellStateForSet}
+            addingSlug={addingToSetSlug}
+            onAddToListing={(planner, state) => {
+              void handleAddToSetListing(planner, state);
+            }}
             onOpenScanners={() => setActivePage('scanners')}
             defaultTargetFor={buildPlannerDefaultTarget}
             localizeName={localizeName}

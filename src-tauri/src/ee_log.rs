@@ -623,8 +623,15 @@ fn shared_tailer() -> &'static std::sync::Mutex<Option<EeLogTailer>> {
 /// First call attaches at the *end* of the current file: a user who starts the app
 /// mid-session should not receive a burst of notifications for messages they already
 /// read hours ago.
+/// Polled every second, so off the main thread. The frontend never overlaps two polls.
 #[tauri::command]
-pub fn poll_ee_log_events() -> Result<Vec<EeLogEvent>, String> {
+pub async fn poll_ee_log_events() -> Result<Vec<EeLogEvent>, String> {
+    tauri::async_runtime::spawn_blocking(read_new_events)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn read_new_events() -> Result<Vec<EeLogEvent>, String> {
     let availability = crate::local_sources::probe();
     let path = match &availability.warframe_log {
         crate::local_sources::SourceStatus::Available { path } => path.clone(),

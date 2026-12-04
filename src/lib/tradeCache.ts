@@ -1,4 +1,5 @@
 import type { SellerMode, TradeListingHealth, TradeOverview } from '../types';
+import { getWfmTradeOverview } from './tauriClient';
 
 /**
  * Cross-page trade caches.
@@ -10,6 +11,28 @@ import type { SellerMode, TradeListingHealth, TradeOverview } from '../types';
  */
 export const tradeOverviewCache = new Map<SellerMode, TradeOverview>();
 export const tradeOverviewLoadPromises = new Map<SellerMode, Promise<TradeOverview>>();
+
+/** One overview fetch per seller mode at a time, shared by every page that needs the orders. */
+export function loadTradeOverviewSnapshot(sellerMode: SellerMode): Promise<TradeOverview> {
+  const inFlight = tradeOverviewLoadPromises.get(sellerMode);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const loadPromise = getWfmTradeOverview(sellerMode)
+    .then((overview) => {
+      tradeOverviewCache.set(sellerMode, overview);
+      return overview;
+    })
+    .finally(() => {
+      if (tradeOverviewLoadPromises.get(sellerMode) === loadPromise) {
+        tradeOverviewLoadPromises.delete(sellerMode);
+      }
+    });
+
+  tradeOverviewLoadPromises.set(sellerMode, loadPromise);
+  return loadPromise;
+}
 
 /** Last known market low + timestamp, keyed "slug:rank" so it survives order-id changes. */
 export const marketLowCache = new Map<string, { marketLow: number | null; refreshedAt: number }>();

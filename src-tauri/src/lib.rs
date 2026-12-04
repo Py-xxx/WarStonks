@@ -7,6 +7,7 @@ mod error_log;
 // The item catalog. Identity is the WFM item id (`item_key`), never a positional rowid, which
 // was the root cause of a class of "price shown under the wrong item" bugs in the predecessor
 // of this module. See the module doc comment for the full design rationale.
+mod inventory_overlay;
 mod item_catalog_v2;
 mod listing_close;
 mod local_sources;
@@ -198,6 +199,7 @@ pub fn run() {
             trades::create_wfm_buy_order,
             trades::update_wfm_sell_order,
             trades::update_wfm_buy_order,
+            trades::add_wfm_order_quantity,
             trades::close_wfm_sell_order,
             trades::close_wfm_buy_order,
             listing_close::settle_listing_for_manual_trade,
@@ -245,6 +247,7 @@ pub fn run() {
             alecaframe::read_alecaframe_inventory,
             alecaframe::refresh_wallet_from_appdata,
             market_observatory::sync_owned_items_from_alecaframe,
+            market_observatory::get_set_planner_stamp,
             settings::save_alecaframe_settings,
             settings::save_discord_webhook_settings,
             settings::save_smart_manage_settings,

@@ -6,14 +6,16 @@ import {
   marketLowKey,
   tradeHealthCache,
   tradeOverviewCache,
-  tradeOverviewLoadPromises,
+  loadTradeOverviewSnapshot,
 } from '../../lib/tradeCache';
+import { findDuplicateListing } from '../../lib/existingListing';
 import { useSmartManageStates } from '../../hooks/useSmartManageStates';
 import { formatTradesErrorMessage } from '../../lib/tradesErrorHandling';
 import {
   closeWfmSellOrder,
   closeWfmBuyOrder,
   createWfmBuyOrder,
+  addWfmOrderQuantity,
   createWfmSellOrder,
   deleteWfmBuyOrder,
   deleteWfmSellOrder,
@@ -373,27 +375,6 @@ function useTradeSellHealthRefresh({
   }, [enabled, onHealthRefreshed, onHealthRefreshFailed, sellerMode, setOverview]);
 
   return { sellOrdersRef, buyOrdersRef };
-}
-
-async function loadTradeOverviewSnapshot(sellerMode: SellerMode): Promise<TradeOverview> {
-  const inFlight = tradeOverviewLoadPromises.get(sellerMode);
-  if (inFlight) {
-    return inFlight;
-  }
-
-  const loadPromise = getWfmTradeOverview(sellerMode)
-    .then((overview) => {
-      tradeOverviewCache.set(sellerMode, overview);
-      return overview;
-    })
-    .finally(() => {
-      if (tradeOverviewLoadPromises.get(sellerMode) === loadPromise) {
-        tradeOverviewLoadPromises.delete(sellerMode);
-      }
-    });
-
-  tradeOverviewLoadPromises.set(sellerMode, loadPromise);
-  return loadPromise;
 }
 
 /** The two label scales inside the listing dialog and the Smart Manage popover: a 9px mono
@@ -1012,6 +993,7 @@ function ListingModal({
   autocompleteReady,
   autocompleteError,
   analysis,
+  orders,
   onClose,
   onSubmit,
   onChange,
@@ -1024,8 +1006,11 @@ function ListingModal({
   autocompleteReady: boolean;
   autocompleteError: string | null;
   analysis: ListingAnalysisState | null;
+  /** The user's listings, to catch a copy before Warframe.Market refuses it. */
+  orders: TradeSellOrder[];
   onClose: () => void;
-  onSubmit: () => void;
+  /** `existing` is the listing this one duplicates: add to it instead of creating. */
+  onSubmit: (existing: TradeSellOrder | null) => void;
   onChange: (patch: Partial<ListingModalState>) => void;
   onSelectItem: (item: WfmAutocompleteItem) => void;
 }) {
@@ -1061,6 +1046,19 @@ function ListingModal({
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subtypeWfmId]);
+
+  // The same item, price, rank and variant as a listing already up. An untouched variant picker
+  // posts the item's first variant, so that is what gets compared.
+  const duplicate =
+    form.mode === 'create' && form.selectedItem?.wfmId
+      ? findDuplicateListing(orders, {
+          wfmId: form.selectedItem.wfmId,
+          orderType: form.orderType,
+          price: Number.parseInt(form.price, 10),
+          rank: form.rank === '' ? null : Number.parseInt(form.rank, 10),
+          subtype: form.subtype || subtypeOptions[0] || null,
+        })
+      : null;
 
   return (
     // Outside clicks deliberately do NOT close this: an accidental one would discard a half-typed
@@ -1303,13 +1301,20 @@ function ListingModal({
         </div>
 
         <DialogFooter className="border-t border-line px-4 py-3">
+          {duplicate && quantityNumber > 0 ? (
+            <p role="status" className="mr-auto self-center text-[11px] text-accent-amber tabular-nums">
+              {t('trades.modal.alreadyListed', { item: duplicate.name, count: quantityNumber })}
+            </p>
+          ) : null}
           <Button variant="ghost" size="sm" onClick={onClose}>
             {t('trades.modal.cancel')}
           </Button>
-          <Button size="sm" onClick={onSubmit} disabled={submitting}>
+          <Button size="sm" onClick={() => onSubmit(duplicate)} disabled={submitting}>
             {submitting
               ? t('common.saving')
-              : form.mode === 'create'
+              : duplicate
+                ? t('trades.modal.increaseQuantity')
+                : form.mode === 'create'
                 ? t(form.orderType === 'sell' ? 'trades.modal.postSell' : 'trades.modal.postBuy')
                 : t('trades.modal.saveChanges')}
           </Button>
@@ -2164,7 +2169,7 @@ function ListingsTab() {
     void loadTradeAccount();
   };
 
-  const handleListingModalSubmit = async () => {
+  const handleListingModalSubmit = async (existing: TradeSellOrder | null) => {
     if (!listingModal) {
       return;
     }
@@ -2209,7 +2214,8 @@ function ListingsTab() {
       return;
     }
 
-    if (perTrade !== null && (perTrade < 1 || perTrade > 6 || quantity % perTrade !== 0)) {
+    // Adding to a listing keeps its batch size, so the form's does not apply.
+    if (!existing && perTrade !== null && (perTrade < 1 || perTrade > 6 || quantity % perTrade !== 0)) {
       setListingActionError(t('trades.perTradeRange'));
       return;
     }
@@ -2218,8 +2224,18 @@ function ListingsTab() {
     setListingActionError(null);
 
     try {
-      const nextOverview =
-        listingModal.mode === 'create'
+      const nextOverview = existing
+        ? await addWfmOrderQuantity(
+            {
+              orderId: existing.orderId,
+              orderType: existing.orderType,
+              add: quantity,
+              expectedQuantity: existing.quantity,
+              show: listingModal.visible,
+            },
+            sellerMode,
+          )
+        : listingModal.mode === 'create'
           ? await (listingModal.orderType === 'sell' ? createWfmSellOrder : createWfmBuyOrder)(
               {
                 wfmId: selectedItem.wfmId,
@@ -2272,6 +2288,9 @@ function ListingsTab() {
       setListingActionError(formatTradesErrorMessage('trade-action', error));
       setListingActionPending(false);
       void loadTradeAccount();
+      // A refusal usually means our copy of the listings is behind; reading them again lets the
+      // dialog see the one it collided with.
+      reconcileOverview();
     }
   };
 
@@ -2883,7 +2902,8 @@ function ListingsTab() {
           autocompleteError={autocompleteError}
           analysis={listingAnalysis}
           onClose={closeListingModal}
-          onSubmit={() => void handleListingModalSubmit()}
+          orders={[...sellOrders, ...buyOrders]}
+          onSubmit={(existing) => void handleListingModalSubmit(existing)}
           onChange={(patch) =>
             setListingModal((current) => (current ? { ...current, ...patch } : current))
           }

@@ -12,7 +12,9 @@
 //! bridge doesn't exist yet.
 
 use std::cell::{Cell, RefCell};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -21,6 +23,8 @@ use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::Manager;
+
+use crate::inventory_overlay::{self, DetectedTrade};
 
 type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
 
@@ -243,6 +247,12 @@ pub struct AlecaframeInventory {
     /// overrides, non-prime frame parts. Surfaced as a count so the filter is visible rather
     /// than silently swallowing things.
     pub untradable_count: usize,
+    /// Detected trades replayed on top of the snapshot (see `inventory_overlay`).
+    #[serde(default)]
+    pub pending_trade_count: usize,
+    /// Changes whenever anything above does, so a polling screen can skip an identical answer.
+    #[serde(default)]
+    pub revision: String,
 }
 
 /// Stacked buckets: `{ItemType, ItemCount}` per entry.
@@ -479,6 +489,8 @@ pub fn parse_inventory(
         last_inventory_sync,
         items,
         untradable_count,
+        pending_trade_count: 0,
+        revision: String::new(),
     })
 }
 
@@ -493,39 +505,136 @@ pub fn load_name_lookup(alecaframe_dir: &Path) -> NameLookup {
 }
 
 #[tauri::command]
-pub fn read_alecaframe_inventory(
+pub async fn read_alecaframe_inventory(
     app: tauri::AppHandle,
 ) -> Result<Option<AlecaframeInventory>, String> {
+    // Off the main thread: decrypting and resolving a couple of thousand stacks there froze the
+    // window on every tab switch and every poll.
+    tauri::async_runtime::spawn_blocking(move || match read_snapshot(&app)? {
+        SnapshotRead::Off => Ok(None),
+        SnapshotRead::NothingYet => Err(anyhow!(NO_INVENTORY_YET)),
+        SnapshotRead::Ready(snapshot) => Ok(Some(with_detected_trades(&app, snapshot))),
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error: anyhow::Error| error.to_string())
+}
+
+enum SnapshotRead {
+    /// Turned off, or AlecaFrame is not installed. Not an error.
+    Off,
+    NothingYet,
+    Ready(AlecaframeInventory),
+}
+
+/// AlecaFrame's snapshot as it stands, without any detected trades.
+///
+/// The parsed result is kept until the file or the catalog changes: the file is read by the
+/// inventory tabs, the planner and the background pass, far more often than it is rewritten.
+fn read_snapshot(app: &tauri::AppHandle) -> Result<SnapshotRead> {
     // The setting is a real gate, not decoration: a user who turns this off should stop
     // having their AlecaFrame data read at all, not merely stop seeing a tab.
-    let enabled = crate::settings::load_settings_inner(&app)
+    let enabled = crate::settings::load_settings_inner(app)
         .map(|settings| settings.alecaframe.enabled)
         .unwrap_or(false);
     if !enabled {
-        forget_saved_inventory(&app);
-        return Ok(None);
+        forget_saved_inventory(app);
+        return Ok(SnapshotRead::Off);
     }
 
     let availability = crate::local_sources::probe();
     let crate::local_sources::SourceStatus::Available { path } = &availability.alecaframe_inventory
     else {
-        // Not an error: the user may simply not run AlecaFrame.
-        return Ok(None);
+        return Ok(SnapshotRead::Off);
     };
-
-    let (json, source) = read_payload(&app, path)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| NO_INVENTORY_YET.to_string())?;
-    let directory = path.parent().unwrap_or(Path::new("."));
 
     // Without the catalog every item would read as untradable and the inventory would come
     // back empty — which looks identical to "you own nothing". Say so instead.
     let catalog = crate::item_catalog_v2::open_catalog_v2_from_remembered_path()
-        .ok_or_else(|| "Item catalog is not ready yet — try again once startup finishes.".to_string())?;
+        .ok_or_else(|| anyhow!("Item catalog is not ready yet — try again once startup finishes."))?;
 
-    parse_against_catalog(&app, &json, source, directory, &catalog)
-        .map(Some)
-        .map_err(|error| error.to_string())
+    let mut hasher = DefaultHasher::new();
+    std::fs::read(path)?.hash(&mut hasher);
+    catalog
+        .path()
+        .and_then(|file| std::fs::metadata(file).ok())
+        .and_then(|metadata| metadata.modified().ok())
+        .hash(&mut hasher);
+    let key = format!("{:016x}", hasher.finish());
+
+    static PARSED: Mutex<Option<AlecaframeInventory>> = Mutex::new(None);
+    // Held across the parse, so two screens asking at once parse the file once.
+    let mut parsed = PARSED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(inventory) = parsed.as_ref().filter(|inventory| inventory.revision == key) {
+        return Ok(SnapshotRead::Ready(inventory.clone()));
+    }
+
+    let Some((json, source)) = read_payload(app, path)? else {
+        return Ok(SnapshotRead::NothingYet);
+    };
+    let directory = path.parent().unwrap_or(Path::new("."));
+    let mut inventory = parse_against_catalog(app, &json, source, directory, &catalog)?;
+    inventory.revision = key;
+    *parsed = Some(inventory.clone());
+    Ok(SnapshotRead::Ready(inventory))
+}
+
+/// Detected trades newer than `since`. Best-effort: without them the snapshot is merely as old
+/// as AlecaFrame says it is.
+fn detected_trades_since(app: &tauri::AppHandle, since: Option<i64>) -> Vec<DetectedTrade> {
+    let Some(since) = since else {
+        return Vec::new();
+    };
+    crate::trades::open_trades_cache_database(app)
+        .and_then(|connection| inventory_overlay::trades_since(&connection, since))
+        .unwrap_or_else(|error| {
+            crate::error_log::log_feature_event_best_effort(
+                app,
+                "alecaframe",
+                "trade-overlay",
+                &format!("could not read detected trades: {error:#}"),
+            );
+            Vec::new()
+        })
+}
+
+fn with_detected_trades(
+    app: &tauri::AppHandle,
+    mut inventory: AlecaframeInventory,
+) -> AlecaframeInventory {
+    let mut trades = detected_trades_since(app, inventory.last_inventory_sync);
+    if trades.is_empty() {
+        return inventory;
+    }
+    let Some(catalog) = crate::item_catalog_v2::open_catalog_v2_from_remembered_path() else {
+        return inventory;
+    };
+
+    // A relic traded with its refinement in the name did not resolve when it was recorded.
+    for trade in &mut trades {
+        for row in trade.giving.iter_mut().chain(trade.getting.iter_mut()) {
+            if row.slug.is_none() && row.name.contains(['[', '(']) {
+                let base = row.name.split(['[', '(']).next().unwrap_or_default().trim();
+                row.slug = crate::item_catalog_v2::lookup_item_v2_inner(&catalog, base)
+                    .ok()
+                    .flatten()
+                    .map(|item| item.slug);
+            }
+        }
+    }
+
+    inventory_overlay::apply(&mut inventory, &trades, &|slug| {
+        inventory_overlay::catalog_item(&catalog, slug)
+    });
+    let mut hasher = DefaultHasher::new();
+    trades.iter().for_each(|trade| trade.key.hash(&mut hasher));
+    inventory.revision = format!("{}-{:016x}", inventory.revision, hasher.finish());
+    inventory
+}
+
+/// The snapshot with detected trades applied: what the user owns right now.
+pub fn load_live_inventory(app: &tauri::AppHandle) -> Result<Option<AlecaframeInventory>> {
+    Ok(load_inventory_for_internal_use(app)?.map(|snapshot| with_detected_trades(app, snapshot)))
 }
 
 /// The last copy of `lastData.dat` that held an inventory, kept in our app data folder and left
@@ -714,7 +823,15 @@ fn parse_against_catalog(
 /// cache. Ducats are not in the payload — the game does not report a ducat balance — so that
 /// field stays `None` rather than being invented.
 #[tauri::command]
-pub fn refresh_wallet_from_appdata(
+pub async fn refresh_wallet_from_appdata(
+    app: tauri::AppHandle,
+) -> Result<crate::settings::WalletSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || wallet_from_appdata(app))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn wallet_from_appdata(
     app: tauri::AppHandle,
 ) -> Result<crate::settings::WalletSnapshot, String> {
     let enabled = crate::settings::load_settings_inner(&app)
@@ -764,10 +881,13 @@ pub fn refresh_wallet_from_appdata(
             ..empty
         }),
         Ok(root) => {
-            let last_update = root
+            let synced_at = root
                 .get("LastInventorySync")
                 .and_then(oid_of)
-                .and_then(object_id_timestamp)
+                .and_then(object_id_timestamp);
+            let traded =
+                inventory_overlay::platinum_delta(&detected_trades_since(&app, synced_at));
+            let last_update = synced_at
                 .and_then(|seconds| {
                     time::OffsetDateTime::from_unix_timestamp(seconds)
                         .ok()
@@ -782,7 +902,10 @@ pub fn refresh_wallet_from_appdata(
                 enabled,
                 configured: true,
                 balances: crate::settings::CurrencyBalance {
-                    platinum: root.get("PremiumCredits").and_then(Value::as_i64),
+                    platinum: root
+                        .get("PremiumCredits")
+                        .and_then(Value::as_i64)
+                        .map(|platinum| (platinum + traded).max(0)),
                     credits: root.get("RegularCredits").and_then(Value::as_i64),
                     endo: root.get("FusionPoints").and_then(Value::as_i64),
                     // Ducats are not a wallet field — the game holds them as an inventory
@@ -829,32 +952,18 @@ pub fn owned_relic_counts(
     out
 }
 
-/// Reads the inventory straight from disk for callers outside the Tauri command layer.
+/// AlecaFrame's snapshot for callers outside the Tauri command layer. **Without** detected
+/// trades: the set planner's sync layers the trade ledger over this itself.
+///
+/// `None` rather than an empty inventory when there is nothing to read: callers must not
+/// overwrite their caches with it.
 pub fn load_inventory_for_internal_use(
     app: &tauri::AppHandle,
 ) -> Result<Option<AlecaframeInventory>> {
-    let enabled = crate::settings::load_settings_inner(app)
-        .map(|settings| settings.alecaframe.enabled)
-        .unwrap_or(false);
-    if !enabled {
-        forget_saved_inventory(app);
-        return Ok(None);
-    }
-
-    let availability = crate::local_sources::probe();
-    let crate::local_sources::SourceStatus::Available { path } = &availability.alecaframe_inventory
-    else {
-        return Ok(None);
-    };
-
-    // `None` rather than an empty inventory: callers must not overwrite their caches with it.
-    let Some((json, source)) = read_payload(app, path)? else {
-        return Ok(None);
-    };
-    let catalog = crate::item_catalog_v2::open_catalog_v2_from_remembered_path()
-        .ok_or_else(|| anyhow!("Item catalog is not ready yet."))?;
-    let directory = path.parent().unwrap_or(Path::new("."));
-    parse_against_catalog(app, &json, source, directory, &catalog).map(Some)
+    Ok(match read_snapshot(app)? {
+        SnapshotRead::Ready(inventory) => Some(inventory),
+        SnapshotRead::Off | SnapshotRead::NothingYet => None,
+    })
 }
 
 #[cfg(test)]

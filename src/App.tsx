@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useDeferredValue, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -79,7 +79,9 @@ function WfstatStaleBanner() {
 }
 
 function PageRouter() {
-  const activePage = useAppStore((s) => s.activePage);
+  // Deferred so the sidebar answers the click immediately and the new page mounts behind it,
+  // instead of the whole window waiting for the heaviest page to render.
+  const activePage = useDeferredValue(useAppStore((s) => s.activePage));
 
   switch (activePage) {
     case 'home':          return <HomePage />;

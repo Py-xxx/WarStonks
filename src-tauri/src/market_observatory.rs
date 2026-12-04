@@ -11719,6 +11719,37 @@ fn owned_set_component_rows_from_inventory(
     by_slug.into_values().collect()
 }
 
+/// A hash of what the set planner shows from this PC: owned parts and quantities, and which
+/// arbitrage scan is saved. The planner reloads only when it changes.
+fn set_planner_stamp(connection: &Connection) -> Result<String> {
+    let owned: String = connection.query_row(
+        "SELECT COALESCE(group_concat(component_slug || ':' || quantity, ','), '')
+         FROM (SELECT component_slug, quantity FROM owned_set_components ORDER BY component_slug)",
+        [],
+        |row| row.get(0),
+    )?;
+    let scan: Option<String> = connection
+        .query_row(
+            "SELECT computed_at FROM scanner_cache WHERE scanner_key = ?1",
+            params![ARBITRAGE_SCANNER_KEY],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&(owned, scan), &mut hasher);
+    Ok(format!("{:016x}", std::hash::Hasher::finish(&hasher)))
+}
+
+#[tauri::command]
+pub async fn get_set_planner_stamp(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        set_planner_stamp(&open_market_observatory_database(&app)?)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
 /// Rebuilds owned set components from AlecaFrame's inventory.
 ///
 /// Reuses the screenshot-import path deliberately: that is already the "replace the owned
@@ -11775,7 +11806,8 @@ struct OwnedRelicCacheRow {
 fn fetch_owned_relic_inventory_rows(app: &tauri::AppHandle) -> Result<Vec<OwnedRelicCacheRow>> {
     // Sourced from AlecaFrame's local app data rather than its API: same numbers, no network
     // request, and it carries every refinement rather than the API's narrower view.
-    let inventory = crate::alecaframe::load_inventory_for_internal_use(app)?.ok_or_else(|| {
+    // With detected trades applied: relics bought or sold this session count straight away.
+    let inventory = crate::alecaframe::load_live_inventory(app)?.ok_or_else(|| {
         anyhow!("No AlecaFrame inventory to read yet. Check that app data is on in Settings and open Warframe.")
     })?;
 
@@ -13371,6 +13403,8 @@ mod tests {
             last_inventory_sync: None,
             items,
             untradable_count: 0,
+            pending_trade_count: 0,
+            revision: String::new(),
         }
     }
 

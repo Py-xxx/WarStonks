@@ -1,3 +1,4 @@
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
@@ -8,7 +9,9 @@ import { Stat } from '@/components/ui/stat';
 
 import { DetailGroup, ItemThumb, ListRow, RowMetric } from '../../components/ListRow';
 import { ItemName } from '../../components/ItemName';
+import { useProgressiveRows } from '../../hooks/useProgressiveRows';
 import { useTranslation } from '../../i18n';
+import type { SetSellState } from '../../lib/existingListing';
 import { tConfidence } from '../../lib/healthLabels';
 import { confidenceTone } from '../../lib/opportunityView';
 import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
@@ -70,6 +73,10 @@ export type SetPlannerProps = {
   ) => void;
   onFarmComponent: (component: ArbitrageScannerComponentEntry) => void;
   onSellSet: (planner: PlannerSetEntry) => void;
+  /** `null` while the user's orders are still loading. */
+  sellStateFor: (planner: PlannerSetEntry) => SetSellState | null;
+  addingSlug: string | null;
+  onAddToListing: (planner: PlannerSetEntry, state: Extract<SetSellState, { kind: 'add' }>) => void;
   onOpenScanners: () => void;
 
   defaultTargetFor: (component: ArbitrageScannerComponentEntry) => string;
@@ -274,6 +281,62 @@ function OwnedComponentRow({
   );
 }
 
+const SELL_BUTTON_CLASS =
+  'h-7 border-accent-green/40 bg-accent-green/15 text-[11px] font-semibold text-accent-green tabular-nums hover:bg-accent-green/25';
+
+/** A finished set's action: list it, add the extra sets to its listing, or nothing to do. */
+function SetSellAction({ planner, props }: { planner: PlannerSetEntry; props: SetPlannerProps }) {
+  const { t } = useTranslation();
+  const state = props.sellStateFor(planner);
+
+  if (!state) {
+    return <Skeleton type="button" className="w-auto" leafClassName="h-7 w-20" />;
+  }
+
+  // Not a button: there is nothing to press.
+  if (state.kind === 'listed') {
+    return (
+      <Badge tone={state.hidden ? 'neutral' : 'green'}>
+        {t(state.hidden ? 'opp.listedHidden' : 'opp.alreadyListed')}
+      </Badge>
+    );
+  }
+
+  if (state.kind === 'add') {
+    const saving = props.addingSlug === planner.entry.slug;
+    return (
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={props.addingSlug !== null}
+        onClick={() => props.onAddToListing(planner, state)}
+        title={t('opp.addToListingHint', {
+          price: state.order.yourPrice,
+          from: state.order.quantity,
+          to: state.order.quantity + state.count,
+        })}
+        className={SELL_BUTTON_CLASS}
+      >
+        <i className="ti ti-tag" aria-hidden="true" />
+        {saving ? t('common.saving') : t('opp.addToListing', { n: state.count })}
+      </Button>
+    );
+  }
+
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      onClick={() => props.onSellSet(planner)}
+      title={t('opp.sellNowHint', { item: planner.entry.name })}
+      className={SELL_BUTTON_CLASS}
+    >
+      <i className="ti ti-tag" aria-hidden="true" />
+      {t('opp.sellNow')}
+    </Button>
+  );
+}
+
 function SetRow({
   planner,
   expanded,
@@ -339,16 +402,7 @@ function SetRow({
         isComplete ? (
           // A finished set's status IS its next action, so the pill becomes the button rather
           // than sitting beside one.
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => props.onSellSet(planner)}
-            title={t('opp.sellNowHint', { item: planner.entry.name })}
-            className="h-7 border-accent-green/40 bg-accent-green/15 text-[11px] font-semibold text-accent-green hover:bg-accent-green/25"
-          >
-            <i className="ti ti-tag" aria-hidden="true" />
-            {t('opp.sellNow')}
-          </Button>
+          <SetSellAction planner={planner} props={props} />
         ) : (
           <span className="rounded-md border border-line bg-bg-base px-2 py-1 font-mono text-xs font-semibold text-ink-soft tabular-nums">
             {planner.completionRoiPct === null
@@ -431,6 +485,7 @@ function SetRow({
 export function SetPlanner(props: SetPlannerProps) {
   const { t } = useTranslation();
   const { gate, summary } = props;
+  const setRows = useProgressiveRows(props.entries, 'sets', 30);
 
   const renderGate = () => {
     switch (gate.kind) {
@@ -517,7 +572,7 @@ export function SetPlanner(props: SetPlannerProps) {
             renderGate()
           ) : (
             <div className="flex flex-col gap-2">
-              {props.entries.map((planner) => (
+              {setRows.visible.map((planner) => (
                 <SetRow
                   key={planner.entry.slug}
                   planner={planner}
@@ -526,6 +581,7 @@ export function SetPlanner(props: SetPlannerProps) {
                   props={props}
                 />
               ))}
+              {setRows.hasMore ? <div ref={setRows.sentinelRef} className="h-px" /> : null}
             </div>
           )}
         </div>

@@ -138,6 +138,8 @@ export interface TradeSellOrder {
   imagePath: string | null;
   rank: number | null;
   maxRank: number | null;
+  /** Relic refinement or mod variant; null for items without one. */
+  subtype?: string | null;
   quantity: number;
   perTrade: number;
   bulkTradable: boolean;
@@ -1821,6 +1823,10 @@ export interface AlecaframeInventory {
   items: AlecaframeItem[];
   /** Dropped because WFM has no entry for them — i.e. not tradable. */
   untradableCount: number;
+  /** Detected trades replayed on top of AlecaFrame's snapshot. */
+  pendingTradeCount: number;
+  /** Changes whenever the inventory does, so an identical poll can be ignored. */
+  revision: string;
 }
 
 /** How an EE.log-detected trade lines up against WFM's own detection. */

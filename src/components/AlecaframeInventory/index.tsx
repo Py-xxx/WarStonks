@@ -16,7 +16,9 @@ import { Stat } from '@/components/ui/stat';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { ItemThumb } from '../ListRow';
-import { getArbitrageScannerState, getPriceBook, readAlecaframeInventory } from '../../lib/tauriClient';
+import { useProgressiveRows } from '../../hooks/useProgressiveRows';
+import { useAppStore } from '../../stores/useAppStore';
+import { getArbitrageScannerState, getPriceBook } from '../../lib/tauriClient';
 import { indexPriceBook, totalValue, valueItem, type PriceBookIndex } from '../../lib/priceBook';
 import { formatElapsedTime } from '../../lib/dateTime';
 import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
@@ -25,7 +27,6 @@ import { useTranslation } from '../../i18n';
 import type { TranslateFn } from '../../i18n';
 import type { TranslationKey } from '../../i18n/en';
 import type {
-  AlecaframeInventory,
   AlecaframeItem,
   AlecaframeItemCategory,
   RelicRoiDropEntry,
@@ -151,6 +152,11 @@ const CHANCE_FIELD = {
  * that could disagree with it.
  */
 type RelicDropIndex = Map<string, RelicRoiEntry>;
+
+// Last answers, kept across tab switches: without them every switch drew an unpriced list first
+// and then re-sorted it under the reader.
+let cachedPrices: PriceBookIndex = indexPriceBook([]);
+let cachedRelicDrops: RelicDropIndex = new Map();
 
 function dropValue(drop: RelicRoiDropEntry): number | null {
   return drop.recommendedExitPrice ?? drop.currentStatsPrice;
@@ -458,19 +464,23 @@ function RowsSkeleton() {
  */
 export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab }) {
   const { t } = useTranslation();
-  const [inventory, setInventory] = useState<AlecaframeInventory | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const inventory = useAppStore((state) => state.alecaInventory);
+  const error = useAppStore((state) => state.alecaInventoryError);
+  const loading = useAppStore((state) => !state.alecaInventoryLoaded);
+  const loadInventory = useAppStore((state) => state.loadAlecaInventory);
+  const inventoryEpoch = useAppStore((state) => state.inventoryEpoch);
+  // An unchanged poll leaves the store alone, so "synced 5m ago" and the stale warning need
+  // their own reason to render again.
+  const [, setClock] = useState(0);
 
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [sortKey, setSortKey] = useState<SortKey>('value');
   const [view, setView] = useState<ViewMode>('list');
 
-  const [refreshedAt, setRefreshedAt] = useState<number>(0);
-  const [relicDrops, setRelicDrops] = useState<RelicDropIndex>(new Map());
+  const [relicDrops, setRelicDrops] = useState<RelicDropIndex>(() => cachedRelicDrops);
   const [openRelic, setOpenRelic] = useState<AlecaframeItem | null>(null);
-  const [prices, setPrices] = useState<PriceBookIndex>(() => indexPriceBook([]));
+  const [prices, setPrices] = useState<PriceBookIndex>(() => cachedPrices);
 
   // The durable price book — every item the app has ever fetched statistics for, not just what
   // the last scan touched. One fetch per mount: it is a plain SQLite read of ~1k rows, and the
@@ -479,8 +489,9 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
     let cancelled = false;
     void getPriceBook()
       .then((entries) => {
+        cachedPrices = indexPriceBook(entries);
         if (!cancelled) {
-          setPrices(indexPriceBook(entries));
+          setPrices(cachedPrices);
         }
       })
       // Not fatal: rows fall back to showing no value, which is what they did before the book
@@ -508,6 +519,7 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
         for (const relic of state.latestScan?.relicRoiResults ?? []) {
           index.set(relic.slug, relic);
         }
+        cachedRelicDrops = index;
         setRelicDrops(index);
       })
       // Not fatal: without it the tab still lists relics, just without drops or values.
@@ -517,49 +529,17 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
     };
   }, [tab]);
 
+  // The file is rewritten whenever the user crosses a session boundary, so polling is what
+  // makes the tab reflect a mission that ended while it was open. A detected trade reads again
+  // straight away.
   useEffect(() => {
-    let cancelled = false;
-    // Only the first read blanks the list; later ones swap the data in place so a periodic
-    // refresh doesn't flash a loading state over what the user is reading.
-    let isFirstRead = true;
-
-    const read = async () => {
-      if (isFirstRead) {
-        setLoading(true);
-      }
-      try {
-        const result = await readAlecaframeInventory();
-        if (cancelled) {
-          return;
-        }
-        setInventory(result);
-        setError(null);
-      } catch (cause: unknown) {
-        if (!cancelled) {
-          // The realistic failure is AlecaFrame rotating its static key, and the backend
-          // message says so. Surfacing it beats showing an empty inventory that looks
-          // like the user simply owns nothing.
-          setError(cause instanceof Error ? cause.message : String(cause));
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-          isFirstRead = false;
-        }
-      }
-    };
-
-    void read();
-    // The file is rewritten whenever the user crosses a session boundary, so polling is what
-    // makes the tab reflect a mission that ended while it was open. Without this it showed
-    // whatever was on disk at mount and never changed again.
-    const timer = window.setInterval(() => void read(), REFRESH_INTERVAL_MS);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [refreshedAt]);
+    void loadInventory();
+    const timer = window.setInterval(() => {
+      setClock(Date.now());
+      void loadInventory();
+    }, REFRESH_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [loadInventory, inventoryEpoch]);
 
   const rows = useMemo(() => {
     if (!inventory) {
@@ -605,6 +585,12 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
       });
   }, [inventory, tab, deferredSearch, sortKey, relicDrops, prices]);
 
+  // Totals above read `rows`; only the rendering below is sliced.
+  const { visible, hasMore, sentinelRef } = useProgressiveRows(
+    rows,
+    `${tab}|${sortKey}|${view}|${deferredSearch}`,
+  );
+
   const totalCount = useMemo(() => rows.reduce((sum, item) => sum + item.count, 0), [rows]);
 
   // Of what is on screen, not of the whole inventory — the number has to agree with the rows
@@ -631,7 +617,9 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
     if (loading) {
       return <RowsSkeleton />;
     }
-    if (error) {
+    if (error && !inventory) {
+      // The realistic failure is AlecaFrame rotating its static key, and the backend message
+      // says so. Surfacing it beats an empty list that looks like the user owns nothing.
       return <EmptyState icon="ti-alert-triangle" title={t('inv.decryptFailed')} detail={error} />;
     }
     if (!inventory) {
@@ -643,7 +631,7 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
     if (view === 'grid') {
       return (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2">
-          {rows.map((item) => (
+          {visible.map((item) => (
             <InventoryTile
               key={itemKeyFor(item)}
               item={item}
@@ -652,12 +640,13 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
               onOpen={onOpen}
             />
           ))}
+          {hasMore ? <div ref={sentinelRef} className="col-span-full h-px" /> : null}
         </div>
       );
     }
     return (
       <div className="flex flex-col gap-1">
-        {rows.map((item) => (
+        {visible.map((item) => (
           <InventoryRow
             key={itemKeyFor(item)}
             item={item}
@@ -666,6 +655,7 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
             onOpen={onOpen}
           />
         ))}
+        {hasMore ? <div ref={sentinelRef} className="h-px" /> : null}
       </div>
     );
   };
@@ -708,6 +698,12 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
               {t('inv.syncedAgo', { time: formatElapsedTime(syncedAt) })}
             </span>
           ) : null}
+          {/* The counts are AlecaFrame's as of that time, plus these. */}
+          {inventory?.pendingTradeCount ? (
+            <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+              {t('inv.tradesSinceSync', { count: String(inventory.pendingTradeCount) })}
+            </span>
+          ) : null}
           {valuation.unpricedItems > 0 ? (
             // Keeps the total above honest: a partial sum otherwise reads as the whole worth.
             <span className="font-mono text-[10px] text-ink-faint tabular-nums">
@@ -719,7 +715,7 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setRefreshedAt(Date.now())}
+              onClick={() => void loadInventory()}
               title={t('inv.refreshHelp')}
             >
               <i className="ti ti-refresh" aria-hidden="true" />

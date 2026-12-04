@@ -109,6 +109,10 @@ pub struct TradeSellOrder {
     pub image_path: Option<String>,
     pub rank: Option<i64>,
     pub max_rank: Option<i64>,
+    /// Variant of a subtyped item (relic refinement, mod variant). Two listings that differ only
+    /// here are different listings, so a duplicate check needs it.
+    #[serde(default)]
+    pub subtype: Option<String>,
     pub quantity: i64,
     /// Units exchanged per in-game trade. Only meaningful for bulk-tradable items (e.g.
     /// arcanes); `1` for everything else. WFM requires it on create/update for bulk items.
@@ -545,6 +549,8 @@ struct WfmOwnOrder {
     quantity: i64,
     #[serde(default, deserialize_with = "deserialize_lenient_optional_i64")]
     rank: Option<i64>,
+    #[serde(default)]
+    subtype: Option<String>,
     #[serde(default)]
     visible: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_lenient_optional_i64")]
@@ -9737,6 +9743,7 @@ fn with_created_order(
     let created = WfmOwnOrder {
         visible: created.visible.or(Some(input.visible)),
         rank: created.rank.or(input.rank),
+        subtype: created.subtype.or_else(|| input.subtype.clone()),
         per_trade: created.per_trade.or(input.per_trade),
         created_at: created.created_at.or_else(|| Some(created.updated_at.clone())),
         ..created
@@ -9756,6 +9763,7 @@ fn with_updated_order(orders: &[WfmOwnOrder], updated: WfmOwnOrder) -> Option<Ve
     let merged = WfmOwnOrder {
         visible: updated.visible.or(existing.visible),
         rank: updated.rank.or(existing.rank),
+        subtype: updated.subtype.or_else(|| existing.subtype.clone()),
         per_trade: updated.per_trade.or(existing.per_trade),
         created_at: updated.created_at.or_else(|| existing.created_at.clone()),
         ..updated
@@ -9863,6 +9871,7 @@ fn build_trade_overview_from_orders(
             image_path: meta.image_path,
             rank: order.rank,
             max_rank: meta.max_rank,
+            subtype: order.subtype,
             quantity: order.quantity,
             per_trade: order.per_trade.unwrap_or(1).max(1),
             bulk_tradable: meta.bulk_tradable,
@@ -10222,6 +10231,88 @@ fn update_order_write(
         }
     }
     result
+}
+
+/// The update that adds `add` units to a listing, keeping its price, rank and batch size.
+///
+/// `expected_quantity` is what the user was looking at. If the listing has since sold, been edited
+/// or already been topped up (a double click), adding to it would list stock they may not have.
+fn quantity_increase_input(
+    order: &TradeSellOrder,
+    add: i64,
+    expected_quantity: i64,
+    show: bool,
+) -> Result<TradeUpdateListingInput> {
+    if add <= 0 {
+        return Err(anyhow!("Couldn’t add that quantity. It must be at least 1."));
+    }
+    if order.quantity != expected_quantity {
+        return Err(anyhow!(
+            "Warframe.Market shows a different quantity now. Check the listing and try again."
+        ));
+    }
+    Ok(TradeUpdateListingInput {
+        order_id: order.order_id.clone(),
+        price: order.your_price,
+        quantity: order.quantity.saturating_add(add),
+        rank: order.rank,
+        visible: order.visible || show,
+        wfm_id: Some(order.wfm_id.clone()),
+        per_trade: order.bulk_tradable.then_some(order.per_trade),
+    })
+}
+
+/// Reads the listing fresh from Warframe.Market, then raises its quantity.
+fn add_order_quantity(
+    app: &tauri::AppHandle,
+    order_id: &str,
+    order_type: &str,
+    add: i64,
+    expected_quantity: i64,
+    show: bool,
+    seller_mode: &str,
+) -> Result<TradeOverview> {
+    let overview = build_trade_overview_inner(app, seller_mode)?;
+    let orders = if order_type == "buy" {
+        &overview.buy_orders
+    } else {
+        &overview.sell_orders
+    };
+    let order = orders
+        .iter()
+        .find(|order| order.order_id == order_id)
+        .ok_or_else(|| anyhow!("Couldn’t find that listing on Warframe.Market any more."))?;
+    let input = quantity_increase_input(order, add, expected_quantity, show)?;
+    update_order_fast(app, &input, order_type, seller_mode)
+}
+
+/// Deliberately not `update_wfm_sell_order`: that one reads a manual edit as taking over the
+/// price and switches Smart Manage off. Adding stock does not touch the price.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn add_wfm_order_quantity(
+    app: tauri::AppHandle,
+    order_id: String,
+    order_type: String,
+    add: i64,
+    expected_quantity: i64,
+    show: bool,
+    seller_mode: String,
+) -> Result<TradeOverview, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        add_order_quantity(
+            &app,
+            order_id.trim(),
+            order_type.trim(),
+            add,
+            expected_quantity,
+            show,
+            seller_mode.trim(),
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| friendly_order_error(&error))
 }
 
 /// Bulk-toggles the visibility of all the user's orders (the `all` virtual group), optionally
@@ -11366,6 +11457,46 @@ mod tests {
         assert!(resolve_per_trade(true, Some(3), 10).is_err());
     }
 
+    #[test]
+    fn adding_quantity_keeps_the_listing_and_refuses_a_stale_count() {
+        let listing = super::TradeSellOrder {
+            order_id: "o1".into(),
+            order_type: "sell".into(),
+            wfm_id: "w1".into(),
+            item_id: None,
+            name: "Saryn Prime Set".into(),
+            slug: "saryn_prime_set".into(),
+            image_path: None,
+            rank: None,
+            max_rank: None,
+            subtype: None,
+            quantity: 1,
+            per_trade: 1,
+            bulk_tradable: false,
+            your_price: 120,
+            market_low: None,
+            price_gap: None,
+            visible: false,
+            updated_at: String::new(),
+            created_at: None,
+            health_score: None,
+            health_note: None,
+            health: None,
+        };
+
+        let input = super::quantity_increase_input(&listing, 2, 1, false).expect("input");
+        assert_eq!((input.quantity, input.price), (3, 120));
+        // A hidden listing stays hidden unless the new listing was meant to be seen.
+        assert!(!input.visible);
+        assert!(super::quantity_increase_input(&listing, 1, 1, true).expect("input").visible);
+        assert_eq!(input.per_trade, None);
+
+        // The screen said 2, the market says 1: one of them has sold.
+        let stale = super::quantity_increase_input(&listing, 1, 2, false).unwrap_err();
+        assert!(super::friendly_order_error(&stale).starts_with("Warframe.Market "));
+        assert!(super::quantity_increase_input(&listing, 0, 1, false).is_err());
+    }
+
     fn own_order(id: &str, kind: &str, quantity: i64) -> super::WfmOwnOrder {
         super::WfmOwnOrder {
             id: id.to_string(),
@@ -11373,6 +11504,7 @@ mod tests {
             platinum: 10,
             quantity,
             rank: None,
+            subtype: None,
             visible: Some(true),
             per_trade: None,
             item_id: format!("item-{id}"),

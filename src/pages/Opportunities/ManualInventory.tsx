@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Panel, PanelHeader, PanelTitle } from '@/components/ui/panel';
 
 import { ItemThumb } from '../../components/ListRow';
+import { useProgressiveRows } from '../../hooks/useProgressiveRows';
 import { useTranslation } from '../../i18n';
 import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
 
@@ -134,6 +135,9 @@ function ItemRow({
 export function ManualInventory(props: ManualInventoryProps) {
   const { t } = useTranslation();
   const query = props.query.trim();
+  // The catalogue is hundreds of parts: both lists render in slices.
+  const catalogRows = useProgressiveRows(props.filteredCatalog, query, 40);
+  const ownedRows = useProgressiveRows(props.filteredOwnedItems, `${query}|${props.sort}`, 40);
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -186,7 +190,7 @@ export function ManualInventory(props: ManualInventoryProps) {
               <EmptyState icon="ti-search-off" title={t('opp.noPartsMatch', { query })} />
             ) : (
               <div className="flex max-h-[32rem] flex-col gap-1 overflow-y-auto overscroll-contain">
-                {props.filteredCatalog.map((item) => {
+                {catalogRows.visible.map((item) => {
                   const owned = props.ownedQuantityFor(item.slug);
                   return (
                     <ItemRow
@@ -217,6 +221,9 @@ export function ManualInventory(props: ManualInventoryProps) {
                     </ItemRow>
                   );
                 })}
+                {catalogRows.hasMore ? (
+                  <div ref={catalogRows.sentinelRef} className="h-px shrink-0" />
+                ) : null}
               </div>
             )}
           </div>
@@ -318,7 +325,7 @@ export function ManualInventory(props: ManualInventoryProps) {
               <EmptyState icon="ti-search-off" title={t('opp.noOwnedPartsMatch', { query })} />
             ) : (
               <div className="flex max-h-[32rem] flex-col gap-1 overflow-y-auto overscroll-contain">
-                {props.filteredOwnedItems.map((item) => {
+                {ownedRows.visible.map((item) => {
                   const price = props.ownedPrices[item.slug];
                   return (
                     <ItemRow key={item.slug} item={item} owned localizeName={props.localizeName}>
@@ -339,6 +346,9 @@ export function ManualInventory(props: ManualInventoryProps) {
                     </ItemRow>
                   );
                 })}
+                {ownedRows.hasMore ? (
+                  <div ref={ownedRows.sentinelRef} className="h-px shrink-0" />
+                ) : null}
               </div>
             )}
           </div>

@@ -22,6 +22,7 @@ import {
   getItemAnalyticsCached,
   getItemAnalysis,
   getItemAnalysisCached,
+  readAlecaframeInventory,
   refreshWalletFromAppdata,
   getItemVariantsForMarket,
   getWfmTradeOverview,
@@ -160,6 +161,7 @@ import type {
   TradeOverview,
   TradeDetectedBuy,
   WalletSnapshot,
+  AlecaframeInventory,
   WfmAutocompleteItem,
   FarmingSession,
   FarmingSessionDrop,
@@ -1752,6 +1754,15 @@ interface AppStore {
   loadAppSettings: () => Promise<void>;
   refreshWalletSnapshot: () => Promise<void>;
   refreshWalletSnapshotSilently: () => Promise<void>;
+  /** AlecaFrame's inventory with detected trades applied. Held here so switching tabs shows it
+   *  at once instead of reading it again behind a skeleton. */
+  alecaInventory: AlecaframeInventory | null;
+  alecaInventoryError: string | null;
+  alecaInventoryLoaded: boolean;
+  loadAlecaInventory: () => Promise<void>;
+  /** Bumped after a detected trade is recorded; screens showing owned things read again. */
+  inventoryEpoch: number;
+  noteTradeDetected: () => void;
   saveAlecaframeConfiguration: (input: AlecaframeSettingsInput) => Promise<void>;
   saveDiscordWebhookConfiguration: (input: DiscordWebhookSettingsInput) => Promise<void>;
   saveSmartManageConfiguration: (input: SmartManageSettings) => Promise<void>;
@@ -2337,6 +2348,35 @@ export const useAppStore = create<AppStore>((set, get) => ({
         },
         walletLoading: false,
       });
+    }
+  },
+  alecaInventory: null,
+  alecaInventoryError: null,
+  alecaInventoryLoaded: false,
+  loadAlecaInventory: async () => {
+    try {
+      const next = await readAlecaframeInventory();
+      const state = get();
+      // Same revision, same inventory: leave the object alone so a poll re-renders nothing.
+      if (
+        state.alecaInventoryLoaded
+        && state.alecaInventoryError === null
+        && state.alecaInventory?.revision === next?.revision
+      ) {
+        return;
+      }
+      set({ alecaInventory: next, alecaInventoryError: null, alecaInventoryLoaded: true });
+    } catch (error) {
+      // The last good inventory stays: a failed read is degraded, not empty.
+      set({ alecaInventoryError: toErrorMessage(error), alecaInventoryLoaded: true });
+    }
+  },
+  inventoryEpoch: 0,
+  noteTradeDetected: () => {
+    set((state) => ({ inventoryEpoch: state.inventoryEpoch + 1 }));
+    if (get().appSettings.alecaframe.enabled) {
+      void get().refreshWalletSnapshotSilently();
+      void get().refreshOwnedRelics(true);
     }
   },
   refreshWalletSnapshotSilently: async () => {
