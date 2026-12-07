@@ -324,17 +324,22 @@ pub fn settle_listing_for_trade(
     seller_mode: &str,
 ) {
     match plan_listing_close(trade, listings) {
-        Ok(plan) => {
-            if let Err(error) = execute(app, &plan, seller_mode) {
-                crate::error_log::log_feature_error_best_effort(
-                    app,
-                    "trades",
-                    "listing-auto-close",
-                    &format!("failed to settle the listing for {}", trade.slug),
-                    &error,
-                );
-            }
-        }
+        Ok(plan) => match execute(app, &plan, seller_mode) {
+            // Logged too: without it a settled listing and a thread that never ran look the same.
+            Ok(()) => crate::error_log::log_feature_event_best_effort(
+                app,
+                "trades",
+                "listing-auto-close-done",
+                &format!("settled the {} {} listing: {plan:?}", trade.order_type, trade.slug),
+            ),
+            Err(error) => crate::error_log::log_feature_error_best_effort(
+                app,
+                "trades",
+                "listing-auto-close",
+                &format!("failed to settle the listing for {}", trade.slug),
+                &error,
+            ),
+        },
         // Not an error: most trades have no listing behind them at all. Still logged, because
         // "no match" was silent before and that hid every case where a listing *should* have
         // matched (a set sale that never collapsed into its set row, a rank mismatch). Trades

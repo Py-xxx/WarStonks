@@ -6829,9 +6829,16 @@ fn settle_listings_for_detected_trades(app: &tauri::AppHandle, entries: &[Portfo
     // Every exit below used to be silent, which made "the listing stayed open" impossible to
     // diagnose after the fact. Each now leaves one line in the error log.
     let describe = |entry: &PortfolioTradeLogEntry| {
+        // The name is what the game logged; an empty slug beside it shows which names the
+        // catalog failed to resolve.
         format!(
-            "{} {} rank={:?} qty={} @{}p",
-            entry.order_type, entry.slug, entry.rank, entry.quantity, entry.platinum
+            "{} {} \"{}\" rank={:?} qty={} @{}p",
+            entry.order_type,
+            entry.slug,
+            entry.item_name,
+            entry.rank,
+            entry.quantity,
+            entry.platinum
         )
     };
     if candidates.is_empty() {

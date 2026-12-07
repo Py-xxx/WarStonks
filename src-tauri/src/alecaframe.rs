@@ -653,17 +653,43 @@ enum PayloadSource {
 fn has_inventory(json: &str) -> Result<bool> {
     let root: Value =
         serde_json::from_str(json).context("decrypted AlecaFrame payload is not valid JSON")?;
-    Ok(STACK_BUCKETS.iter().copied().chain(["Upgrades"]).any(|bucket| {
+    Ok(root_has_inventory(&root))
+}
+
+fn root_has_inventory(root: &Value) -> bool {
+    STACK_BUCKETS.iter().copied().chain(["Upgrades"]).any(|bucket| {
         root.get(bucket).and_then(Value::as_array).is_some_and(|entries| !entries.is_empty())
-    }))
+    })
+}
+
+/// Returns the inventory object from either shape AlecaFrame writes.
+///
+/// After an inventory sync, `lastData.dat` *is* the inventory. After a mission, AlecaFrame writes
+/// the game's mission-end response instead — `InventoryJson`, `InventoryChanges`,
+/// `MissionRewards` and credit totals — and the **full** inventory is still in it, as a JSON
+/// *string* under `InventoryJson`. Reading only the top level mistook every post-mission file for
+/// an empty one: about a third of reads in December 2026, each falling back to an older saved copy.
+fn unwrap_mission_payload(json: String) -> Result<String> {
+    let root: Value =
+        serde_json::from_str(&json).context("decrypted AlecaFrame payload is not valid JSON")?;
+    if root_has_inventory(&root) {
+        return Ok(json);
+    }
+    match root.get("InventoryJson").and_then(Value::as_str) {
+        Some(inner) => {
+            serde_json::from_str::<Value>(inner)
+                .context("AlecaFrame's nested InventoryJson is not valid JSON")?;
+            Ok(inner.to_string())
+        }
+        None => Ok(json),
+    }
 }
 
 /// Chooses what to read: AlecaFrame's file, or the saved copy while that file holds no inventory.
 ///
-/// AlecaFrame writes a valid, decryptable `lastData.dat` with **no inventory in it** until it has
-/// fetched one. Reading that as the truth emptied every inventory tab and saved zero relics over
-/// the relic cache. `None` means there is nothing to read yet, which is not the same as owning
-/// nothing.
+/// Both AlecaFrame shapes are unwrapped first (see [`unwrap_mission_payload`]), so this fallback
+/// is for a file that truly holds no inventory — the state before AlecaFrame's first fetch.
+/// `None` means there is nothing to read yet, which is not the same as owning nothing.
 ///
 /// A file that fails to decrypt or parse stays an error: falling back there would hide a rotated
 /// key behind old data forever.
@@ -672,7 +698,7 @@ fn payload_with_fallback(
     saved_path: Option<&Path>,
     decrypt: impl Fn(&[u8]) -> Result<String>,
 ) -> Result<Option<(String, PayloadSource)>> {
-    let json = decrypt(blob)?;
+    let json = unwrap_mission_payload(decrypt(blob)?)?;
     if has_inventory(&json)? {
         if let Some(path) = saved_path {
             // Best-effort: failing to save the copy must not fail the read of a good file.
@@ -684,6 +710,7 @@ fn payload_with_fallback(
     Ok(saved_path
         .and_then(|path| std::fs::read(path).ok())
         .and_then(|saved| decrypt(&saved).ok())
+        .and_then(|saved| unwrap_mission_payload(saved).ok())
         .filter(|saved| has_inventory(saved).unwrap_or(false))
         .map(|saved| (saved, PayloadSource::SavedCopy)))
 }
@@ -1013,6 +1040,40 @@ mod tests {
         let saved = saved_copy_path("broken");
         payload_with_fallback(FULL, Some(&saved), plain).unwrap();
         assert!(payload_with_fallback(b"not json", Some(&saved), plain).is_err());
+    }
+
+    /// The shape AlecaFrame writes after a mission (seen on 3.0.7): the inventory is a JSON
+    /// string under `InventoryJson`, next to the mission's own changes and rewards.
+    const MISSION_END: &[u8] = br#"{"InventoryJson":"{\"MiscItems\":[{\"ItemType\":\"/Lotus/Y\",\"ItemCount\":2}]}","InventoryChanges":{"MiscItems":[]},"MissionRewards":[],"TotalCredits":[0,0]}"#;
+
+    #[test]
+    fn a_mission_end_file_reads_its_nested_inventory_not_the_saved_copy() {
+        let saved = saved_copy_path("mission-end");
+        payload_with_fallback(FULL, Some(&saved), plain).unwrap();
+
+        let (json, source) = payload_with_fallback(MISSION_END, Some(&saved), plain)
+            .unwrap()
+            .unwrap();
+        assert_eq!(source, PayloadSource::AlecaFrame);
+        assert!(json.contains("/Lotus/Y"), "read the nested inventory, got {json}");
+        // It held an inventory, so it becomes the saved copy, and reading the copy unwraps too.
+        assert_eq!(std::fs::read(&saved).unwrap(), MISSION_END);
+        let (copy, source) = payload_with_fallback(EMPTY, Some(&saved), plain).unwrap().unwrap();
+        assert_eq!(source, PayloadSource::SavedCopy);
+        assert!(copy.contains("/Lotus/Y"));
+    }
+
+    #[test]
+    fn a_top_level_inventory_wins_over_an_inventory_json_field() {
+        let both = br#"{"MiscItems":[{"ItemType":"/Lotus/Top","ItemCount":1}],"InventoryJson":"{}"}"#;
+        let json = unwrap_mission_payload(plain(both).unwrap()).unwrap();
+        assert!(json.contains("/Lotus/Top"));
+    }
+
+    #[test]
+    fn a_broken_nested_inventory_is_an_error() {
+        let broken = br#"{"InventoryJson":"{not json","MissionRewards":[]}"#;
+        assert!(unwrap_mission_payload(plain(broken).unwrap()).is_err());
     }
     use std::path::PathBuf;
 

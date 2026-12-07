@@ -298,7 +298,9 @@ export function UnderpricedListingsPanel() {
 
   return (
     <Panel className="gap-0" aria-label={t('a11y.underpricedListings')}>
-      <PanelHeader>
+      {/* Wraps: in this narrow column the title and the radar figures do not always fit on one
+          line, and it was the title that got cut. */}
+      <PanelHeader className="flex-wrap gap-y-0 py-1.5">
         <PanelTitle variant="heading">{t('up.title')}</PanelTitle>
         {/* Throughput, not decoration: it is how you tell a quiet market from a dead
             subscription. */}

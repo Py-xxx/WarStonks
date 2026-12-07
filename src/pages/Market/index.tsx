@@ -9,7 +9,7 @@ import {
   openExternalUrl,
   stopMarketTracking,
 } from '../../lib/tauriClient';
-import { formatShortLocalDate, formatShortLocalDateTime } from '../../lib/dateTime';
+import { formatAxisDateTime, formatShortLocalDate, formatShortLocalDateTime } from '../../lib/dateTime';
 import {
   clearWatchlistAddFeedbackTimeouts,
   markWatchlistAddFeedback,
@@ -902,21 +902,34 @@ function StaticAnalyticsChart({
                       />
                     );
                   })}
-
-                  {xAxisTicks.map((tick, index) =>
-                    tick.timestamp ? (
-                      <text
-                        key={`x-${index}-${tick.timestamp}`}
-                        className="fill-ink-dim font-mono text-[11px]"
-                        x={tick.x}
-                        y={totalPlotHeight + 18}
-                        textAnchor={tick.anchor}
-                      >
-                        {formatChartTimestamp(tick.timestamp, domain)}
-                      </text>
-                    ) : null,
-                  )}
                 </svg>
+                {/* HTML, not SVG text: `preserveAspectRatio="none"` stretched the letters with
+                    the plot. Each label hangs inward from its gridline at the two ends. */}
+                {xAxisTicks.map((tick, index) => {
+                  if (!tick.timestamp) {
+                    return null;
+                  }
+                  const label = formatAxisDateTime(new Date(tick.timestamp).toISOString());
+                  return (
+                    <span
+                      key={`x-${index}-${tick.timestamp}`}
+                      className={`pointer-events-none absolute flex flex-col font-mono text-[10px] leading-3 whitespace-nowrap text-ink-dim tabular-nums ${
+                        tick.anchor === 'start'
+                          ? 'items-start'
+                          : tick.anchor === 'end'
+                            ? '-translate-x-full items-end'
+                            : '-translate-x-1/2 items-center'
+                      }`}
+                      style={{
+                        left: `${(tick.x / plotWidth) * 100}%`,
+                        top: `${(totalPlotHeight / (totalPlotHeight + xAxisHeight)) * 100}%`,
+                      }}
+                    >
+                      <span>{label.date}</span>
+                      <span>{label.time}</span>
+                    </span>
+                  );
+                })}
               </div>
             )}
           </div>

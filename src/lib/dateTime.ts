@@ -51,6 +51,23 @@ export function formatShortLocalDateTime(value: string | null): string {
   });
 }
 
+/**
+ * A chart's time-axis label, as two short lines. One long "date, year, time" line was wider than
+ * the gap between ticks, so the end labels ran into their neighbours. No year: charts span at
+ * most 90 days, and the hover readout still carries it.
+ */
+export function formatAxisDateTime(value: string): { date: string; time: string } {
+  const parsed = parseDateValue(value);
+  if (!parsed) {
+    return { date: value, time: '' };
+  }
+
+  return {
+    date: formatLocalized(parsed, { day: 'numeric', month: 'short' }),
+    time: formatLocalized(parsed, { hour: 'numeric', minute: '2-digit' }),
+  };
+}
+
 export function formatShortLocalDate(value: string | null): string {
   if (!value) {
     return tActive('rel.notAvailable');
