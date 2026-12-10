@@ -25,6 +25,7 @@ interface ItemSearchInputProps {
 export function ItemSearchInput({ selected, onSelect, placeholder }: ItemSearchInputProps) {
   const { t } = useTranslation();
   const language = useAppStore((state) => state.language);
+  const catalogEpoch = useAppStore((state) => state.catalogEpoch);
   const [items, setItems] = useState<WfmAutocompleteItem[]>([]);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [query, setQuery] = useState('');
@@ -52,7 +53,7 @@ export function ItemSearchInput({ selected, onSelect, placeholder }: ItemSearchI
     return () => {
       isMounted = false;
     };
-  }, [language]);
+  }, [language, catalogEpoch]);
 
   useEffect(() => {
     if (!open) {

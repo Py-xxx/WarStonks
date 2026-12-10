@@ -119,6 +119,8 @@ function formatTopBarVariantLabel(variantKey: string, fallbackLabel: string, t: 
 
 export function TopBar() {
   const language = useAppStore((s) => s.language);
+  // A rebuilt catalog (a game update's new items) reloads the search list below.
+  const catalogEpoch = useAppStore((s) => s.catalogEpoch);
   const { t } = useTranslation();
   const alerts = useAppStore((s) => s.alerts);
   const marketVariants = useAppStore((s) => s.marketVariants);
@@ -236,7 +238,7 @@ export function TopBar() {
     return () => {
       isMounted = false;
     };
-  }, [language]);
+  }, [language, catalogEpoch]);
 
   useEffect(() => {
     if (selectedQuickViewItem) {

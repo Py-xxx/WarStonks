@@ -1717,6 +1717,7 @@ function ListingsTab() {
   const smartStates = useSmartManageStates();
   const tradeOverviewReloadNonce = useAppStore((s) => s.tradeOverviewReloadNonce);
   const tradeAccount = useAppStore((s) => s.tradeAccount);
+  const catalogEpoch = useAppStore((s) => s.catalogEpoch);
   const loadTradeAccount = useAppStore((s) => s.loadTradeAccount);
   const pushToast = useAppStore((s) => s.pushToast);
   const syncWatchlistTradeOverview = useAppStore((s) => s.syncWatchlistTradeOverview);
@@ -1878,7 +1879,7 @@ function ListingsTab() {
     return () => {
       cancelled = true;
     };
-  }, [tradeAccount]);
+  }, [tradeAccount, catalogEpoch]);
 
   sellOrdersRef.current = overview?.sellOrders ?? [];
   buyOrdersRef.current = overview?.buyOrders ?? [];

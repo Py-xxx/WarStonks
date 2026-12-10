@@ -1,4 +1,5 @@
 import type { SellerMode, TradeListingHealth, TradeOverview } from '../types';
+import { OverviewCache } from './overviewCache';
 import { getWfmTradeOverview } from './tauriClient';
 
 /**
@@ -9,7 +10,7 @@ import { getWfmTradeOverview } from './tauriClient';
  * loading state and refetched everything, even though a background pass had just scored the
  * exact same orders.
  */
-export const tradeOverviewCache = new Map<SellerMode, TradeOverview>();
+export const tradeOverviewCache = new OverviewCache<SellerMode, TradeOverview>();
 export const tradeOverviewLoadPromises = new Map<SellerMode, Promise<TradeOverview>>();
 
 /** One overview fetch per seller mode at a time, shared by every page that needs the orders. */
@@ -19,11 +20,11 @@ export function loadTradeOverviewSnapshot(sellerMode: SellerMode): Promise<Trade
     return inFlight;
   }
 
+  // A write landing while this is in flight (a listing created or changed) is newer than what
+  // this fetch will answer with, so it wins — see `OverviewCache.commitFetched`.
+  const since = tradeOverviewCache.writeCount;
   const loadPromise = getWfmTradeOverview(sellerMode)
-    .then((overview) => {
-      tradeOverviewCache.set(sellerMode, overview);
-      return overview;
-    })
+    .then((overview) => tradeOverviewCache.commitFetched(sellerMode, overview, since))
     .finally(() => {
       if (tradeOverviewLoadPromises.get(sellerMode) === loadPromise) {
         tradeOverviewLoadPromises.delete(sellerMode);

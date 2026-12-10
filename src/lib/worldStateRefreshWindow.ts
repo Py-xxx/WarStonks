@@ -54,3 +54,57 @@ export function isWorldStateDataStale(lastUpdatedAt: string | null, nowMs: numbe
   const updatedMs = Date.parse(lastUpdatedAt);
   return Number.isFinite(updatedMs) && nowMs - updatedMs > WORLDSTATE_STALE_AFTER_MS;
 }
+
+/**
+ * How long after something runs out to re-read it. warframestat.us lags the game by a few
+ * seconds, so a read at the exact expiry answers with the same fissure or the same cycle.
+ */
+export const WORLDSTATE_EXPIRY_GRACE_MS = 5_000;
+
+/** How soon to try again while a read still holds something that has just run out. */
+export const WORLDSTATE_TURNOVER_RETRY_MS = 15_000;
+
+/**
+ * How long after an expiry a read still holding it counts as "not turned over yet". Past this the
+ * source is not lagging but keeping expired entries, and re-reading every 15s would not help.
+ */
+export const WORLDSTATE_TURNOVER_WINDOW_MS = 2 * 60_000;
+
+function parseTimes(expiries: ReadonlyArray<string | null | undefined>): number[] {
+  return expiries
+    .map((value) => (value ? Date.parse(value) : Number.NaN))
+    .filter((value) => Number.isFinite(value));
+}
+
+/** True while any of `expiries` ran out recently: the data on hand predates its own turnover. */
+export function hasPendingTurnover(
+  expiries: ReadonlyArray<string | null | undefined>,
+  nowMs: number,
+): boolean {
+  return parseTimes(expiries).some(
+    (time) => time <= nowMs && nowMs - time < WORLDSTATE_TURNOVER_WINDOW_MS,
+  );
+}
+
+/**
+ * When to re-read a source whose content ends at `expiries`: a few seconds after the soonest one,
+ * or shortly while a read still holds one that has just run out. `null` when nothing in it ends.
+ *
+ * `clamp` applies the five-minute ceiling. Leave it off for a source that is expensive to read and
+ * has nothing to gain from it (the cycles come out of the whole `/pc` payload).
+ */
+export function turnoverRefreshAt(
+  expiries: ReadonlyArray<string | null | undefined>,
+  nowMs: number,
+  clamp = true,
+): string | null {
+  if (hasPendingTurnover(expiries, nowMs)) {
+    return new Date(nowMs + WORLDSTATE_TURNOVER_RETRY_MS).toISOString();
+  }
+  const upcoming = parseTimes(expiries).filter((time) => time > nowMs);
+  if (upcoming.length === 0) {
+    return null;
+  }
+  const refreshAt = new Date(Math.min(...upcoming) + WORLDSTATE_EXPIRY_GRACE_MS).toISOString();
+  return clamp ? clampRefreshAt(refreshAt, nowMs) : refreshAt;
+}

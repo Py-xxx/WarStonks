@@ -2739,7 +2739,7 @@ fn background_refresh_in_flight() -> &'static std::sync::atomic::AtomicBool {
 /// Refreshes an already-usable (but stale) catalog off the main boot path. The app has already
 /// handed control to the user by the time this runs — see `initialize_catalog_v2_on_startup` —
 /// so failures here are logged and otherwise silent: the existing file just keeps serving until
-/// the next launch's freshness check tries again, exactly like any other reuse-last-good case.
+/// the next freshness check (`spawn_catalog_v2_recheck_loop`, or the next launch) tries again.
 fn spawn_background_catalog_v2_refresh(
     app: tauri::AppHandle,
     final_path: std::path::PathBuf,
@@ -2774,7 +2774,7 @@ fn spawn_background_catalog_v2_refresh(
                     "catalog-v2",
                     "background-build",
                     "Background item catalog refresh failed — the previous catalog file is \
-                     untouched and keeps serving; this will be retried on the next launch.",
+                     untouched and keeps serving; this is retried within 30 minutes.",
                     &error,
                 );
                 let _ = app.emit(
@@ -2785,6 +2785,61 @@ fn spawn_background_catalog_v2_refresh(
         }
         background_refresh_in_flight().store(false, Ordering::SeqCst);
     });
+}
+
+/// How often a running app asks Warframe.Market whether its item list changed. One small request
+/// (`/v2/versions`) through the scheduler; the full rebuild only follows when the answer moved.
+const CATALOG_V2_RECHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
+
+/// Re-runs the launch freshness check every [`CATALOG_V2_RECHECK_INTERVAL`] for as long as the app
+/// is open. Before this, the check ran at launch only: an update shipped mid-session (new primes on
+/// Warframe.Market) stayed invisible until a restart, and a background rebuild that failed was not
+/// retried until the next launch either. Started once; later calls are no-ops.
+fn spawn_catalog_v2_recheck_loop(app: tauri::AppHandle) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || loop {
+        std::thread::sleep(CATALOG_V2_RECHECK_INTERVAL);
+        recheck_catalog_v2_freshness(&app);
+    });
+}
+
+fn recheck_catalog_v2_freshness(app: &tauri::AppHandle) {
+    let Ok(app_data_dir) = app.path().app_data_dir() else {
+        return;
+    };
+    let final_path = app_data_dir.join(CATALOG_V2_DATABASE_FILE);
+    // No file means the launch build is still running or failed outright; that path reports itself.
+    if !final_path.exists() {
+        return;
+    }
+    // Unreachable is "can't tell", exactly as at launch: try again next interval.
+    let Ok(latest) = fetch_items_collection_version() else {
+        return;
+    };
+    let stored = read_stored_collection_hash(&final_path);
+    if stored.as_deref() == Some(latest.as_str()) {
+        return;
+    }
+    log_feature_event_best_effort(
+        app,
+        "catalog-v2",
+        "recheck",
+        &format!(
+            "Warframe.Market's item list changed while the app was running ({} -> {latest}); \
+             rebuilding the item catalog in the background.",
+            stored.as_deref().unwrap_or("none")
+        ),
+    );
+    spawn_background_catalog_v2_refresh(
+        app.clone(),
+        final_path,
+        app_data_dir.join(CATALOG_V2_DATABASE_TMP_FILE),
+        Some(latest),
+    );
 }
 
 /// Runs the catalog freshness check as a blocking step in the app's startup sequence (see
@@ -2958,6 +3013,9 @@ pub fn initialize_catalog_v2_on_startup(app: &tauri::AppHandle) -> Result<Startu
         );
         Ok(Decision::DeferredToBackground)
     })();
+
+    // Launch is not the only moment a game update lands: keep asking while the app runs.
+    spawn_catalog_v2_recheck_loop(app.clone());
 
     match outcome {
         Ok(Decision::UpToDate) => {

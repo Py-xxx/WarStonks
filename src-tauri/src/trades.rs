@@ -21,7 +21,7 @@ use sha2::Digest;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::{Emitter, Manager};
@@ -9456,7 +9456,9 @@ fn fetch_my_orders(client: &Client, token: &str) -> Result<Vec<WfmOwnOrder>> {
         ),
         RequestPriority::Instant,
         "load own orders",
-        Some("orders:my".to_string()),
+        // Keyed by the write count, so a fetch asked for after a write never joins one that was
+        // already in flight before it — that one may not hold the write yet.
+        Some(format!("orders:my:{}", own_orders_write_count())),
     )?;
     if response.status < 200 || response.status >= 300 {
         return Err(extract_wfm_bytes_error("load own orders", &response));
@@ -9660,6 +9662,7 @@ fn count_completed_trades_best_effort(app: &tauri::AppHandle, username: &str) ->
 pub(crate) fn build_trade_overview_inner(app: &tauri::AppHandle, _seller_mode: &str) -> Result<TradeOverview> {
     let mut session = ensure_authenticated_session(app)?;
     let client = shared_wfm_client()?;
+    let writes_before = own_orders_write_count();
     let orders = match fetch_my_orders(&client, &session.token) {
         Ok(orders) => orders,
         Err(ref error) if should_attempt_trade_session_reauth(error) => {
@@ -9675,7 +9678,11 @@ pub(crate) fn build_trade_overview_inner(app: &tauri::AppHandle, _seller_mode: &
         }
         Err(error) => return Err(error),
     };
-    store_own_orders(&session.account.name, &orders);
+    // A write that landed while this was in flight has already patched the cache with something
+    // newer than this answer; replacing it would undo that write for every later patch.
+    if own_orders_write_count() == writes_before {
+        store_own_orders(&session.account.name, &orders);
+    }
     build_trade_overview_from_orders(app, &session, orders)
 }
 
@@ -9688,6 +9695,18 @@ pub(crate) fn build_trade_overview_inner(app: &tauri::AppHandle, _seller_mode: &
 struct CachedOwnOrders {
     account: String,
     orders: Vec<WfmOwnOrder>,
+}
+
+/// Writes to the account's orders (create, update, close, delete, bulk visibility) so far. A fetch
+/// of the orders that started before a write may not include it, so it must not replace the cache.
+static OWN_ORDERS_WRITES: AtomicU64 = AtomicU64::new(0);
+
+fn note_own_orders_write() {
+    OWN_ORDERS_WRITES.fetch_add(1, Ordering::SeqCst);
+}
+
+fn own_orders_write_count() -> u64 {
+    OWN_ORDERS_WRITES.load(Ordering::SeqCst)
 }
 
 fn own_orders_cache() -> &'static Mutex<Option<CachedOwnOrders>> {
@@ -9865,6 +9884,17 @@ fn build_trade_overview_from_orders(
         .filter(|entry| matches!(entry.order_type.as_str(), "sell" | "buy"))
     {
         let Some(meta) = resolve_catalog_trade_item_meta(&connection, &order.item_id)? else {
+            // Not silent: a listing missing here is missing from every page, and the planner
+            // then offers to list a set that is already up.
+            crate::error_log::log_feature_event_best_effort(
+                app,
+                "trades",
+                "overview-order-unresolved",
+                &format!(
+                    "{} order {} skipped: item {} is not in the catalog",
+                    order.order_type, order.id, order.item_id
+                ),
+            );
             continue;
         };
 
@@ -10101,6 +10131,7 @@ fn create_order_write(
         &format!("create {order_type} order"),
         RequestPriority::Instant,
     );
+    note_own_orders_write();
     if let Err(ref error) = result {
         if should_attempt_trade_session_reauth(error) {
             // Clear the stale cached token so the next call re-authenticates automatically.
@@ -10219,6 +10250,7 @@ fn update_order_write(
         &format!("update {order_type} order"),
         priority,
     );
+    note_own_orders_write();
     if let Err(ref error) = result {
         if should_attempt_trade_session_reauth(error) {
             clear_session_cache();
@@ -10375,6 +10407,7 @@ fn set_orders_group_visibility_write(
         "update orders group visibility",
         RequestPriority::Instant,
     );
+    note_own_orders_write();
     if let Err(ref error) = result {
         if should_attempt_trade_session_reauth(error) {
             clear_session_cache();
@@ -10436,6 +10469,7 @@ fn close_order_write(
         &format!("close {order_type} order"),
         RequestPriority::Instant,
     );
+    note_own_orders_write();
     if let Err(ref error) = result {
         if should_attempt_trade_session_reauth(error) {
             clear_session_cache();
@@ -10493,6 +10527,7 @@ fn delete_order_write(app: &tauri::AppHandle, order_id: &str, order_type: &str) 
         &format!("delete {order_type} order"),
         RequestPriority::Instant,
     );
+    note_own_orders_write();
     if let Err(ref error) = result {
         if should_attempt_trade_session_reauth(error) {
             clear_session_cache();

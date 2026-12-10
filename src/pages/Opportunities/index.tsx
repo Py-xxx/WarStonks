@@ -1135,7 +1135,8 @@ export function OpportunitiesPage({
 
         // Reload only when the owned parts or the saved scan changed. Currency is not part of
         // the stamp, so spending platinum or credits reloads nothing.
-        const key = `${useAppStore.getState().language}|${await getSetPlannerStamp()}`;
+        const { language, catalogEpoch } = useAppStore.getState();
+        const key = `${language}|${catalogEpoch}|${await getSetPlannerStamp()}`;
         if (cancelled || cached?.key === key) {
           return;
         }

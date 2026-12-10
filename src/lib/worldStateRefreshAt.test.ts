@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   clampRefreshAt,
+  hasPendingTurnover,
   isWorldStateDataStale,
   MAX_WORLDSTATE_REFRESH_MS,
+  turnoverRefreshAt,
+  WORLDSTATE_EXPIRY_GRACE_MS,
+  WORLDSTATE_TURNOVER_RETRY_MS,
+  WORLDSTATE_TURNOVER_WINDOW_MS,
 } from './worldStateRefreshWindow.ts';
 
 /**
@@ -57,4 +62,36 @@ test('no timestamp and an unparseable one are never called stale', () => {
   const now = Date.now();
   assert.equal(isWorldStateDataStale(null, now), false);
   assert.equal(isWorldStateDataStale('not a date', now), false);
+});
+
+// --- Turnover: re-reading a few seconds after something runs out ---
+
+test('the next read lands a few seconds after the soonest expiry, not on it', () => {
+  // warframestat.us lags the game; a read at the exact expiry answers with the same fissure.
+  const refreshAt = turnoverRefreshAt([at(90_000), at(30_000), null], NOW);
+  assert.equal(msOut(refreshAt!), 30_000 + WORLDSTATE_EXPIRY_GRACE_MS);
+});
+
+test('a read still holding something that just ran out retries shortly, never immediately', () => {
+  // The cycles used to schedule their next read at the past expiry itself — "now" — and re-read
+  // back to back until the API caught up.
+  const refreshAt = turnoverRefreshAt([at(-6_000), at(600_000)], NOW, false);
+  assert.equal(msOut(refreshAt!), WORLDSTATE_TURNOVER_RETRY_MS);
+  assert.equal(hasPendingTurnover([at(-6_000)], NOW), true);
+});
+
+test('an expiry long past is a stale entry, not a pending turnover', () => {
+  const old = at(-WORLDSTATE_TURNOVER_WINDOW_MS - 1_000);
+  assert.equal(hasPendingTurnover([old], NOW), false);
+  assert.equal(msOut(turnoverRefreshAt([old, at(60_000)], NOW)!), 60_000 + WORLDSTATE_EXPIRY_GRACE_MS);
+});
+
+test('the ceiling applies unless the caller opts out', () => {
+  const farOff = at(3 * 3_600_000);
+  assert.equal(msOut(turnoverRefreshAt([farOff], NOW)!), MAX_WORLDSTATE_REFRESH_MS);
+  assert.equal(msOut(turnoverRefreshAt([farOff], NOW, false)!), 3 * 3_600_000 + WORLDSTATE_EXPIRY_GRACE_MS);
+});
+
+test('nothing that ends gives no refresh time', () => {
+  assert.equal(turnoverRefreshAt([null, 'not a date'], NOW), null);
 });

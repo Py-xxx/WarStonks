@@ -82,6 +82,7 @@ export function useTradeHealthBackground(): void {
       }
 
       let overview;
+      const since = tradeOverviewCache.writeCount;
       try {
         overview = await getWfmTradeOverview(sellerMode);
       } catch {
@@ -92,7 +93,8 @@ export function useTradeHealthBackground(): void {
       }
       // Warm the shared cache straight away: the Trades page hydrates from it on mount, so this
       // is what stops it showing a cold "first load" every time it's reopened.
-      tradeOverviewCache.set(sellerMode, overview);
+      // Unless a listing was written meanwhile: then the cached overview is newer than this one.
+      overview = tradeOverviewCache.commitFetched(sellerMode, overview, since);
 
       const sellWithHealth: TradeSellOrder[] = [];
       for (const order of [...overview.sellOrders, ...overview.buyOrders]) {

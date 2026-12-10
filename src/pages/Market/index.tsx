@@ -2336,6 +2336,7 @@ function AnalysisTab() {
   const [watchlistAddFeedback, setWatchlistAddFeedback] = useState<Record<string, boolean>>({});
   const [autocompleteItems, setAutocompleteItems] = useState<WfmAutocompleteItem[]>([]);
   const watchlistAddFeedbackTimeoutsRef = useRef(new Map<string, number>());
+  const catalogEpoch = useAppStore((state) => state.catalogEpoch);
 
   useEffect(() => {
     let isMounted = true;
@@ -2353,7 +2354,7 @@ function AnalysisTab() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [catalogEpoch]);
 
   useEffect(
     () => () => {

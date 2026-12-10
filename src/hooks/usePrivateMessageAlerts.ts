@@ -58,8 +58,9 @@ export function usePrivateMessageAlerts(): void {
         // effect immediately instead of on the next reload.
         const trades = events.filter((event) => event.kind === 'trade');
         if (trades.length > 0) {
-          // EE.log is the trade-log source. The shadow store is kept alongside purely as a
-          // debug aid for the Detection tab and can be dropped without affecting anything.
+          // EE.log is the trade-log source. The shadow store is NOT just a debug aid: the
+          // AlecaFrame inventory and platinum overlay (`inventory_overlay.rs`) replays it on top
+          // of the snapshot until AlecaFrame syncs again. The trade log feeds the set planner.
           const username = useAppStore.getState().tradeAccount?.name ?? '';
           const logged = recordEeLogTradesToLog(username, trades, sessionStartedAt).catch(
             (error) => {
@@ -68,7 +69,10 @@ export function usePrivateMessageAlerts(): void {
               console.error('[trades] failed to record detected trade', error);
             },
           );
-          const archived = recordEeLogTrades(trades).catch(() => undefined);
+          const archived = recordEeLogTrades(trades).catch((error) => {
+            // Without this row, inventory and platinum ignore the trade until AlecaFrame syncs.
+            console.error('[trades] failed to record detected trade for the inventory', error);
+          });
           // Once both are written, inventory, platinum and the planner can include the trade.
           void Promise.all([logged, archived]).then(() => {
             useAppStore.getState().noteTradeDetected();

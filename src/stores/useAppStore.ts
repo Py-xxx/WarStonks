@@ -1763,6 +1763,10 @@ interface AppStore {
   /** Bumped after a detected trade is recorded; screens showing owned things read again. */
   inventoryEpoch: number;
   noteTradeDetected: () => void;
+  /** Bumped when a background rebuild installs a new item catalog (new items from a game
+   *  update). Anything holding its own copy of the item list reloads on it. */
+  catalogEpoch: number;
+  noteCatalogRefreshed: () => void;
   saveAlecaframeConfiguration: (input: AlecaframeSettingsInput) => Promise<void>;
   saveDiscordWebhookConfiguration: (input: DiscordWebhookSettingsInput) => Promise<void>;
   saveSmartManageConfiguration: (input: SmartManageSettings) => Promise<void>;
@@ -2370,6 +2374,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
       // The last good inventory stays: a failed read is degraded, not empty.
       set({ alecaInventoryError: toErrorMessage(error), alecaInventoryLoaded: true });
     }
+  },
+  catalogEpoch: 0,
+  noteCatalogRefreshed: () => {
+    autocompleteCatalogPromise = null;
+    autocompleteCatalogLang = null;
+    set((state) => ({ catalogEpoch: state.catalogEpoch + 1 }));
+    void get().loadLocalizedNames();
   },
   inventoryEpoch: 0,
   noteTradeDetected: () => {

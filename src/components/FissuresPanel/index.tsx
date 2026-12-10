@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '../../i18n';
 import { formatWorldStateCountdown, formatWorldStateDateTime } from '../../lib/worldState';
 import { getRelicTierIcons } from '../../lib/tauriClient';
+import { hasPendingTurnover } from '../../lib/worldStateRefreshWindow';
 import { resolveRelicAssetUrl, resolveWfmAssetUrl } from '../../lib/wfmAssets';
 import { useAppStore } from '../../stores/useAppStore';
 import { Button } from '@/components/ui/button';
@@ -175,6 +176,12 @@ export function FissuresPanel({ layout = 'grid' }: { layout?: 'grid' | 'rail' } 
   );
   const fallbackTierIcon = tierIcons[0]?.imagePath ?? null;
   const hasUsableFissures = fissures.length > 0;
+  // A fissure ran out and its replacement has not been read yet: the list is short by one until
+  // the refresh lands, a few seconds after the expiry.
+  const awaitingTurnover = useMemo(
+    () => hasPendingTurnover(fissures.map((fissure) => fissure.expiry), nowMs),
+    [fissures, nowMs],
+  );
 
   return (
     <EventPanel
@@ -185,38 +192,45 @@ export function FissuresPanel({ layout = 'grid' }: { layout?: 'grid' | 'rail' } 
         lastUpdatedAt ? t('evt.lastSync', { time: formatWorldStateDateTime(lastUpdatedAt) }) : null
       }
       aside={
-        /* Two unlabelled icons gave no way to tell which mode you were reading. The selected one
-           now carries its name; the other stays an icon, so the pair never shifts more than the
-           label's width. */
-        <span className="flex items-center gap-0.5 rounded-md bg-bg-base p-0.5" role="tablist" aria-label={t('a11y.fissureMode')}>
-          {(
-            [
-              ['normal', NormalModeIcon, t('evt.fissuresNormal')],
-              ['steel-path', SteelPathModeIcon, t('evt.fissuresSteelPath')],
-            ] as const
-          ).map(([id, Icon, label]) => {
-            const active = mode === id;
-            return (
-              <Button
-                key={id}
-                variant="ghost"
-                size="sm"
-                static
-                role="tab"
-                aria-selected={active}
-                aria-label={label}
-                title={label}
-                onClick={() => setMode(id)}
-                className={`h-6 gap-1.5 rounded-sm px-1.5 font-mono text-[9px] font-semibold tracking-[0.06em] uppercase [&_svg]:size-3.5 ${
-                  active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
-                }`}
-              >
-                <Icon />
-                {active ? label : null}
-              </Button>
-            );
-          })}
-        </span>
+        <>
+          {awaitingTurnover ? (
+            <span className="text-[10px] text-ink-dim" role="status">
+              {t('common.refreshing')}
+            </span>
+          ) : null}
+          {/* Two unlabelled icons gave no way to tell which mode you were reading. The selected one
+              now carries its name; the other stays an icon, so the pair never shifts more than the
+              label's width. */}
+          <span className="flex items-center gap-0.5 rounded-md bg-bg-base p-0.5" role="tablist" aria-label={t('a11y.fissureMode')}>
+            {(
+              [
+                ['normal', NormalModeIcon, t('evt.fissuresNormal')],
+                ['steel-path', SteelPathModeIcon, t('evt.fissuresSteelPath')],
+              ] as const
+            ).map(([id, Icon, label]) => {
+              const active = mode === id;
+              return (
+                <Button
+                  key={id}
+                  variant="ghost"
+                  size="sm"
+                  static
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={label}
+                  title={label}
+                  onClick={() => setMode(id)}
+                  className={`h-6 gap-1.5 rounded-sm px-1.5 font-mono text-[9px] font-semibold tracking-[0.06em] uppercase [&_svg]:size-3.5 ${
+                    active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
+                  }`}
+                >
+                  <Icon />
+                  {active ? label : null}
+                </Button>
+              );
+            })}
+          </span>
+        </>
       }
       bodyClassName="flex flex-col gap-2 p-2"
     >

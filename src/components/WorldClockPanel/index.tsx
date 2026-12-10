@@ -83,13 +83,14 @@ function readCycle(payload: unknown, key: string): { state: string; expiry: stri
   return { state, expiry };
 }
 
-function formatCountdown(expiry: string | null, now: number, nowLabel: string): string {
+/** `lapsedLabel` stands in once the cycle has run out and the next one has not been read yet. */
+function formatCountdown(expiry: string | null, now: number, lapsedLabel: string): string {
   if (!expiry) {
     return '—';
   }
   const remaining = Date.parse(expiry) - now;
   if (!Number.isFinite(remaining) || remaining <= 0) {
-    return nowLabel;
+    return lapsedLabel;
   }
   const totalMinutes = Math.floor(remaining / 60_000);
   const hours = Math.floor(totalMinutes / 60);
@@ -109,7 +110,8 @@ export function WorldClockPanel() {
   const entry = useAppStore((state) => state.worldStateExtra.cycles);
   const [now, setNow] = useState(() => Date.now());
 
-  // Tick once a second so the countdowns stay live; flips trigger a backend refetch on expiry.
+  // Tick once a second so the countdowns stay live; a flip is re-read 5s after it (see
+  // `worldStateCyclesNextRefresh`).
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
@@ -158,7 +160,9 @@ export function WorldClockPanel() {
               {display.labelKey ? t(display.labelKey) : display.label}
             </span>
             <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-soft">
-              {formatCountdown(data!.expiry, now, t('evt.now'))}
+              {/* At zero the refresh is due a few seconds later (warframestat.us lags the game),
+                  so the cell says so rather than sitting on "now". */}
+              {formatCountdown(data!.expiry, now, t('common.refreshing'))}
             </span>
           </div>
         );

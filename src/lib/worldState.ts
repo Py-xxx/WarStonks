@@ -3,6 +3,7 @@ import { formatShortLocalDateTime } from './dateTime';
 import {
   clampRefreshAt,
   NO_EXPIRY_WORLDSTATE_REFRESH_MS,
+  turnoverRefreshAt,
 } from './worldStateRefreshWindow';
 
 import type {
@@ -121,20 +122,32 @@ export function worldStateObjectExpiry(payload: unknown): string | null {
   return typeof expiry === 'string' && !Number.isNaN(Date.parse(expiry)) ? expiry : null;
 }
 
-/** Next refresh for the combined cycles payload = the soonest of the cycles' expiries. */
-export function worldStateCyclesNextRefresh(payload: unknown): string | null {
+/**
+ * Next refresh for the combined cycles payload: a few seconds after the soonest cycle flips.
+ *
+ * A read taken before warframestat.us caught up still carries the old expiry, already in the past.
+ * That used to come straight back as the next refresh time — "now" — so the timer fired again at
+ * once, and kept firing, until the API moved on. It now retries on a short timer instead.
+ */
+export function worldStateCyclesNextRefresh(
+  payload: unknown,
+  nowMs: number = Date.now(),
+): string | null {
   if (!payload || typeof payload !== 'object') {
     return null;
   }
   const record = payload as Record<string, unknown>;
-  const timestamps = ['cetusCycle', 'vallisCycle', 'cambionCycle', 'earthCycle']
-    .map((key) => worldStateObjectExpiry(record[key]))
-    .filter((value): value is string => value !== null)
-    .map((value) => Date.parse(value));
-  if (timestamps.length === 0) {
+  const expiries = ['cetusCycle', 'vallisCycle', 'cambionCycle', 'earthCycle'].map((key) =>
+    worldStateObjectExpiry(record[key]),
+  );
+  if (expiries.every((expiry) => expiry === null)) {
     return null;
   }
-  return new Date(Math.min(...timestamps)).toISOString();
+  // No ceiling: the cycles come out of the whole `/pc` payload, and they only change on a flip.
+  return (
+    turnoverRefreshAt(expiries, nowMs, false)
+    ?? new Date(nowMs + WORLDSTATE_RETRY_DELAY_MS).toISOString()
+  );
 }
 
 function parseOptionalNumber(value: unknown): number | null {
@@ -682,11 +695,15 @@ export function selectWorldStateArchonHuntRefreshAt(
   return selectSingleExpiryRefreshAt(archonHunt, nowMs);
 }
 
+/** A few seconds after the next fissure runs out, so warframestat.us has its replacement. */
 export function selectWorldStateFissuresRefreshAt(
   fissures: WfstatFissure[],
   nowMs: number = Date.now(),
 ): string | null {
-  return selectArrayExpiryRefreshAt(fissures, nowMs);
+  return (
+    turnoverRefreshAt(fissures.map((fissure) => fissure.expiry), nowMs)
+    ?? new Date(nowMs + WORLDSTATE_RETRY_DELAY_MS).toISOString()
+  );
 }
 
 function selectTimedWindowRefreshAt(
