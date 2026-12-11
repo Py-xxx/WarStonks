@@ -81,7 +81,7 @@ function QuantityStepper({
         aria-label={t('opp.removeOne', { name: itemName })}
         className="size-6 rounded-sm"
       >
-        <i className="ti ti-minus text-[12px]" aria-hidden="true" />
+        <i className="ti ti-minus text-xs" aria-hidden="true" />
       </Button>
       <span className="w-6 text-center font-mono text-xs font-bold text-ink tabular-nums">
         {quantity}
@@ -95,7 +95,7 @@ function QuantityStepper({
         aria-label={t('opp.addOne', { name: itemName })}
         className="size-6 rounded-sm"
       >
-        <i className="ti ti-plus text-[12px]" aria-hidden="true" />
+        <i className="ti ti-plus text-xs" aria-hidden="true" />
       </Button>
     </div>
   );
@@ -124,7 +124,7 @@ function ItemRow({
         fallback={item.name.slice(0, 1)}
         size="size-7"
       />
-      <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink" title={label}>
+      <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink" title={label}>
         {label}
       </span>
       {children}
@@ -172,7 +172,7 @@ export function ManualInventory(props: ManualInventoryProps) {
       </div>
 
       {props.errorMessage ? (
-        <div className="rounded-md border border-accent-red/30 bg-accent-red/[0.06] px-3 py-2 text-[11px] text-accent-red">
+        <div className="rounded-md border border-accent-red/30 bg-accent-red/[0.06] px-3 py-2 text-xs text-accent-red">
           {props.errorMessage}
         </div>
       ) : null}
@@ -212,7 +212,7 @@ export function ManualInventory(props: ManualInventoryProps) {
                           size="sm"
                           disabled={props.savingSlug === item.slug}
                           onClick={() => props.onAdjustQuantity(item, 0, 1)}
-                          className="h-7 shrink-0 border-line text-[11px]"
+                          className="h-7 shrink-0 border-line text-xs"
                         >
                           <i className="ti ti-plus" aria-hidden="true" />
                           {t('common.add')}
@@ -236,7 +236,7 @@ export function ManualInventory(props: ManualInventoryProps) {
               {t('opp.partsCount', { n: props.ownedItems.length })}
             </PanelTitle>
             {query ? (
-              <span className="font-mono text-[10px] text-ink-dim tabular-nums">
+              <span className="font-mono text-2xs text-ink-dim tabular-nums">
                 {t('opp.shownCount', { n: props.filteredOwnedItems.length })}
               </span>
             ) : null}
@@ -246,7 +246,7 @@ export function ManualInventory(props: ManualInventoryProps) {
                 // The consequence goes in the question and the verb on the button, so there is no
                 // "are you sure" to read past.
                 <span className="flex items-center gap-2" role="alertdialog" aria-label={t('opp.delete')}>
-                  <span className="text-[11px] text-ink-soft">
+                  <span className="text-xs text-ink-soft">
                     {query
                       ? t('opp.deleteConfirmVisible', { n: props.filteredOwnedItems.length })
                       : t('opp.deleteConfirmAll', { n: props.filteredOwnedItems.length })}
@@ -278,7 +278,7 @@ export function ManualInventory(props: ManualInventoryProps) {
 
           {props.ownedItems.length > 0 ? (
             <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
-              <span className="font-mono text-[9px] tracking-[0.07em] text-ink-faint uppercase">
+              <span className="font-mono text-xs text-ink-faint">
                 {t('opp.sortBy')}
               </span>
               {(
@@ -296,11 +296,11 @@ export function ManualInventory(props: ManualInventoryProps) {
                     static
                     aria-pressed={active}
                     onClick={() => props.onSortChange(id)}
-                    className={`h-7 rounded-md px-2.5 text-[11px] font-medium ${
-                      active
-                        ? 'bg-bg-elevated text-ink'
-                        : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
-                    }`}
+                    className={`h-7 rounded-md px-2.5 text-xs font-medium ${
+ active
+ ? 'bg-bg-elevated text-ink'
+ : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
+ }`}
                   >
                     {label}
                   </Button>
@@ -330,9 +330,9 @@ export function ManualInventory(props: ManualInventoryProps) {
                   return (
                     <ItemRow key={item.slug} item={item} owned localizeName={props.localizeName}>
                       <span
-                        className={`shrink-0 font-mono text-[11px] tabular-nums ${
-                          price == null ? 'text-ink-faint' : 'text-ink-soft'
-                        }`}
+                        className={`shrink-0 font-mono text-xs tabular-nums ${
+ price == null ? 'text-ink-faint' : 'text-ink-soft'
+ }`}
                         title={t('a11y.recommendedExitPerUnit')}
                       >
                         {price == null ? '—' : `${Math.round(price)}p`}
@@ -367,7 +367,7 @@ export function ManualInventory(props: ManualInventoryProps) {
         >
           <i className="ti ti-photo" aria-hidden="true" />
           {t('opp.importScreenshot')}
-          <span className="rounded bg-accent-amber/15 px-1 py-px font-mono text-[9px] font-semibold text-accent-amber">
+          <span className="rounded bg-accent-amber/15 px-1 py-px font-mono text-2xs font-semibold text-accent-amber">
             {t('opp.beta')}
           </span>
         </Button>

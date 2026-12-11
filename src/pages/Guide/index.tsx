@@ -89,7 +89,7 @@ function GuideBlockView({ block }: { block: GuideBlock }) {
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 px-1.5 text-[11px] text-accent-blue hover:bg-accent-blue/10 hover:text-accent-blue"
+              className="h-6 px-1.5 text-xs text-accent-blue hover:bg-accent-blue/10 hover:text-accent-blue"
               onClick={() => setActivePage(block.page)}
             >
               {block.title}
@@ -103,7 +103,7 @@ function GuideBlockView({ block }: { block: GuideBlock }) {
             ] as const
           ).map(([label, text]) => (
             <p key={label} className="flex flex-col gap-0.5">
-              <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+              <span className="font-mono text-xs text-ink-dim">
                 {label}
               </span>
               <span className="text-xs leading-relaxed text-ink-soft">{text}</span>
@@ -201,11 +201,11 @@ export function GuidePage() {
                 static
                 aria-current={activeSectionId === section.id ? 'true' : undefined}
                 onClick={() => handleJump(section.id)}
-                className={`h-7 rounded-md px-2.5 text-[11px] ${
-                  activeSectionId === section.id
-                    ? 'bg-bg-elevated text-ink'
-                    : 'text-ink-dim hover:text-ink'
-                }`}
+                className={`h-7 rounded-md px-2.5 text-xs ${
+ activeSectionId === section.id
+ ? 'bg-bg-elevated text-ink'
+ : 'text-ink-dim hover:text-ink'
+ }`}
               >
                 {section.title}
               </Button>
@@ -217,7 +217,7 @@ export function GuidePage() {
             app that no longer exists — say so rather than let it quietly mislead. */}
         <p
           role="status"
-          className="flex max-w-[70ch] items-start gap-2 rounded-md border border-accent-amber/25 bg-accent-amber/8 px-3 py-2 text-[11px] leading-relaxed text-accent-amber"
+          className="flex max-w-[70ch] items-start gap-2 rounded-md border border-accent-amber/25 bg-accent-amber/8 px-3 py-2 text-xs leading-relaxed text-accent-amber"
         >
           <i className="ti ti-alert-triangle mt-px shrink-0 text-sm" aria-hidden="true" />
           {t('guide.staleNotice')}
@@ -242,7 +242,7 @@ export function GuidePage() {
             >
               <header className="flex flex-col gap-1">
                 <h2 className="text-sm font-semibold text-ink">{section.title}</h2>
-                <p className="max-w-[70ch] text-[11px] leading-relaxed text-ink-dim">
+                <p className="max-w-[70ch] text-xs leading-relaxed text-ink-dim">
                   {section.blurb}
                 </p>
               </header>

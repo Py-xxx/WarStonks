@@ -27,11 +27,11 @@ export function SettingGroup({
   return (
     <section className={cn('flex flex-col gap-3', className)}>
       <div className="flex flex-col gap-1">
-        <h3 className="font-mono text-[10px] font-semibold tracking-[0.1em] text-ink-dim uppercase">
+        <h3 className="font-mono text-xs font-semibold text-ink-dim">
           {title}
         </h3>
         {description ? (
-          <p className="text-[11px] leading-relaxed text-ink-dim">{description}</p>
+          <p className="text-xs leading-relaxed text-ink-dim">{description}</p>
         ) : null}
       </div>
       {children}
@@ -71,7 +71,7 @@ export function SettingRow({
       >
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-xs font-medium text-ink">{label}</span>
-          {help ? <span className="text-[11px] leading-relaxed text-ink-dim">{help}</span> : null}
+          {help ? <span className="text-xs leading-relaxed text-ink-dim">{help}</span> : null}
         </span>
         <span className="flex shrink-0 items-center gap-2">{control}</span>
       </Tag>
@@ -93,7 +93,7 @@ export function SettingField({
   return (
     <div className="flex flex-col gap-1.5">
       <label
-        className="font-mono text-[10px] tracking-[0.08em] text-ink-dim uppercase"
+        className="font-mono text-xs text-ink-dim"
         htmlFor={htmlFor}
       >
         {label}
@@ -132,7 +132,7 @@ export function Note({
     <p
       role={role}
       className={cn(
-        'flex items-start gap-2 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed',
+        'flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs leading-relaxed',
         NOTE_CLASS[tone],
       )}
     >
@@ -167,7 +167,7 @@ export function StatusLine({
         aria-hidden="true"
       />
       <span className="text-xs text-ink">{label}</span>
-      {detail ? <span className="truncate text-[11px] text-ink-dim">{detail}</span> : null}
+      {detail ? <span className="truncate text-xs text-ink-dim">{detail}</span> : null}
     </div>
   );
 }

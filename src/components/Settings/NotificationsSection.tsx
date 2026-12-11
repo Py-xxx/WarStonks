@@ -314,7 +314,7 @@ export function NotificationsSection() {
 
       <SettingGroup title={t('notif.notifyAbout')}>
         <div className="overflow-hidden rounded-md border border-line">
-          <div className="grid grid-cols-[minmax(0,1fr)_72px_72px] items-center gap-2 border-b border-line bg-bg-base px-3 py-1.5 font-mono text-[9px] tracking-[0.08em] text-ink-dim uppercase">
+          <div className="grid grid-cols-[minmax(0,1fr)_72px_72px] items-center gap-2 border-b border-line bg-bg-base px-3 py-1.5 font-mono text-xs text-ink-dim">
             <span />
             <span className="text-center">
               {t('notif.colDesktop')}
@@ -333,7 +333,7 @@ export function NotificationsSection() {
             >
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="truncate text-xs text-ink">{t(row.labelKey)}</span>
-                <span className="truncate text-[10px] text-ink-dim">{t(row.helpKey)}</span>
+                <span className="truncate text-2xs text-ink-dim">{t(row.helpKey)}</span>
               </span>
               {/* A channel that is off dims its column but keeps it usable — you may be setting
                   events up before turning the channel on. */}
@@ -395,7 +395,7 @@ export function NotificationsSection() {
           saves as you touch it; a permanently-present Save button implied otherwise. */}
       {discordDirty ? (
         <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center justify-between gap-3 border-t border-line bg-bg-overlay px-5 py-3">
-          <span className="text-[11px] text-ink-dim">{t('notif.unsavedDiscord')}</span>
+          <span className="text-xs text-ink-dim">{t('notif.unsavedDiscord')}</span>
           <Button size="sm" disabled={settingsLoading} onClick={() => void handleSaveDiscord()}>
             {settingsLoading ? t('common.saving') : t('common.save')}
           </Button>

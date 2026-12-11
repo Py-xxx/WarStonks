@@ -166,7 +166,7 @@ export function StartupScreen({ progress, summary, errorMessage, onRetry }: Star
           />
           <div className="flex flex-col gap-1">
             <h1 className="text-base font-semibold text-ink">WarStonks</h1>
-            <p className="text-[11px] text-ink-dim">
+            <p className="text-xs text-ink-dim">
               {failed ? t('su.needsRetry') : t('su.gettingReady')}
             </p>
           </div>
@@ -206,7 +206,7 @@ export function StartupScreen({ progress, summary, errorMessage, onRetry }: Star
               />
             </div>
 
-            <p className="text-[11px] leading-relaxed text-ink-dim">
+            <p className="text-xs leading-relaxed text-ink-dim">
               {failed ? t(startupErrorKey(errorMessage ?? '')) : statusText}
             </p>
           </div>
@@ -221,13 +221,13 @@ export function StartupScreen({ progress, summary, errorMessage, onRetry }: Star
                 return (
                   <li key={phase.id} className="flex items-center gap-2">
                     <span
-                      className={`grid size-4 shrink-0 place-items-center rounded-full text-[10px] ${
-                        done
-                          ? 'bg-accent-green/15 text-accent-green'
-                          : running
-                            ? 'bg-accent-blue/15 text-accent-blue'
-                            : 'bg-bg-elevated text-ink-faint'
-                      }`}
+                      className={`grid size-4 shrink-0 place-items-center rounded-full text-2xs ${
+ done
+ ? 'bg-accent-green/15 text-accent-green'
+ : running
+ ? 'bg-accent-blue/15 text-accent-blue'
+ : 'bg-bg-elevated text-ink-faint'
+ }`}
                       aria-hidden="true"
                     >
                       {/* No pulse here. `animate-pulse` belongs to `Skeleton` and guard 3 rejects
@@ -243,14 +243,14 @@ export function StartupScreen({ progress, summary, errorMessage, onRetry }: Star
                       )}
                     </span>
                     <span
-                      className={`text-[11px] ${
-                        done ? 'text-ink-dim' : running ? 'font-medium text-ink' : 'text-ink-faint'
-                      }`}
+                      className={`text-xs ${
+ done ? 'text-ink-dim' : running ? 'font-medium text-ink' : 'text-ink-faint'
+ }`}
                     >
                       {t(phase.labelKey)}
                     </span>
                     {running && indexedItems && phase.id === 'catalog' ? (
-                      <span className="ml-auto font-mono text-[10px] tabular-nums text-ink-dim">
+                      <span className="ml-auto font-mono text-2xs tabular-nums text-ink-dim">
                         {t('su.itemsCounted', { n: indexedItems })}
                       </span>
                     ) : null}
@@ -263,7 +263,7 @@ export function StartupScreen({ progress, summary, errorMessage, onRetry }: Star
           {/* The single most useful thing this screen can say, and only on the path where it is
               true: this one takes minutes, and it never happens again. */}
           {isFirstBootBuild ? (
-            <p className="flex items-start gap-2 rounded-md border border-accent-blue/25 bg-accent-blue/8 px-2.5 py-2 text-[11px] leading-relaxed text-accent-blue">
+            <p className="flex items-start gap-2 rounded-md border border-accent-blue/25 bg-accent-blue/8 px-2.5 py-2 text-xs leading-relaxed text-accent-blue">
               <i className="ti ti-info-circle mt-px shrink-0 text-sm" aria-hidden="true" />
               {t('su.firstBootNote')}
             </p>
@@ -273,7 +273,7 @@ export function StartupScreen({ progress, summary, errorMessage, onRetry }: Star
             <div className="flex flex-col gap-2" role="alert">
               {/* The raw backend message, kept under the friendly one: the mapped copy tells you
                   what to do, this tells you what actually broke, and support needs both. */}
-              <p className="rounded-md bg-bg-base px-2.5 py-2 font-mono text-[10px] leading-relaxed break-words text-ink-dim">
+              <p className="rounded-md bg-bg-base px-2.5 py-2 font-mono text-2xs leading-relaxed break-words text-ink-dim">
                 {errorMessage}
               </p>
               <Button className="w-full" onClick={onRetry}>

@@ -85,14 +85,14 @@ export function NightwavePanel() {
       countTone="info"
       aside={
         expiry ? (
-          <span className="font-mono text-[10px] text-ink-dim">
+          <span className="font-mono text-2xs text-ink-dim">
             {t('evt.nightwaveSeasonEnds', { date: formatShortLocalDateTime(expiry) })}
           </span>
         ) : null
       }
       bodyClassName="flex flex-col gap-1 p-2"
     >
-      <span className="px-1 text-[11px] text-ink-dim">
+      <span className="px-1 text-xs text-ink-dim">
         {season !== null ? t('evt.nightwaveSeason', { n: season }) : 'Nightwave'}
         {phase !== null ? t('evt.nightwavePhase', { n: phase }) : ''}
       </span>

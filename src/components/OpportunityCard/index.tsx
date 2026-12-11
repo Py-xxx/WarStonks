@@ -206,7 +206,7 @@ export function OpportunityActionChip({ action }: { action: OpportunityAction })
       variant="secondary"
       size="sm"
       onClick={handle}
-      className="h-7 max-w-full border-line px-2.5 text-[11px] font-semibold"
+      className="h-7 max-w-full border-line px-2.5 text-xs font-semibold"
     >
       <i className={`ti ${ACTION_ICON[action.kind] ?? 'ti-arrow-right'}`} aria-hidden="true" />
       <span className="truncate">
@@ -236,7 +236,7 @@ export function OpportunityActionIcon({ action }: { action: OpportunityAction })
             size="sm"
             static
             onClick={handle}
-            className="h-6 border-line px-2 text-[11px] font-semibold"
+            className="h-6 border-line px-2 text-xs font-semibold"
           />
         }
       >
@@ -265,15 +265,15 @@ export function OpportunityValue({
     <>
       <span
         className={`font-mono font-bold tabular-nums ${
-          size === 'lead' ? 'text-xl leading-none' : 'text-[13px]'
-        } ${positive ? 'text-accent-green' : 'text-accent-red'}`}
+ size === 'lead' ? 'text-xl leading-none' : 'text-sm'
+ } ${positive ? 'text-accent-green' : 'text-accent-red'}`}
       >
         {formatPlatinumDelta(opportunity.estValue)}
       </span>
       <span
-        className={`font-mono text-[9px] tracking-[0.06em] text-ink-faint uppercase ${
-          size === 'lead' ? 'mt-1' : 'ml-1'
-        }`}
+        className={`font-mono text-xs text-ink-faint ${
+ size === 'lead' ? 'mt-1' : 'ml-1'
+ }`}
       >
         {t(valueBasisKey(opportunity.valueBasis) as TranslationKey)}
       </span>
@@ -282,7 +282,7 @@ export function OpportunityValue({
 }
 
 /**
- * Confidence as plain coloured uppercase text, never a pill (`.opp-conf`): green / amber / muted by
+ * Confidence as plain coloured sentence-case text, never a pill (`.opp-conf`): green / amber / muted by
  * level. The one treatment for confidence on a card — `OpportunityConfidence` renders an
  * `Opportunity` through it, and Scanners, the Set planner and the set dialog render a
  * `MarketConfidenceSummary` through it (`level` + its translated label).
@@ -302,7 +302,7 @@ export function ConfidenceText({
   return (
     <span
       className={cn(
-        'shrink-0 font-mono text-[9px] font-semibold tracking-[0.06em] uppercase',
+        'shrink-0 font-mono text-xs font-semibold',
         CONFIDENCE_CLASS[confidenceTone(level)],
         className,
       )}
@@ -359,7 +359,7 @@ export function OpportunityArt({
 export function UrgentTag() {
   const { t } = useTranslation();
   return (
-    <span className="shrink-0 rounded-full bg-accent-amber px-1.5 font-mono text-[9px] font-bold tracking-[0.05em] text-bg-base uppercase">
+    <span className="shrink-0 rounded-full bg-accent-amber px-1.5 font-mono text-2xs font-bold text-bg-base">
       {t('wl.live')}
     </span>
   );
@@ -426,7 +426,7 @@ export function OpportunityCard({
             {urgent ? <UrgentTag /> : null}
             <h3 className="truncate text-sm font-semibold text-ink">{title}</h3>
           </div>
-          {subtitle ? <p className="truncate text-[11px] text-ink-dim">{subtitle}</p> : null}
+          {subtitle ? <p className="truncate text-xs text-ink-dim">{subtitle}</p> : null}
         </div>
 
         <span className="flex shrink-0 flex-col items-end">
@@ -456,7 +456,7 @@ export function OpportunityCard({
       {opportunity.reasons.length > 0 ? (
         <ul className="flex flex-col gap-1.5">
           {opportunity.reasons.slice(0, 3).map((reason, index) => (
-            <li key={index} className="flex items-start gap-2 text-[11px] text-ink-soft">
+            <li key={index} className="flex items-start gap-2 text-xs text-ink-soft">
               <i
                 className={`ti ${REASON_ICON[reason.icon] ?? 'ti-info-circle'} mt-px shrink-0 text-ink-faint`}
                 aria-hidden="true"
@@ -475,7 +475,7 @@ export function OpportunityCard({
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-0.5">
         <OpportunityConfidence opportunity={opportunity} />
         {opportunity.cost > 0 ? (
-          <span className="shrink-0 font-mono text-[10px] text-ink-dim tabular-nums">
+          <span className="shrink-0 font-mono text-2xs text-ink-dim tabular-nums">
             {t('opp.costIn', { cost: opportunity.cost })}
           </span>
         ) : null}
@@ -483,7 +483,7 @@ export function OpportunityCard({
             `pricedAt` because their price came off the live listing itself. */}
         {opportunity.pricedAt ? (
           <span
-            className="shrink-0 font-mono text-[10px] text-ink-faint tabular-nums"
+            className="shrink-0 font-mono text-2xs text-ink-faint tabular-nums"
             title={t('a11y.thesePricesLastComputed')}
           >
             {t('opp.pricedElapsed', { time: formatElapsedTime(opportunity.pricedAt) })}
@@ -502,7 +502,7 @@ export function OpportunityCard({
             size="sm"
             onClick={onPin}
             aria-label={pinned ? t('opp.unpinAria') : t('opp.acceptAria')}
-            className={`h-7 px-2.5 text-[11px] font-semibold ${pinned ? 'text-ink' : ''}`}
+            className={`h-7 px-2.5 text-xs font-semibold ${pinned ? 'text-ink' : ''}`}
           >
             {/* `ti-bookmark-filled` is not in the bundled Tabler subset — it renders as nothing,
                 which is worse than the wrong glyph. A tick is also the better verb for a state

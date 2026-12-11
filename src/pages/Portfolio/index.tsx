@@ -224,7 +224,7 @@ function ChartReadout({
       >
         {value}
       </div>
-      <div className="font-mono text-[10px] text-ink-dim tabular-nums">{meta}</div>
+      <div className="font-mono text-2xs text-ink-dim tabular-nums">{meta}</div>
     </div>
   );
 }
@@ -256,14 +256,14 @@ function BreakdownList({
         return (
           <div key={row.label} className="flex flex-col gap-1">
             <div className="flex min-w-0 items-baseline gap-2">
-              <span className="min-w-0 flex-1 truncate text-[11px] text-ink">{row.label}</span>
-              <span className="shrink-0 font-mono text-[10px] text-ink-faint tabular-nums">
+              <span className="min-w-0 flex-1 truncate text-xs text-ink">{row.label}</span>
+              <span className="shrink-0 font-mono text-2xs text-ink-faint tabular-nums">
                 {t('pf.tradesCount', { count: row.tradeCount })}
               </span>
               <span
-                className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
-                  positive ? 'text-accent-green' : 'text-accent-red'
-                }`}
+                className={`shrink-0 font-mono text-xs font-bold tabular-nums ${
+ positive ? 'text-accent-green' : 'text-accent-red'
+ }`}
               >
                 {formatSignedPlatinumValue(row.value)}
               </span>
@@ -765,7 +765,7 @@ const LEDGER_ROW =
 
 /** Right-aligned once the columns exist; left-aligned while the row is stacked. */
 const LEDGER_DATE =
-  'text-left font-mono text-[10.5px] leading-[1.45] text-ink-dim tabular-nums min-[920px]:text-right';
+  'text-left font-mono text-2xs leading-[1.45] text-ink-dim tabular-nums min-[920px]:text-right';
 
 const LEDGER_ACTIONS = 'flex items-center justify-start min-[920px]:justify-end';
 
@@ -775,20 +775,20 @@ function LedgerCell({ main, sub, tone }: { main: string; sub?: string; tone?: 'p
   return (
     <div className="grid min-w-0 justify-items-end gap-px text-right">
       <span
-        className={`font-mono text-[12.5px] tabular-nums ${
+        className={`font-mono text-xs tabular-nums ${
           tone === 'pos' ? 'text-accent-green' : tone === 'neg' ? 'text-accent-red' : 'text-ink'
         }`}
       >
         {main}
       </span>
-      {sub ? <span className="font-mono text-[10px] text-ink-dim tabular-nums">{sub}</span> : null}
+      {sub ? <span className="font-mono text-2xs text-ink-dim tabular-nums">{sub}</span> : null}
     </div>
   );
 }
 
 /** The em-dash a cell shows when it has no value. */
 function LedgerBlank() {
-  return <span className="text-[13px] text-ink-soft tabular-nums">—</span>;
+  return <span className="text-sm text-ink-soft tabular-nums">—</span>;
 }
 
 /** One ledger entry line — shared by standalone trades and expanded group children, which render
@@ -835,8 +835,8 @@ function TradeLogEntryRow({
           fallback={entry.itemName.charAt(0)}
         />
         <div className="grid min-w-0 gap-0.5">
-          <span className="truncate text-[13px] font-semibold text-ink">{entry.itemName}</span>
-          <span className="truncate font-mono text-[10.5px] text-ink-soft">{metaParts.join(' · ')}</span>
+          <span className="truncate text-sm font-semibold text-ink">{entry.itemName}</span>
+          <span className="truncate font-mono text-2xs text-ink-soft">{metaParts.join(' · ')}</span>
         </div>
       </div>
       <Badge tone={tradeTypeTone(entry.orderType)}>{renderTradeType(entry.orderType)}</Badge>
@@ -851,7 +851,7 @@ function TradeLogEntryRow({
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Badge tone={tradeStatusTone(entry.status)}>{renderTradeStatus(entry.status)}</Badge>
             {statusDetail ? (
-              <span className="font-mono text-[10px] whitespace-nowrap text-ink-dim tabular-nums">
+              <span className="font-mono text-2xs whitespace-nowrap text-ink-dim tabular-nums">
                 {statusDetail}
               </span>
             ) : null}
@@ -872,7 +872,7 @@ function TradeLogEntryRow({
               aria-label={t('pf.keepAriaLabel', { name: entry.itemName })}
               onCheckedChange={() => onToggleKeep(entry)}
             />
-            <span className="text-[11px] text-ink-soft">{t('pf.keepItem')}</span>
+            <span className="text-xs text-ink-soft">{t('pf.keepItem')}</span>
           </label>
         ) : (
           <LedgerBlank />
@@ -1213,10 +1213,10 @@ function TradeLogTab({ username }: { username: string | null }) {
       <div className="flex flex-wrap items-center justify-end gap-2.5">
           {lastUpdatedAt ? (
             <span className="mr-0.5 inline-flex items-baseline gap-1.5">
-              <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+              <span className="font-mono text-xs text-ink-dim">
                 {t('pf.updated')}
               </span>
-              <time className="font-mono text-[11px] text-ink-soft tabular-nums">
+              <time className="font-mono text-xs text-ink-soft tabular-nums">
                 {formatShortLocalDateTime(lastUpdatedAt)}
               </time>
             </span>
@@ -1237,14 +1237,14 @@ function TradeLogTab({ username }: { username: string | null }) {
       </div>
 
       {needsPricingCount > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-accent-amber/25 bg-accent-amber/[0.07] px-3 py-2 text-[11px] text-accent-amber">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-accent-amber/25 bg-accent-amber/[0.07] px-3 py-2 text-xs text-accent-amber">
           <span>{t('pf.needsPricingBanner', { count: String(needsPricingCount) })}</span>
           <Button
             variant="secondary"
             size="sm"
             aria-pressed={onlyNeedsPricing}
             onClick={() => setOnlyNeedsPricing((current) => !current)}
-            className="ml-auto h-6 border-line text-[11px]"
+            className="ml-auto h-6 border-line text-xs"
           >
             {onlyNeedsPricing ? t('pf.showAllTrades') : t('pf.showOnlyNeedsPricing')}
           </Button>
@@ -1252,12 +1252,12 @@ function TradeLogTab({ username }: { username: string | null }) {
       ) : null}
 
       {errorMessage ? (
-        <div className="rounded-md border border-accent-red/30 bg-accent-red/[0.06] px-3 py-2 text-[11px] text-accent-red">
+        <div className="rounded-md border border-accent-red/30 bg-accent-red/[0.06] px-3 py-2 text-xs text-accent-red">
           {errorMessage}
         </div>
       ) : null}
       {importMessage ? (
-        <div className="rounded-md border border-accent-green/25 bg-accent-green/[0.07] px-3 py-2 text-[11px] text-accent-green">
+        <div className="rounded-md border border-accent-green/25 bg-accent-green/[0.07] px-3 py-2 text-xs text-accent-green">
           {importMessage}
         </div>
       ) : null}
@@ -1284,7 +1284,7 @@ function TradeLogTab({ username }: { username: string | null }) {
               info={t('pf.filterLedgerInfo')}
             />
             <div className="grid grid-cols-2 gap-2.5 p-3.5 md:grid-cols-3 lg:grid-cols-6">
-              <label className="grid min-w-0 gap-1.5 font-mono text-[11px] tracking-[0.08em] text-ink-dim uppercase">
+              <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.search')}</span>
                 <Input
                   type="text"
@@ -1293,7 +1293,7 @@ function TradeLogTab({ username }: { username: string | null }) {
                   placeholder={t('pf.searchPlaceholder')}
                 />
               </label>
-              <label className="grid min-w-0 gap-1.5 font-mono text-[11px] tracking-[0.08em] text-ink-dim uppercase">
+              <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.type')}</span>
                 <Select
                   value={orderTypeFilter}
@@ -1304,7 +1304,7 @@ function TradeLogTab({ username }: { username: string | null }) {
                   <option value="sell">{t('pf.sell')}</option>
                 </Select>
               </label>
-              <label className="grid min-w-0 gap-1.5 font-mono text-[11px] tracking-[0.08em] text-ink-dim uppercase">
+              <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.status')}</span>
                 <Select
                   value={statusFilter}
@@ -1321,7 +1321,7 @@ function TradeLogTab({ username }: { username: string | null }) {
                   <option value="none">{t('pf.noStatus')}</option>
                 </Select>
               </label>
-              <label className="grid min-w-0 gap-1.5 font-mono text-[11px] tracking-[0.08em] text-ink-dim uppercase">
+              <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.source')}</span>
                 <Select
                   value={sourceFilter}
@@ -1333,11 +1333,11 @@ function TradeLogTab({ username }: { username: string | null }) {
                   <option value="alecaframe">{t('pf.alecaframe')}</option>
                 </Select>
               </label>
-              <label className="grid min-w-0 gap-1.5 font-mono text-[11px] tracking-[0.08em] text-ink-dim uppercase">
+              <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.from')}</span>
                 <Input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} />
               </label>
-              <label className="grid min-w-0 gap-1.5 font-mono text-[11px] tracking-[0.08em] text-ink-dim uppercase">
+              <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.to')}</span>
                 <Input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} />
               </label>
@@ -1353,7 +1353,7 @@ function TradeLogTab({ username }: { username: string | null }) {
             {/* Hidden while the rows are stacked — a seven-column header over a one-column row
                 labels nothing. */}
             <div
-              className={`${LEDGER_GRID} sticky top-0 z-(--z-raised) hidden border-b border-line bg-bg-elevated px-4 py-[11px] font-mono text-xs tracking-[0.14em] text-ink-soft uppercase min-[920px]:grid`}
+              className={`${LEDGER_GRID} sticky top-0 z-(--z-raised) hidden border-b border-line bg-bg-elevated px-4 py-[11px] font-mono text-xs text-ink-soft min-[920px]:grid`}
             >
               <span>{t('pf.item')}</span>
               <span>{t('pf.type')}</span>
@@ -1402,8 +1402,8 @@ function TradeLogTab({ username }: { username: string | null }) {
                             fallback="M"
                           />
                           <div className="grid min-w-0 gap-0.5">
-                            <span className="truncate text-[13px] font-semibold text-ink">{row.label}</span>
-                            <span className="truncate font-mono text-[10.5px] text-ink-soft">
+                            <span className="truncate text-sm font-semibold text-ink">{row.label}</span>
+                            <span className="truncate font-mono text-2xs text-ink-soft">
                               {buildTradeGroupSummary(row.children)}
                               {' · '}
                               {row.children.some((child) => child.allocationMode === 'manual') ? t('pf.manualSplit') : t('pf.autoSplit')}
@@ -1434,11 +1434,11 @@ function TradeLogTab({ username }: { username: string | null }) {
                             variant={groupNeedsPricing(row.children, row.totalPlatinum) ? 'secondary' : 'outline'}
                             size="sm"
                             onClick={() => handleOpenAllocationModal(row)}
-                            className={`h-7 min-w-23 text-[11px] ${
-                              groupNeedsPricing(row.children, row.totalPlatinum)
-                                ? 'border-accent-amber/40 bg-accent-amber/15 text-accent-amber hover:bg-accent-amber/25'
-                                : 'border-line'
-                            }`}
+                            className={`h-7 min-w-23 text-xs ${
+ groupNeedsPricing(row.children, row.totalPlatinum)
+ ? 'border-accent-amber/40 bg-accent-amber/15 text-accent-amber hover:bg-accent-amber/25'
+ : 'border-line'
+ }`}
                           >
                             {groupNeedsPricing(row.children, row.totalPlatinum) ? t('pf.setPrices') : t('pf.adjustAmounts')}
                           </Button>
@@ -1488,10 +1488,10 @@ function TradeLogTab({ username }: { username: string | null }) {
                     className="flex items-center gap-2.5 rounded-sm border border-line-subtle bg-bg-panel px-2 py-1.5"
                   >
                     <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[11px] font-medium text-ink">
+                      <span className="truncate text-xs font-medium text-ink">
                         {child.itemName}
                       </span>
-                      <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+                      <span className="font-mono text-2xs text-ink-faint tabular-nums">
                         {t('pf.qtyValue', { n: child.quantity })}
                         {child.rank != null ? t('pf.rankValue', { n: child.rank }) : ''}
                       </span>
@@ -1510,7 +1510,7 @@ function TradeLogTab({ username }: { username: string | null }) {
                           }))
                         }
                       />
-                      <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-ink-faint">
+                      <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-2xs text-ink-faint">
                         p
                       </span>
                     </span>
@@ -1521,11 +1521,11 @@ function TradeLogTab({ username }: { username: string | null }) {
               {/* Red when the split does not add up — saving is blocked on the same condition,
                   so the reason the button is disabled is visible rather than implied. */}
               <div
-                className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 font-mono text-[11px] tabular-nums ${
-                  allocationMatches
-                    ? 'border-line bg-bg-base text-ink-soft'
-                    : 'border-accent-red/30 bg-accent-red/[0.06] text-accent-red'
-                }`}
+                className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 font-mono text-xs tabular-nums ${
+ allocationMatches
+ ? 'border-line bg-bg-base text-ink-soft'
+ : 'border-accent-red/30 bg-accent-red/[0.06] text-accent-red'
+ }`}
               >
                 <span>{t('pf.allocatedTotal')}</span>
                 <strong>
@@ -1770,7 +1770,7 @@ function PnlSummaryTab({
   return (
     <>
       {errorMessage ? (
-        <div className="mx-4 mt-4 rounded-md border border-accent-red/30 bg-accent-red/[0.06] px-3 py-2 text-[11px] text-accent-red">
+        <div className="mx-4 mt-4 rounded-md border border-accent-red/30 bg-accent-red/[0.06] px-3 py-2 text-xs text-accent-red">
           {errorMessage}
         </div>
       ) : null}
@@ -1808,9 +1808,9 @@ function PnlSummaryTab({
                         setErrorMessage(null);
                         setTradePeriod(nextPeriod);
                       }}
-                      className={`h-6 rounded-sm px-2 text-[11px] font-medium tabular-nums ${
-                        active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
-                      }`}
+                      className={`h-6 rounded-sm px-2 text-xs font-medium tabular-nums ${
+ active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
+ }`}
                     >
                       {nextPeriod === 'all' ? t('pf.allTime') : nextPeriod}
                     </Button>
@@ -1820,7 +1820,7 @@ function PnlSummaryTab({
 
               <span className="ml-auto flex items-center gap-3">
                 {summary?.lastUpdatedAt ? (
-                  <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+                  <span className="font-mono text-2xs text-ink-faint tabular-nums">
                     {t('pf.lastUpdated')} {formatShortLocalDateTime(summary.lastUpdatedAt)}
                   </span>
                 ) : null}
@@ -1838,7 +1838,7 @@ function PnlSummaryTab({
 
             <div className="flex flex-wrap items-end gap-x-10 gap-y-4 p-4">
               <div className="flex flex-col gap-1.5">
-                <span className="flex items-center gap-1 font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                <span className="flex items-center gap-1 font-mono text-xs text-ink-dim">
                   {t('pf.realizedProfit')}
                   <InfoHint text={t('pf.realizedProfitInfo')} placement="bottom" />
                 </span>
@@ -1852,13 +1852,13 @@ function PnlSummaryTab({
                 </span>
                 {previousDelta !== null ? (
                   <span
-                    className={`w-fit rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
-                      previousDelta > 0
-                        ? 'bg-accent-green/15 text-accent-green'
-                        : previousDelta < 0
-                          ? 'bg-accent-red/15 text-accent-red'
-                          : 'bg-bg-elevated text-ink-dim'
-                    }`}
+                    className={`w-fit rounded px-1.5 py-0.5 font-mono text-2xs font-semibold tabular-nums ${
+ previousDelta > 0
+ ? 'bg-accent-green/15 text-accent-green'
+ : previousDelta < 0
+ ? 'bg-accent-red/15 text-accent-red'
+ : 'bg-bg-elevated text-ink-dim'
+ }`}
                   >
                     <i
                       className={`ti ${previousDelta > 0 ? 'ti-trending-up' : previousDelta < 0 ? 'ti-trending-down' : 'ti-minus'}`}
@@ -1934,7 +1934,7 @@ function PnlSummaryTab({
               <PanelTitle variant="heading">{t('pf.positionsTitle')}</PanelTitle>
               <InfoHint text={t('pf.positionsInfo')} />
               {keptCount > 0 ? (
-                <span className="ml-auto font-mono text-[10px] text-ink-faint tabular-nums">
+                <span className="ml-auto font-mono text-2xs text-ink-faint tabular-nums">
                   {t('pf.keptExcluded', { n: keptCount })}
                 </span>
               ) : null}
@@ -1957,9 +1957,9 @@ function PnlSummaryTab({
                           (heading, index) => (
                             <th
                               key={heading}
-                              className={`py-1.5 font-mono text-[9px] font-bold tracking-[0.07em] text-ink-faint uppercase ${
-                                index === 0 ? 'text-left' : 'text-right'
-                              }`}
+                              className={`py-1.5 font-mono text-xs font-bold text-ink-faint ${
+ index === 0 ? 'text-left' : 'text-right'
+ }`}
                             >
                               {heading}
                             </th>
@@ -1982,29 +1982,29 @@ function PnlSummaryTab({
                                   name={row.itemName}
                                   slug={row.slug}
                                   imagePath={row.imagePath}
-                                  className="truncate text-[11px] font-medium text-ink"
+                                  className="truncate text-xs font-medium text-ink"
                                 />
                                 {row.rank !== null ? (
-                                  <span className="font-mono text-[9px] tracking-[0.06em] text-ink-faint uppercase">
+                                  <span className="font-mono text-xs text-ink-faint">
                                     R{row.rank}
                                   </span>
                                 ) : null}
                               </div>
                             </div>
                           </td>
-                          <td className="py-1.5 text-right font-mono text-[11px] text-ink-soft tabular-nums">
+                          <td className="py-1.5 text-right font-mono text-xs text-ink-soft tabular-nums">
                             {row.quantity}
                           </td>
-                          <td className="py-1.5 text-right font-mono text-[11px] text-ink-soft tabular-nums">
+                          <td className="py-1.5 text-right font-mono text-xs text-ink-soft tabular-nums">
                             {formatPlatinumValue(row.costBasis)}
                           </td>
-                          <td className="py-1.5 text-right font-mono text-[11px] text-ink tabular-nums">
+                          <td className="py-1.5 text-right font-mono text-xs text-ink tabular-nums">
                             {formatPlatinumValue(row.estimatedValue)}
                           </td>
                           <td
-                            className={`py-1.5 text-right font-mono text-[11px] font-bold tabular-nums ${
-                              row.unrealizedPnl >= 0 ? 'text-accent-green' : 'text-accent-red'
-                            }`}
+                            className={`py-1.5 text-right font-mono text-xs font-bold tabular-nums ${
+ row.unrealizedPnl >= 0 ? 'text-accent-green' : 'text-accent-red'
+ }`}
                           >
                             {formatSignedPlatinumValue(row.unrealizedPnl)}
                           </td>
@@ -2086,7 +2086,7 @@ function PnlSummaryTab({
                     {bodySummary.notes.map((note) => (
                       <span
                         key={note}
-                        className="rounded bg-bg-elevated px-1.5 py-0.5 text-[10px] text-ink-dim"
+                        className="rounded bg-bg-elevated px-1.5 py-0.5 text-2xs text-ink-dim"
                       >
                         {note}
                       </span>
@@ -2107,20 +2107,20 @@ function PnlSummaryTab({
                   {formatPlatinumValue(inventory?.totalValue ?? 0)}
                 </span>
                 {inventoryError ? (
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-accent-red">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-accent-red">
                     <span>{inventoryError}</span>
                     <Button
                       variant="secondary"
                       size="sm"
                       onClick={() => void reloadInventory()}
                       disabled={inventoryLoading}
-                      className="h-6 text-[11px]"
+                      className="h-6 text-xs"
                     >
                       {inventoryLoading ? t('pf.retrying') : t('common.retry')}
                     </Button>
                   </div>
                 ) : inventory && inventory.unpricedCount > 0 ? (
-                  <span className="text-[11px] text-ink-dim">
+                  <span className="text-xs text-ink-dim">
                     {t('pf.partsNotYetPriced', { n: inventory.unpricedCount })}
                   </span>
                 ) : null}

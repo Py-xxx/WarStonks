@@ -38,14 +38,14 @@ export function HomePanel({
         <i className={`size-[5px] shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
         <PanelTitle>{title}</PanelTitle>
         {typeof count === 'number' ? (
-          <span className="shrink-0 rounded bg-bg-elevated px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-faint tabular-nums">
+          <span className="shrink-0 rounded bg-bg-elevated px-1.5 py-0.5 font-mono text-2xs font-semibold text-ink-faint tabular-nums">
             {count}
           </span>
         ) : null}
         <div className="ml-auto flex items-center gap-2.5">
-          {meta ? <span className="font-mono text-[10px] text-ink-faint">{meta}</span> : null}
+          {meta ? <span className="font-mono text-2xs text-ink-faint">{meta}</span> : null}
           {linkLabel && onLink ? (
-            <Button variant="ghost" size="sm" onClick={onLink} className="px-1.5 text-[11px]">
+            <Button variant="ghost" size="sm" onClick={onLink} className="px-1.5 text-xs">
               {linkLabel}
               <i className="ti ti-chevron-right" aria-hidden="true" />
             </Button>

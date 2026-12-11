@@ -156,7 +156,7 @@ export function ScanRank({ index }: { index: number }) {
     <span
       className={cn(
         'grid h-5.5 min-w-[30px] shrink-0 place-items-center rounded-sm bg-bg-base px-1',
-        'font-mono text-[11px] font-bold tabular-nums',
+        'font-mono text-xs font-bold tabular-nums',
         index < 3 ? 'text-ink' : 'text-ink-dim',
       )}
     >
@@ -239,15 +239,15 @@ export function ArbitrageCard({
 
       <CardWell>
         <div className="flex items-center gap-2.5 font-mono tabular-nums">
-          <span className="text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+          <span className="text-xs text-ink-dim">
             {t('scan.buyIn')}
           </span>
-          <span className="text-[15px] font-bold text-ink">{formatPlat(entry.basketEntryCost)}</span>
+          <span className="text-md font-bold text-ink tabular-nums">{formatPlat(entry.basketEntryCost)}</span>
           <i className="ti ti-arrow-right text-sm text-ink-faint" aria-hidden="true" />
-          <span className="text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+          <span className="text-xs text-ink-dim">
             {t('scan.sellAt')}
           </span>
-          <span className="text-[15px] font-bold text-ink">
+          <span className="text-md font-bold text-ink tabular-nums">
             {formatPlat(entry.recommendedSetExitPrice)}
           </span>
         </div>
@@ -266,7 +266,7 @@ export function ArbitrageCard({
         </div>
       </CardWell>
 
-      <div className="mt-auto flex items-center gap-2 text-[11px] text-ink-dim">
+      <div className="mt-auto flex items-center gap-2 text-xs text-ink-dim">
         <span className="min-w-0 truncate">
           {withSlot(
             t('card.heldParts', { total }),
@@ -362,7 +362,7 @@ export function RelicCard({
             <CardTarget onClick={onOpen}>{entry.name}</CardTarget>
           </h3>
           {/* Facts, not warnings: vaulted status is plain text, never amber. */}
-          <span className="truncate text-[11px] text-ink-dim">
+          <span className="truncate text-xs text-ink-dim">
             {entry.isUnvaulted ? t('scan.unvaulted') : t('scan.vaulted')}
             {owned !== null ? (
               <>
@@ -392,7 +392,7 @@ export function RelicCard({
         ))}
       </CardWell>
 
-      <div className="mt-auto flex gap-4 font-mono text-[11px] text-ink-dim tabular-nums">
+      <div className="mt-auto flex gap-4 font-mono text-xs text-ink-dim tabular-nums">
         <span>
           {t(RELIC_SORT_LABEL[secondKey])} <span className="text-ink">{second.value}</span>
         </span>
@@ -469,7 +469,7 @@ export function RelicDetailDialog({
             {/* Refinements as columns you compare across: run value and what you hold of each. */}
             <table className="w-full table-fixed border-separate border-spacing-0 rounded-lg bg-bg-base font-mono text-xs tabular-nums">
               <thead>
-                <tr className="text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                <tr className="text-xs text-ink-dim">
                   <th className="px-3 pt-2.5 pb-1.5 text-left font-normal">
                     {t('scan.refinement')}
                   </th>
@@ -488,7 +488,7 @@ export function RelicDetailDialog({
               </thead>
               <tbody>
                 <tr>
-                  <td className="px-3 py-1.5 font-sans text-[11px] text-ink-dim">
+                  <td className="px-3 py-1.5 font-sans text-xs text-ink-dim">
                     {t('scan.runValue')}
                   </td>
                   {RELIC_REFINEMENT_KEYS.map((key) => (
@@ -505,7 +505,7 @@ export function RelicDetailDialog({
                 </tr>
                 {owned ? (
                   <tr>
-                    <td className="px-3 pt-1.5 pb-2.5 font-sans text-[11px] text-ink-dim">
+                    <td className="px-3 pt-1.5 pb-2.5 font-sans text-xs text-ink-dim">
                       {t('scan.ownedCol')}
                     </td>
                     {RELIC_REFINEMENT_KEYS.map((key) => {
@@ -532,7 +532,7 @@ export function RelicDetailDialog({
                 {t('scan.primeRewards')}{' '}
                 <span className="font-mono text-ink-dim tabular-nums">{entry.drops.length}</span>
               </h3>
-              <div className="grid grid-cols-[minmax(0,1fr)_64px_88px_56px] gap-x-3 px-2 font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+              <div className="grid grid-cols-[minmax(0,1fr)_64px_88px_56px] gap-x-3 px-2 font-mono text-xs text-ink-dim">
                 <span />
                 <span className="text-right">{t('scan.chance')}</span>
                 <span className="text-right">{t('scan.optimalExit')}</span>
@@ -564,7 +564,7 @@ export function RelicDetailDialog({
                         />
                       </span>
                       {drop.rarity ? (
-                        <span className="shrink-0 text-[10px] text-ink-dim">{drop.rarity}</span>
+                        <span className="shrink-0 text-2xs text-ink-dim">{drop.rarity}</span>
                       ) : null}
                     </span>
                     <span className="text-right font-mono text-ink-dim tabular-nums">
@@ -582,7 +582,7 @@ export function RelicDetailDialog({
           </div>
 
           <footer className="flex items-center gap-2 p-5">
-            <span className="font-mono text-[11px] text-ink-dim">
+            <span className="font-mono text-xs text-ink-dim">
               {t('scan.ratesApplied', { label: t(RELIC_REFINEMENT_LABEL_KEYS[refinement]) })}
             </span>
             <span className="flex-1" />

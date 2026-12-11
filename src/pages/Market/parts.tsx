@@ -55,7 +55,7 @@ export function SignalMeter({
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+        <span className="truncate font-mono text-xs text-ink-dim">
           {label}
         </span>
         <span className={cn('shrink-0 font-mono text-xs font-semibold tabular-nums', VALUE_TONE[tone])}>
@@ -73,7 +73,7 @@ export function SignalMeter({
 }
 
 /**
- * A status label. Plain coloured uppercase text, **not a pill** — the treatment `ELEMENTS.md` §4
+ * A status label. Plain coloured sentence-case text, **not a pill** — the treatment `ELEMENTS.md` §4
  * pins, and what `market-inventory.md` §5 already decided for this page. `.market-panel-badge` was
  * still rendering a bordered, tinted, rounded-full pill in seven places, which is the treatment
  * that decision replaced.
@@ -82,7 +82,7 @@ export function MarketStatus({ tone = 'neutral', children }: { tone?: MarketTone
   return (
     <span
       className={cn(
-        'shrink-0 font-mono text-[10px] font-semibold tracking-[0.08em] uppercase',
+        'shrink-0 font-mono text-xs font-semibold',
         tone === 'neutral' ? 'text-ink-dim' : VALUE_TONE[tone],
       )}
     >
@@ -104,7 +104,7 @@ export function MarketChip({ tone = 'neutral', children }: { tone?: MarketTone; 
   return (
     <span
       className={cn(
-        'shrink-0 rounded px-1.5 py-px font-mono text-[9px] font-semibold tracking-[0.04em]',
+        'shrink-0 rounded px-1.5 py-px font-mono text-2xs font-semibold',
         CHIP[tone],
       )}
     >
@@ -135,7 +135,7 @@ export function SlopeCard({
   return (
     <div className="flex min-w-0 flex-col gap-1.5 rounded-md bg-bg-base p-2">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+        <span className="truncate font-mono text-xs text-ink-dim">
           {label}
         </span>
         <span
@@ -169,10 +169,10 @@ export function MarketFact({
 }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
-      <span className="min-w-0 shrink-0 font-mono text-[10px] tracking-[0.04em] text-ink-dim">
+      <span className="min-w-0 shrink-0 font-mono text-2xs text-ink-dim">
         {label}
       </span>
-      <span className={cn('truncate text-right font-mono text-[11px] tabular-nums', VALUE_TONE[tone])}>
+      <span className={cn('truncate text-right font-mono text-xs tabular-nums', VALUE_TONE[tone])}>
         {value}
       </span>
     </div>

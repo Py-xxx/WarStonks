@@ -52,7 +52,7 @@ const POSTURE_TEXT: Record<string, string> = {
 };
 
 const MICRO_LABEL =
-  'font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase';
+  'font-mono text-xs text-ink-dim';
 
 /**
  * Quick View's loading state. It was a **spinner on a scrim over the whole panel** — the exact
@@ -217,7 +217,7 @@ function SellerRow({
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate font-mono text-xs font-bold text-ink">{order.username}</span>
-        <span className="truncate font-mono text-[10px] font-normal text-ink-dim">
+        <span className="truncate font-mono text-2xs font-normal text-ink-dim">
           {t('pf.qtyValue', { n: order.quantity })}
           {order.rank !== null && order.rank !== undefined
             ? ` · ${t('pf.rank')} ${order.rank}`
@@ -225,15 +225,15 @@ function SellerRow({
           {showStatus && order.status ? ` · ${order.status}` : ''}
         </span>
       </span>
-      <span className={`shrink-0 font-mono text-[13px] font-bold tabular-nums ${price}`}>
+      <span className={`shrink-0 font-mono text-sm font-bold tabular-nums ${price}`}>
         {order.platinum} pt
       </span>
       <span
-        className={`shrink-0 rounded-sm border px-1.5 py-0.5 font-mono text-[9px] tracking-[0.08em] uppercase ${
-          copied
-            ? 'border-accent-green/45 bg-accent-green/10 text-accent-green'
-            : 'border-line text-ink-dim'
-        }`}
+        className={`shrink-0 rounded-sm border px-1.5 py-0.5 font-mono text-2xs ${
+ copied
+ ? 'border-accent-green/45 bg-accent-green/10 text-accent-green'
+ : 'border-line text-ink-dim'
+ }`}
         aria-hidden="true"
       >
         {copied ? t('common.copied') : t('ov.copyShort')}
@@ -393,7 +393,7 @@ export function QuickViewCard() {
               <Button
                 variant="secondary"
                 size="sm"
-                className="h-7 self-start border-line px-2.5 text-[11px]"
+                className="h-7 self-start border-line px-2.5 text-xs"
                 onClick={() => setViewAllOpen(true)}
               >
                 {t('ov.viewAllCount', { n: allOrders.length })}
@@ -401,7 +401,7 @@ export function QuickViewCard() {
             ) : null}
 
             {copyFeedback ? (
-              <p className="text-[11px] text-accent-green">{copyFeedback}</p>
+              <p className="text-xs text-accent-green">{copyFeedback}</p>
             ) : null}
           </div>
 
@@ -412,7 +412,7 @@ export function QuickViewCard() {
               <div className="flex flex-col gap-1">
                 <span className={MICRO_LABEL}>{t('mkt.tradePosture')}</span>
                 <span
-                  className={`text-[15px] font-bold ${POSTURE_TEXT[heroState.tone] ?? POSTURE_TEXT.neutral}`}
+                  className={`text-md font-bold ${POSTURE_TEXT[heroState.tone] ?? POSTURE_TEXT.neutral}`}
                 >
                   {heroState.label}
                 </span>
@@ -485,7 +485,7 @@ export function QuickViewCard() {
           </div>
 
           {copyFeedback ? (
-            <p className="border-t border-line px-4 py-2 text-[11px] text-accent-green">
+            <p className="border-t border-line px-4 py-2 text-xs text-accent-green">
               {copyFeedback}
             </p>
           ) : null}
@@ -509,7 +509,7 @@ function PriceTrendChart({ points, loading }: { points: number[]; loading: boole
       <div className="flex flex-col gap-1.5">
         <div className="flex items-baseline justify-between gap-2">
           <span className={MICRO_LABEL}>{t('ov.trend24h')}</span>
-          <span className="font-mono text-[10px] text-ink-dim">{t('hm.building')}</span>
+          <span className="font-mono text-2xs text-ink-dim">{t('hm.building')}</span>
         </div>
         <Skeleton type="image" leafClassName="h-14" />
       </div>
@@ -526,7 +526,7 @@ function PriceTrendChart({ points, loading }: { points: number[]; loading: boole
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-2">
         <span className={MICRO_LABEL}>{t('ov.trend24h')}</span>
-        <span className={`font-mono text-[11px] font-semibold tabular-nums ${stroke}`}>
+        <span className={`font-mono text-xs font-semibold tabular-nums ${stroke}`}>
           {change > 0 ? '+' : ''}
           {Math.round(change)} pt
           {changePercent !== null ? ` (${change > 0 ? '+' : ''}${changePercent.toFixed(1)}%)` : ''}
@@ -559,10 +559,10 @@ function PriceTrendChart({ points, loading }: { points: number[]; loading: boole
           {/* Marks where the price sits now, so the eye lands on the current value first. */}
           <circle cx={geometry.lastX} cy={geometry.lastY} r="3" fill="currentColor" />
         </svg>
-        <span className="pointer-events-none absolute top-1 right-1.5 font-mono text-[9px] tabular-nums text-ink-faint">
+        <span className="pointer-events-none absolute top-1 right-1.5 font-mono text-2xs tabular-nums text-ink-faint">
           {Math.round(geometry.max)}
         </span>
-        <span className="pointer-events-none absolute right-1.5 bottom-1 font-mono text-[9px] tabular-nums text-ink-faint">
+        <span className="pointer-events-none absolute right-1.5 bottom-1 font-mono text-2xs tabular-nums text-ink-faint">
           {Math.round(geometry.min)}
         </span>
       </div>

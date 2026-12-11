@@ -206,7 +206,7 @@ const BUCKET_OPTIONS_BY_DOMAIN: Record<ChartDomainKey, ChartBucketKey[]> = {
  * exist without one.
  */
 /** The toolbar's field labels — mono micro-caps, matching every other label on this page. */
-const CHART_LABEL = 'font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase';
+const CHART_LABEL = 'font-mono text-xs text-ink-dim';
 
 const SERIES_OPTIONS: ChartSeriesOption[] = [
   { key: 'median', label: 'mkt.median', color: 'var(--color-chart-median)' },
@@ -570,9 +570,9 @@ function StaticAnalyticsChart({
                 static
                 aria-pressed={chartMode === mode}
                 onClick={() => setChartMode(mode)}
-                className={`h-6 rounded-sm px-2 text-[11px] ${
-                  chartMode === mode ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
-                }`}
+                className={`h-6 rounded-sm px-2 text-xs ${
+ chartMode === mode ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
+ }`}
               >
                 {label}
               </Button>
@@ -599,9 +599,9 @@ function StaticAnalyticsChart({
                   static
                   aria-pressed={on}
                   onClick={() => toggleSeries(option.key)}
-                  className={`h-6 gap-1.5 rounded px-1.5 text-[11px] ${
-                    on ? 'text-ink' : 'text-ink-faint hover:text-ink-dim'
-                  }`}
+                  className={`h-6 gap-1.5 rounded px-1.5 text-2xs ${
+ on ? 'text-ink' : 'text-ink-faint hover:text-ink-dim'
+ }`}
                 >
                   <span
                     className="size-2.5 shrink-0 rounded-full"
@@ -617,7 +617,7 @@ function StaticAnalyticsChart({
           {/* 66px axis gutter + the plot. `min-h` matches the SVG's fixed 404px so the surface
               does not resize between the skeleton, an error and real data. */}
           <div className="grid min-h-[404px] items-stretch gap-2.5 rounded-lg border border-line bg-bg-base p-3 [grid-template-columns:66px_1fr]">
-            <div className="relative font-mono text-[11px] text-ink-dim">
+            <div className="relative font-mono text-xs text-ink-dim">
               {/* Each tick is absolutely positioned at the exact fraction of its matching SVG
                   gridline, so labels track the lines however the chart stretches. */}
               {tickValues.map((value, index) => (
@@ -635,11 +635,11 @@ function StaticAnalyticsChart({
             {chartLoading ? (
               <ChartSkeleton />
             ) : errorMessage ? (
-              <p className="grid place-items-center text-center text-[11px] text-accent-red">
+              <p className="grid place-items-center text-center text-xs text-accent-red">
                 {errorMessage}
               </p>
             ) : points.length === 0 ? (
-              <p className="grid place-items-center text-center text-[11px] text-ink-dim">
+              <p className="grid place-items-center text-center text-xs text-ink-dim">
                 {t('mkt.noChartHistory')}
               </p>
             ) : (
@@ -654,35 +654,35 @@ function StaticAnalyticsChart({
                     }`}
                   >
                     <div className="grid gap-0.5">
-                      <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                      <span className="font-mono text-xs text-ink-dim">
                         {t('mkt.hoveredBucket')}
                       </span>
-                      <span className="font-mono text-[11px] text-ink">
+                      <span className="font-mono text-xs text-ink">
                         {formatChartTimestamp(activePoint.timestamp, domain)}
                       </span>
                     </div>
                     <div className="grid gap-1">
-                      <span className="font-mono text-[9px] tracking-[0.07em] text-ink-faint uppercase">
+                      <span className="font-mono text-xs text-ink-faint">
                         {t('mkt.market')}
                       </span>
                       <div className="grid gap-0.5">
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.lowest')}</span><span>{formatPrice(activePoint.lowest)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.highest')}</span><span>{formatPrice(activePoint.high)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.median')}</span><span>{formatPrice(activePoint.median)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.average')}</span><span>{formatPrice(activePoint.average)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.volume')}</span><span>{formatNumber(activePoint.volume, 0)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.lowest')}</span><span>{formatPrice(activePoint.lowest)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.highest')}</span><span>{formatPrice(activePoint.high)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.median')}</span><span>{formatPrice(activePoint.median)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.average')}</span><span>{formatPrice(activePoint.average)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.volume')}</span><span>{formatNumber(activePoint.volume, 0)}</span></span>
                       </div>
                     </div>
                     <div className="grid gap-1 border-t border-line pt-2">
-                      <span className="font-mono text-[9px] tracking-[0.07em] text-ink-faint uppercase">
+                      <span className="font-mono text-xs text-ink-faint">
                         {t('mkt.levels')}
                       </span>
                       <div className="grid gap-0.5">
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.open')}</span><span>{formatPrice(activePoint.open)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.close')}</span><span>{formatPrice(activePoint.close)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.sma')}</span><span>{formatPrice(activePoint.movingAverage)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.entry')}</span><span>{formatPrice(activePoint.entryZone)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-[11px] tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.exit')}</span><span>{formatPrice(activePoint.exitZone)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.open')}</span><span>{formatPrice(activePoint.open)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.close')}</span><span>{formatPrice(activePoint.close)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.sma')}</span><span>{formatPrice(activePoint.movingAverage)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.entry')}</span><span>{formatPrice(activePoint.entryZone)}</span></span>
+                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.exit')}</span><span>{formatPrice(activePoint.exitZone)}</span></span>
                       </div>
                     </div>
                   </div>
@@ -913,13 +913,13 @@ function StaticAnalyticsChart({
                   return (
                     <span
                       key={`x-${index}-${tick.timestamp}`}
-                      className={`pointer-events-none absolute flex flex-col font-mono text-[10px] leading-3 whitespace-nowrap text-ink-dim tabular-nums ${
-                        tick.anchor === 'start'
-                          ? 'items-start'
-                          : tick.anchor === 'end'
-                            ? '-translate-x-full items-end'
-                            : '-translate-x-1/2 items-center'
-                      }`}
+                      className={`pointer-events-none absolute flex flex-col font-mono text-2xs leading-3 whitespace-nowrap text-ink-dim tabular-nums ${
+ tick.anchor === 'start'
+ ? 'items-start'
+ : tick.anchor === 'end'
+ ? '-translate-x-full items-end'
+ : '-translate-x-1/2 items-center'
+ }`}
                       style={{
                         left: `${(tick.x / plotWidth) * 100}%`,
                         top: `${(totalPlotHeight / (totalPlotHeight + xAxisHeight)) * 100}%`,
@@ -935,7 +935,7 @@ function StaticAnalyticsChart({
           </div>
 
           {/* The latest bucket, so the panel states a current value without needing a hover. */}
-          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] tabular-nums text-ink-dim">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-2xs tabular-nums text-ink-dim">
             <span>
               {t('mkt.median')} <span className="text-ink">{formatPrice(points[points.length - 1]?.median ?? null)}</span>
             </span>
@@ -1547,7 +1547,7 @@ function ConfidenceNote({
   }
 
   return (
-    <p className="text-[10px] leading-relaxed text-ink-dim">{confidence.reasons.join(' · ')}</p>
+    <p className="text-2xs leading-relaxed text-ink-dim">{confidence.reasons.join(' · ')}</p>
   );
 }
 
@@ -1702,11 +1702,11 @@ function MarketInlineNotice({
   return (
     <p
       role="alert"
-      className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
-        tone === 'warning'
-          ? 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
-          : 'border-accent-red/25 bg-accent-red/8 text-accent-red'
-      }`}
+      className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs leading-relaxed ${
+ tone === 'warning'
+ ? 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
+ : 'border-accent-red/25 bg-accent-red/8 text-accent-red'
+ }`}
     >
       <i className="ti ti-alert-triangle mt-px shrink-0 text-sm" aria-hidden="true" />
       <span className="min-w-0 flex-1">{message}</span>
@@ -1748,7 +1748,7 @@ function PanelBody({
   children: ReactNode;
 }) {
   if (errorMessage) {
-    return <p className="text-[11px] text-accent-red">{errorMessage}</p>;
+    return <p className="text-xs text-accent-red">{errorMessage}</p>;
   }
   if (phase === 'ready') {
     return <>{children}</>;
@@ -2053,7 +2053,7 @@ function AnalyticsTab() {
           question is two too many, and "computed" is the only one that describes what is on
           screen: the other two are inputs to it. */}
       <div className="flex items-center gap-3 px-4 pt-3">
-        <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+        <span className="font-mono text-2xs text-ink-faint tabular-nums">
           {t('mkt.fresh.computed')} {formatRelativeTimestamp(analytics?.computedAt ?? null)}
         </span>
         <Button
@@ -2095,18 +2095,18 @@ function AnalyticsTab() {
                 <Metric label={t('mkt.zoneQuality')} value={tHealth(t, analytics?.entryExitZoneOverview.zoneQuality) || '—'} />
               </MetricGrid>
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('mkt.entryZone')}</span>
+                <span className="font-mono text-xs text-ink-dim">{t('mkt.entryZone')}</span>
                 <span className="font-mono text-sm font-semibold tabular-nums text-ink">
                   {formatPrice(analytics?.entryExitZoneOverview.entryZoneLow)} - {formatPrice(analytics?.entryExitZoneOverview.entryZoneHigh)}
                 </span>
-                <p className="text-[11px] leading-relaxed text-ink-dim">{tEntryRationale(t, analytics?.entryExitZoneOverview.entryRationale, analytics?.entryExitZoneOverview.confidenceSummary) || '—'}</p>
+                <p className="text-xs leading-relaxed text-ink-dim">{tEntryRationale(t, analytics?.entryExitZoneOverview.entryRationale, analytics?.entryExitZoneOverview.confidenceSummary) || '—'}</p>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('mkt.exitZone')}</span>
+                <span className="font-mono text-xs text-ink-dim">{t('mkt.exitZone')}</span>
                 <span className="font-mono text-sm font-semibold tabular-nums text-ink">
                   {formatPrice(analytics?.entryExitZoneOverview.exitZoneLow)} - {formatPrice(analytics?.entryExitZoneOverview.exitZoneHigh)}
                 </span>
-                <p className="text-[11px] leading-relaxed text-ink-dim">{tExitRationale(t, analytics?.entryExitZoneOverview.exitRationale, analytics?.entryExitZoneOverview.confidenceSummary) || '—'}</p>
+                <p className="text-xs leading-relaxed text-ink-dim">{tExitRationale(t, analytics?.entryExitZoneOverview.exitRationale, analytics?.entryExitZoneOverview.confidenceSummary) || '—'}</p>
               </div>
               <ConfidenceNote confidence={analytics?.entryExitZoneOverview.confidenceSummary} />
             </AnalyticsPanel>
@@ -2152,9 +2152,9 @@ function AnalyticsTab() {
                     static
                     aria-pressed={trendTab === key}
                     onClick={() => setTrendTab(key)}
-                    className={`h-6 rounded-sm px-2 text-[11px] ${
-                      trendTab === key ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
-                    }`}
+                    className={`h-6 rounded-sm px-2 text-xs ${
+ trendTab === key ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
+ }`}
                   >
                     {key === 'lowestSell'
                       ? t('mkt.trend.lowestSell')
@@ -2171,12 +2171,12 @@ function AnalyticsTab() {
                 <Metric label={t('mkt.confidence')} value={formatPercent(trendMetrics?.confidence)} />
               </MetricGrid>
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('mkt.crossSignal')}</span>
-                <p className="text-[11px] leading-relaxed text-ink-soft">{tHealth(t, trendMetrics?.crossSignal) || '—'}</p>
+                <span className="font-mono text-xs text-ink-dim">{t('mkt.crossSignal')}</span>
+                <p className="text-xs leading-relaxed text-ink-soft">{tHealth(t, trendMetrics?.crossSignal) || '—'}</p>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('mkt.reversal')}</span>
-                <p className="text-[11px] leading-relaxed text-ink-soft">{tHealth(t, trendMetrics?.reversal) || '—'}</p>
+                <span className="font-mono text-xs text-ink-dim">{t('mkt.reversal')}</span>
+                <p className="text-xs leading-relaxed text-ink-soft">{tHealth(t, trendMetrics?.reversal) || '—'}</p>
               </div>
               <div className="flex flex-wrap gap-1">
                 {(trendMetrics?.confirmingSignals ?? []).map((signal) => (
@@ -2202,7 +2202,7 @@ function AnalyticsTab() {
                   left is the recommendation stated once, at a size that says it is the answer. */}
               <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1">
-                  <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                  <span className="font-mono text-xs text-ink-dim">
                     {t('mkt.suggestedAction')}
                   </span>
                   <span
@@ -2222,7 +2222,7 @@ function AnalyticsTab() {
                   />
                   <Metric label={t('mkt.bookBias')} value={tHealth(t, analytics?.actionCard.pressureLabel) || '—'} />
                 </MetricGrid>
-                <p className="text-[11px] leading-relaxed text-ink-soft">
+                <p className="text-xs leading-relaxed text-ink-soft">
                   {tActionRationale(t, analytics?.actionCard.rationale, analytics?.actionCard.confidenceSummary) || '—'}
                 </p>
                 <div className="flex flex-wrap gap-1">
@@ -2267,15 +2267,15 @@ function ActionCardTrackRecord({
 
   return (
     <div
-      className={`flex flex-col gap-1 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
-        tone === 'green'
-          ? 'border-accent-green/25 bg-accent-green/8 text-accent-green'
-          : tone === 'amber'
-            ? 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
-            : 'border-accent-red/25 bg-accent-red/8 text-accent-red'
-      }`}
+      className={`flex flex-col gap-1 rounded-md border px-2.5 py-2 text-xs leading-relaxed ${
+ tone === 'green'
+ ? 'border-accent-green/25 bg-accent-green/8 text-accent-green'
+ : tone === 'amber'
+ ? 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
+ : 'border-accent-red/25 bg-accent-red/8 text-accent-red'
+ }`}
     >
-      <span className="font-mono text-[9px] font-semibold tracking-[0.07em] uppercase opacity-80">
+      <span className="font-mono text-xs font-semibold opacity-80">
         {t('mkt.trackRecord')}
       </span>
       <span>
@@ -2316,7 +2316,7 @@ function AnalysisTab() {
    *  derived from. Entry and gross margin come from the statistics model, so they do not move. */
   const cachedFigureHint = showingCachedFigures ? (
     /* `MarketStatus`, not a fourth treatment: this page's status labels are already plain
-       coloured uppercase text, and amber is what `confidenceTone` spends on "uncertain, act with
+       coloured sentence-case text, and amber is what `confidenceTone` spends on "uncertain, act with
        care" — which is exactly what a pre-network price is. */
     <MarketStatus tone="amber">{t('mkt.fresh.cachedFigure')}</MarketStatus>
   ) : undefined;
@@ -2525,7 +2525,7 @@ function AnalysisTab() {
           question is two too many, and "computed" is the only one that describes what is on
           screen: the other two are inputs to it. */}
       <div className="flex items-center gap-3 px-4 pt-3">
-        <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+        <span className="font-mono text-2xs text-ink-faint tabular-nums">
           {t('mkt.fresh.computed')} {formatRelativeTimestamp(analysis?.computedAt ?? null)}
           {/* One extra word, only while wave 2 is still out: the stamp already says how old the
               numbers are, and what it cannot say on its own is that they are about to change. */}
@@ -2587,7 +2587,7 @@ function AnalysisTab() {
                         variant="ghost"
                         size="sm"
                         static
-                        className="-ml-1.5 h-6 self-start px-1.5 text-[11px] text-accent-blue hover:bg-accent-blue/10 hover:text-accent-blue"
+                        className="-ml-1.5 h-6 self-start px-1.5 text-xs text-accent-blue hover:bg-accent-blue/10 hover:text-accent-blue"
                         onClick={() => {
                           void handleOpenExternalLink(effectiveItemDetails.wikiLink);
                         }}
@@ -2600,13 +2600,13 @@ function AnalysisTab() {
                 </div>
                 {effectiveItemDetails?.description ? (
                   <div className="flex flex-col gap-1.5">
-                    <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('mkt.description')}</span>
+                    <span className="font-mono text-xs text-ink-dim">{t('mkt.description')}</span>
                     {/* Flowing text, NOT one block per source line. Warframe's description text
                         comes out of the game's own localization data hard-wrapped for the in-game
                         UI, so honouring every source break rendered a paragraph as a stack of
                         short ragged lines. Stat highlights below are the opposite case — their
                         breaks are real — which is why only this one flows. */}
-                    <p className="text-[11px] leading-relaxed text-ink-soft">
+                    <p className="text-xs leading-relaxed text-ink-soft">
                       {parseWarframeMarkupLines(effectiveItemDetails.description).map((line, lineIndex) => (
                         <Fragment key={lineIndex}>
                           {lineIndex > 0 ? ' ' : null}
@@ -2626,10 +2626,10 @@ function AnalysisTab() {
                 ) : null}
                 {(effectiveItemDetails?.statHighlights.length ?? 0) > 0 ? (
                   <div className="flex flex-col gap-1.5">
-                    <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{effectiveItemDetails?.rankScaleLabel ?? t('mkt.rankScaling')}</span>
+                    <span className="font-mono text-xs text-ink-dim">{effectiveItemDetails?.rankScaleLabel ?? t('mkt.rankScaling')}</span>
                     <div className="flex flex-col gap-1.5">
                       {(effectiveItemDetails?.statHighlights ?? []).map((line) => (
-                        <div key={line} className="flex flex-col gap-0.5 rounded-sm bg-bg-base px-2 py-1.5 text-[11px] text-ink-soft">
+                        <div key={line} className="flex flex-col gap-0.5 rounded-sm bg-bg-base px-2 py-1.5 text-xs text-ink-soft">
                           {/* Flowing text, not a flex row. `renderStatHighlightLine` returns up
                               to three inline fragments — label, the blue changed range, suffix —
                               and the suffix splits again on colour markup. Under
@@ -2651,15 +2651,15 @@ function AnalysisTab() {
                 <div className="flex flex-col gap-3">
                   {itemDetailSections.map((section) => (
                     <div key={section.title} className="flex flex-col gap-1.5">
-                      <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{section.title}</span>
+                      <span className="font-mono text-xs text-ink-dim">{section.title}</span>
                       <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
                         {section.fields.map((field) => (
                           <div
                             key={`${section.title}-${field.label}-${field.value}`}
                             className="flex min-w-0 flex-col gap-0.5"
                           >
-                            <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{field.label}</span>
-                            <span className="truncate font-mono text-[11px] tabular-nums text-ink">
+                            <span className="font-mono text-xs text-ink-dim">{field.label}</span>
+                            <span className="truncate font-mono text-xs tabular-nums text-ink">
                               {field.value}
                             </span>
                           </div>
@@ -2754,10 +2754,10 @@ function AnalysisTab() {
               ))}
             </div>
             <div className="flex flex-col gap-1">
-              <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+              <span className="font-mono text-xs text-ink-dim">
                 {t('mkt.summary')}
               </span>
-              <p className="text-[11px] leading-relaxed text-ink-soft">
+              <p className="text-xs leading-relaxed text-ink-soft">
                 {analysis ? tTrendSummary(t, analysis.trend) : '—'}
               </p>
             </div>
@@ -2787,7 +2787,7 @@ function AnalysisTab() {
               <div className="grid items-center gap-[3px] [grid-template-columns:34px_repeat(12,minmax(0,1fr))]">
                 <span aria-hidden="true" />
                 {timeOfDayDisplay.columnLabels.map((label, index) => (
-                  <span key={label} className="text-center font-mono text-[9px] text-ink-dim">
+                  <span key={label} className="text-center font-mono text-2xs text-ink-dim">
                     {/* Axis ticks show the hour the block starts — "10", "12" — while the cell
                         tooltip carries the full `10:00–12:00`. */}
                     {index % 2 === 0 ? label.slice(0, 2) : ''}
@@ -2801,7 +2801,7 @@ function AnalysisTab() {
                     row.isToday ? '[&>span]:shadow-[inset_0_-2px_0_rgba(116,237,177,0.25)]' : ''
                   }`}
                 >
-                  <span className="truncate font-mono text-[9px] text-ink-dim">{row.label}</span>
+                  <span className="truncate font-mono text-2xs text-ink-dim">{row.label}</span>
                   {/* `display: contents` so the cells become direct grid children of the row and
                       line up with the header ticks. */}
                   <div className="contents">
@@ -2863,7 +2863,7 @@ function AnalysisTab() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="h-7 border-line px-2.5 text-[11px]"
+                    className="h-7 border-line px-2.5 text-xs"
                     onClick={() => {
                       for (const component of analysis?.supplyContext.components ?? []) {
                         if (component.itemKey === null) {
@@ -2943,7 +2943,7 @@ function AnalysisTab() {
 
                       {/* Quantity reads as a count, not a suffix on the name. It is the first
                           thing that tells you how much of the set this part is. */}
-                      <span className="shrink-0 rounded border border-line-strong px-1.5 py-px font-mono text-[11px] tabular-nums text-ink-soft">
+                      <span className="shrink-0 rounded border border-line-strong px-1.5 py-px font-mono text-2xs tabular-nums text-ink-soft">
                         ×{component.quantityInSet}
                       </span>
 
@@ -2976,7 +2976,7 @@ function AnalysisTab() {
                         <Button
                           variant="secondary"
                           size="sm"
-                          className="h-7 shrink-0 border-line px-2 text-[11px]"
+                          className="h-7 shrink-0 border-line px-2 text-xs"
                           disabled={!watchlistItem}
                           onClick={() => {
                             if (!watchlistItem) {
@@ -3054,8 +3054,8 @@ function AnalysisTab() {
               </div>
             ) : (
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('mkt.noSupplyContext')}</span>
-                <p className="text-[11px] leading-relaxed text-ink-soft">{t('mkt.noSupplyBody')}</p>
+                <span className="font-mono text-xs text-ink-dim">{t('mkt.noSupplyContext')}</span>
+                <p className="text-xs leading-relaxed text-ink-soft">{t('mkt.noSupplyBody')}</p>
               </div>
             )}
             <ConfidenceNote confidence={analysis?.supplyContext.confidenceSummary} />
@@ -3148,15 +3148,15 @@ function AnalysisTab() {
                       : 'border-line bg-bg-base'
                   }`}
                 >
-                  <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{tHealth(t, signal.label)}</span>
+                  <span className="font-mono text-xs text-ink-dim">{tHealth(t, signal.label)}</span>
                   <span
-                    className={`font-mono text-[11px] font-semibold ${
-                      signal.active ? 'text-accent-red' : 'text-ink-dim'
-                    }`}
+                    className={`font-mono text-xs font-semibold ${
+ signal.active ? 'text-accent-red' : 'text-ink-dim'
+ }`}
                   >
                     {signal.active ? t('mkt.signal.active') : t('mkt.signal.clear')}
                   </span>
-                  <p className="text-[10px] leading-relaxed text-ink-dim">
+                  <p className="text-2xs leading-relaxed text-ink-dim">
                     {tSignalDetail(t, signal.detail)}
                   </p>
                 </div>
@@ -3186,15 +3186,15 @@ function AnalysisTab() {
                     key={`${entry.label}-${entry.impact}`}
                     className="flex min-w-0 flex-col gap-1 rounded-md border border-line border-l-[3px] border-l-accent-amber/70 bg-bg-base px-2.5 py-2"
                   >
-                    <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{entry.label}</span>
-                    <p className="text-[11px] leading-relaxed text-ink-soft">{entry.impact}</p>
+                    <span className="font-mono text-xs text-ink-dim">{entry.label}</span>
+                    <p className="text-xs leading-relaxed text-ink-soft">{entry.impact}</p>
                   </div>
                 ))}
               </div>
             ) : (
               <div className="flex flex-col gap-1">
-                <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('mkt.noActiveContext')}</span>
-                <p className="text-[11px] leading-relaxed text-ink-soft">{t('mkt.noActiveBody')}</p>
+                <span className="font-mono text-xs text-ink-dim">{t('mkt.noActiveContext')}</span>
+                <p className="text-xs leading-relaxed text-ink-soft">{t('mkt.noActiveBody')}</p>
               </div>
             )}
             <ConfidenceNote confidence={eventContextConfidence} />

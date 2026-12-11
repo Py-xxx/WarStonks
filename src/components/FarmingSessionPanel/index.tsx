@@ -75,7 +75,7 @@ export function FarmingSessionPanel() {
       >
         <header className="flex items-start justify-between gap-2.5 border-b border-line p-3.5">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="font-mono text-[9px] tracking-[0.07em] uppercase text-accent-amber">
+            <span className="font-mono text-xs text-accent-amber">
               {t('farm.huntingItem', { item: loading.label })}
             </span>
             <strong className="truncate text-sm text-ink">{t('farm.findingRelics')}</strong>
@@ -92,7 +92,7 @@ export function FarmingSessionPanel() {
         </header>
         {/* The relic list is a variable-length list of unknown length, so a skeleton would be
             inventing a shape. A pending line is honest here. */}
-        <div className="flex items-center gap-2 p-3.5 text-[11px] text-ink-dim">
+        <div className="flex items-center gap-2 p-3.5 text-xs text-ink-dim">
           <span
             className="size-3.5 animate-spin rounded-full border-2 border-line-strong border-t-accent-amber"
             aria-hidden="true"
@@ -142,7 +142,7 @@ export function FarmingSessionPanel() {
       >
         <i className="ti ti-flame text-xl" aria-hidden="true" />
         {totalRuns > 0 ? (
-          <span className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent-amber px-1.5 font-mono text-[10px] font-bold tabular-nums text-bg-base">
+          <span className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent-amber px-1.5 font-mono text-2xs font-bold tabular-nums text-bg-base">
             {totalRuns}
           </span>
         ) : null}
@@ -191,11 +191,11 @@ export function FarmingSessionPanel() {
       >
         <ItemThumb src={image} fallback={drop.name.slice(0, 1)} size="size-7" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-[11px] font-medium text-ink">
+          <span className="truncate text-xs font-medium text-ink">
             {drop.isFiller ? t('farm.filler') : drop.name}
           </span>
           {!drop.isFiller ? (
-            <span className="truncate font-mono text-[10px] font-normal tabular-nums text-ink-dim">
+            <span className="truncate font-mono text-2xs font-normal tabular-nums text-ink-dim">
               {drop.rarity ?? ''}
               {drop.chance != null ? ` · ${Math.round(drop.chance * 100)}%` : ''}
               {drop.recommendedExitPrice != null ? ` · ${drop.recommendedExitPrice}p` : ''}
@@ -219,13 +219,13 @@ export function FarmingSessionPanel() {
     >
       <header className="flex shrink-0 items-start justify-between gap-2.5 border-b border-line p-3.5">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase text-accent-amber">
+          <span className="font-mono text-xs text-ink-dim text-accent-amber">
             {session.targetDropName
               ? t('farm.huntingItem', { item: session.targetDropName })
               : t('farm.nowFarming')}
           </span>
           <strong className="truncate text-sm text-ink">{active?.relicName ?? ''}</strong>
-          <span className="flex flex-wrap items-baseline gap-x-1.5 text-[10px]">
+          <span className="flex flex-wrap items-baseline gap-x-1.5 text-2xs">
             <span className="text-ink-dim">
               {t('farm.runningAt', { refinement: active?.refinement ?? '' })}
             </span>
@@ -240,7 +240,7 @@ export function FarmingSessionPanel() {
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button variant="outline" size="sm" className="h-7 px-2 text-[11px]" onClick={stop}>
+          <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={stop}>
             {t('farm.stop')}
           </Button>
           <Button
@@ -280,8 +280,8 @@ export function FarmingSessionPanel() {
               chrome={false}
             />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate text-[11px] font-medium text-ink">{active?.relicName}</span>
-              <span className="truncate font-mono text-[10px] tabular-nums text-ink-dim">
+              <span className="truncate text-xs font-medium text-ink">{active?.relicName}</span>
+              <span className="truncate font-mono text-2xs tabular-nums text-ink-dim">
                 {t('farm.relicsLeft', { n: remaining, total: active?.ownedCount ?? 0 })}
                 {active?.targetChance != null
                   ? ` · ${Math.round(active.targetChance * 100)}% ${t('opp.oddsPerRun')}`
@@ -291,7 +291,7 @@ export function FarmingSessionPanel() {
                   : ''}
               </span>
             </div>
-            <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-faint">
+            <span className="shrink-0 font-mono text-2xs tabular-nums text-ink-faint">
               {session.activeIndex + 1}/{session.cycle.length}
             </span>
           </div>
@@ -306,7 +306,7 @@ export function FarmingSessionPanel() {
         </div>
       ) : null}
 
-        <div className="flex shrink-0 flex-wrap items-baseline gap-x-4 gap-y-1 font-mono text-[10px] tabular-nums text-ink-dim">
+        <div className="flex shrink-0 flex-wrap items-baseline gap-x-4 gap-y-1 font-mono text-2xs tabular-nums text-ink-dim">
           <span>
             <strong className="text-ink">{runCount}</strong>{' '}
             {runCount === 1 ? t('farm.runsLoggedOne') : t('farm.runsLogged', { n: runCount })}
@@ -326,12 +326,12 @@ export function FarmingSessionPanel() {
           ) : null}
         </div>
 
-        <div className="shrink-0 text-[11px] font-medium text-ink">
+        <div className="shrink-0 text-xs font-medium text-ink">
           {allSpent ? t('farm.allSpent') : t('farm.whatDidYouGet')}
         </div>
 
         {drops.length === 0 ? (
-          <p className="text-[11px] text-ink-dim">{t('farm.noDrops')}</p>
+          <p className="text-xs text-ink-dim">{t('farm.noDrops')}</p>
         ) : (
           <div className="flex flex-col gap-1">
             {realDrops.map(renderDrop)}
@@ -343,7 +343,7 @@ export function FarmingSessionPanel() {
       <footer className="flex shrink-0 items-center gap-2 border-t border-line px-3.5 py-2.5">
         {lastRun ? (
           <>
-            <span className="min-w-0 flex-1 truncate text-[10px] text-ink-dim">
+            <span className="min-w-0 flex-1 truncate text-2xs text-ink-dim">
               {t('farm.lastLogged', {
                 item: lastRun.isFiller ? t('farm.fillerShort') : lastRun.dropName,
               })}
@@ -351,14 +351,14 @@ export function FarmingSessionPanel() {
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 shrink-0 px-2 text-[11px]"
+              className="h-6 shrink-0 px-2 text-xs"
               onClick={() => void undoLast()}
             >
               {t('farm.undo')}
             </Button>
           </>
         ) : (
-          <span className="text-[10px] leading-relaxed text-ink-faint">{t('farm.relicNote')}</span>
+          <span className="text-2xs leading-relaxed text-ink-faint">{t('farm.relicNote')}</span>
         )}
       </footer>
     </section>

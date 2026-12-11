@@ -74,7 +74,7 @@ export function FarmChip({
       static
       onClick={onClick}
       title={title}
-      className="h-6 w-fit rounded-full bg-accent-amber/12 px-2 text-[11px] font-semibold text-accent-amber hover:bg-accent-amber/20 hover:text-accent-amber"
+      className="h-6 w-fit rounded-full bg-accent-amber/12 px-2 text-xs font-semibold text-accent-amber hover:bg-accent-amber/20 hover:text-accent-amber"
     >
       <i className="ti ti-diamond" aria-hidden="true" />
       {label}

@@ -97,7 +97,7 @@ function RewardSide({
             {index > 0 ? ', ' : ''}
             {part.label}
             {price !== null && price > 0 ? (
-              <span className="ml-1 font-mono text-[11px] text-accent-green tabular-nums">
+              <span className="ml-1 font-mono text-xs text-accent-green tabular-nums">
                 {price}p
               </span>
             ) : null}
@@ -165,13 +165,13 @@ function StagedActivityCard({
         <>
           <div className="flex min-w-0 items-baseline gap-2 px-1 pb-1">
             <span className="truncate text-xs font-semibold text-ink">{headline}</span>
-            <span className="truncate text-[10px] text-ink-dim">{subline}</span>
+            <span className="truncate text-2xs text-ink-dim">{subline}</span>
           </div>
           {stages.map((stage, index) => (
             <EventRow
               key={index}
               lead={
-                <span className="w-4 shrink-0 text-center font-mono text-[10px] tabular-nums text-ink-faint">
+                <span className="w-4 shrink-0 text-center font-mono text-2xs tabular-nums text-ink-faint">
                   {index + 1}
                 </span>
               }
@@ -255,7 +255,7 @@ function InvasionsCard({
               }
               meta={`${invasion.node ?? t('mkt.unknownNode')} · ${invasion.attacker.faction ?? t('evt.unknown')} vs ${invasion.defender.faction ?? t('evt.unknown')}`}
               trailing={
-                <span className="font-mono text-[11px] tabular-nums text-ink-soft">
+                <span className="font-mono text-xs tabular-nums text-ink-soft">
                   {Math.round(completion)}%
                 </span>
               }

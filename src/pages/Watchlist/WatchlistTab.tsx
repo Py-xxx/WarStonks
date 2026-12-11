@@ -55,7 +55,7 @@ export function WatchlistTab() {
       <PageHeading
         page="watchlist"
         aside={
-          <span className="font-mono text-[10px] tracking-[0.06em] text-ink-faint uppercase tabular-nums">
+          <span className="font-mono text-xs text-ink-faint tabular-nums">
             {t('evt.itemsCount', { n: watchlist.length })}
           </span>
         }
@@ -63,7 +63,7 @@ export function WatchlistTab() {
 
       <div className="flex flex-col gap-4 p-4">
         <Panel className="gap-2 p-3">
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+          <span className="font-mono text-xs text-ink-dim">
             {t('wl.addToWatchlist')}
           </span>
           <WatchlistAddControls mode="search" />
@@ -81,22 +81,22 @@ export function WatchlistTab() {
                   static
                   aria-pressed={active}
                   onClick={() => setToneFilter(filter.key)}
-                  className={`h-7 gap-1.5 rounded-md px-2.5 text-[11px] font-medium ${
-                    active
-                      ? 'bg-bg-elevated text-ink'
-                      : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
-                  }`}
+                  className={`h-7 gap-1.5 rounded-md px-2.5 text-xs font-medium ${
+ active
+ ? 'bg-bg-elevated text-ink'
+ : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
+ }`}
                 >
                   <i className={`size-1.5 shrink-0 rounded-full ${filter.dot}`} aria-hidden="true" />
                   {filter.label}
-                  <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+                  <span className="font-mono text-2xs text-ink-faint tabular-nums">
                     {filter.count}
                   </span>
                 </Button>
               );
             })}
             {lastScanned ? (
-              <span className="ml-auto font-mono text-[10px] text-ink-faint tabular-nums">
+              <span className="ml-auto font-mono text-2xs text-ink-faint tabular-nums">
                 {t('wl.refreshedAt', { time: formatElapsedTime(lastScanned) })}
               </span>
             ) : null}

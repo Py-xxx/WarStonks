@@ -84,15 +84,15 @@ function NotLoggedPanel({ rows, t }: { rows: ShadowTradeRow[]; t: TranslateFn })
     <Panel className="min-w-0 gap-2 p-3">
       <header className="flex flex-col gap-0.5">
         <h3 className="text-xs font-semibold text-ink">{t('det.ingest.title')}</h3>
-        <span className="text-[10px] leading-relaxed text-ink-dim">{t('det.ingest.subtitle')}</span>
+        <span className="text-2xs leading-relaxed text-ink-dim">{t('det.ingest.subtitle')}</span>
       </header>
 
       {problems.length === 0 ? (
-        <p className="rounded-md border border-accent-green/25 bg-accent-green/8 px-2.5 py-2 text-[11px] text-accent-green">{t('det.ingest.allLogged')}</p>
+        <p className="rounded-md border border-accent-green/25 bg-accent-green/8 px-2.5 py-2 text-xs text-accent-green">{t('det.ingest.allLogged')}</p>
       ) : (
         <table className="w-full border-collapse">
           <thead>
-            <tr className="[&>th]:border-b [&>th]:border-line [&>th]:px-2.5 [&>th]:py-1.5 [&>th]:text-left [&>th]:font-mono [&>th]:text-[9px] [&>th]:font-semibold [&>th]:tracking-[0.07em] [&>th]:text-ink-dim [&>th]:uppercase">
+            <tr className="[&>th]:border-b [&>th]:border-line [&>th]:px-2.5 [&>th]:py-1.5 [&>th]:text-left [&>th]:font-mono [&>th]:text-xs [&>th]:font-semibold [&>th]:text-ink-dim">
               <th>{t('det.colStatus')}</th>
               <th>{t('det.ingest.colReason')}</th>
               <th>{t('det.colItem')}</th>
@@ -118,7 +118,7 @@ function NotLoggedPanel({ rows, t }: { rows: ShadowTradeRow[]; t: TranslateFn })
                   {/* Which rows are missing, when the backend could name them — "a trade was
                       dropped" is far less actionable than "this item's row was dropped". */}
                   {row.ingestDetail ? (
-                    <span className="block text-[10px] text-ink-faint">{row.ingestDetail}</span>
+                    <span className="block text-2xs text-ink-faint">{row.ingestDetail}</span>
                   ) : null}
                 </td>
                 <td>{tradeItemSummary(row)}</td>
@@ -140,7 +140,7 @@ function NotLoggedPanel({ rows, t }: { rows: ShadowTradeRow[]; t: TranslateFn })
       {/* Trades recorded before outcomes were tracked. Counted rather than listed, and never
           folded in with the successes — their real outcome is genuinely unknown. */}
       {untracked > 0 ? (
-        <p className="text-[10px] text-ink-faint">{t('det.ingest.untracked', { count: String(untracked) })}</p>
+        <p className="text-2xs text-ink-faint">{t('det.ingest.untracked', { count: String(untracked) })}</p>
       ) : null}
     </Panel>
   );
@@ -191,20 +191,20 @@ export function TradeDetectionComparison() {
   }, [load]);
 
   if (!username) {
-    return <p className="px-1 py-2 text-[11px] text-ink-dim">{t('det.signInRequired')}</p>;
+    return <p className="px-1 py-2 text-xs text-ink-dim">{t('det.signInRequired')}</p>;
   }
   if (loading && !comparison) {
-    return <p className="px-1 py-2 text-[11px] text-ink-dim">{t('common.loading')}</p>;
+    return <p className="px-1 py-2 text-xs text-ink-dim">{t('common.loading')}</p>;
   }
   if (error) {
     return (
-      <p className="rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-[11px] text-accent-red" role="alert">
+      <p className="rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-xs text-accent-red" role="alert">
         {error}
       </p>
     );
   }
   if (!comparison) {
-    return <p className="px-1 py-2 text-[11px] text-ink-dim">{t('det.noData')}</p>;
+    return <p className="px-1 py-2 text-xs text-ink-dim">{t('det.noData')}</p>;
   }
 
   const { matchedCount, shadowOnlyCount, wfmOnlyCount, unresolvedItemCount, rows } = comparison;
@@ -221,23 +221,23 @@ export function TradeDetectionComparison() {
       <Panel className="flex-row flex-wrap items-center gap-5 px-3 py-2.5">
         <div className="flex flex-col gap-0.5">
           <span className="font-mono text-lg font-bold tabular-nums text-accent-green">{matchedCount}</span>
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('det.matched')}</span>
+          <span className="font-mono text-xs text-ink-dim">{t('det.matched')}</span>
         </div>
         <div className="flex flex-col gap-0.5">
           <span className="font-mono text-lg font-bold tabular-nums text-accent-blue">{shadowOnlyCount}</span>
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('det.shadowOnly')}</span>
+          <span className="font-mono text-xs text-ink-dim">{t('det.shadowOnly')}</span>
         </div>
         <div className="flex flex-col gap-0.5">
           <span className={`font-mono text-lg font-bold tabular-nums ${wfmOnlyCount > 0 ? 'text-accent-red' : 'text-ink'}`}>
             {wfmOnlyCount}
           </span>
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('det.wfmOnly')}</span>
+          <span className="font-mono text-xs text-ink-dim">{t('det.wfmOnly')}</span>
         </div>
         <div className="flex flex-col gap-0.5">
           <span className={`font-mono text-lg font-bold tabular-nums ${unresolvedItemCount > 0 ? 'text-accent-amber' : 'text-ink'}`}>
             {unresolvedItemCount}
           </span>
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('det.unresolved')}</span>
+          <span className="font-mono text-xs text-ink-dim">{t('det.unresolved')}</span>
         </div>
         <Button variant="outline" size="sm" className="ml-auto" onClick={() => void load()}>
           <i className="ti ti-refresh" aria-hidden="true" />
@@ -247,21 +247,21 @@ export function TradeDetectionComparison() {
 
       {/* The whole point of this debug tab: whether local detection can replace the WFM poll. */}
       <p
-        className={`rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
-          readyToCutOver
-            ? 'border-accent-green/25 bg-accent-green/8 text-accent-green'
-            : 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
-        }`}
+        className={`rounded-md border px-2.5 py-2 text-xs leading-relaxed ${
+ readyToCutOver
+ ? 'border-accent-green/25 bg-accent-green/8 text-accent-green'
+ : 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
+ }`}
       >
         {readyToCutOver ? t('det.verdictReady') : t('det.verdictNotReady')}
       </p>
 
       {rows.length === 0 ? (
-        <p className="px-1 py-2 text-[11px] text-ink-dim">{t('det.empty')}</p>
+        <p className="px-1 py-2 text-xs text-ink-dim">{t('det.empty')}</p>
       ) : (
         <table className="w-full border-collapse">
           <thead>
-            <tr className="[&>th]:border-b [&>th]:border-line [&>th]:px-2.5 [&>th]:py-1.5 [&>th]:text-left [&>th]:font-mono [&>th]:text-[9px] [&>th]:font-semibold [&>th]:tracking-[0.07em] [&>th]:text-ink-dim [&>th]:uppercase">
+            <tr className="[&>th]:border-b [&>th]:border-line [&>th]:px-2.5 [&>th]:py-1.5 [&>th]:text-left [&>th]:font-mono [&>th]:text-xs [&>th]:font-semibold [&>th]:text-ink-dim">
               <th>{t('det.colStatus')}</th>
               <th>{t('det.colItem')}</th>
               <th>{t('det.colWhen')}</th>
@@ -271,7 +271,7 @@ export function TradeDetectionComparison() {
           </thead>
           <tbody>
             {rows.map((row, index) => (
-              <tr key={`${row.status}:${row.itemName}:${row.occurredAt ?? index}`} className="[&>td]:border-b [&>td]:border-line-subtle [&>td]:px-2.5 [&>td]:py-1.5 [&>td]:text-[11px] [&>td]:text-ink-soft">
+              <tr key={`${row.status}:${row.itemName}:${row.occurredAt ?? index}`} className="[&>td]:border-b [&>td]:border-line-subtle [&>td]:px-2.5 [&>td]:py-1.5 [&>td]:text-xs [&>td]:text-ink-soft">
                 <td>
                   <Badge tone={STATUS_TONE[row.status]}>
                     {t(STATUS_LABEL_KEYS[row.status])}
@@ -283,7 +283,7 @@ export function TradeDetectionComparison() {
                       unnamed, so it is called out even when the trade itself matched. */}
                   {row.slug === null ? (
                     <span
-                      className="ml-1 rounded bg-accent-amber/15 px-1 py-px font-mono text-[9px] font-semibold text-accent-amber uppercase"
+                      className="ml-1 rounded bg-accent-amber/15 px-1 py-px font-mono text-2xs font-semibold text-accent-amber"
                       title={t('det.unresolvedHelp')}
                     >
                       {t('det.unresolvedTag')}

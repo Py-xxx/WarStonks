@@ -83,7 +83,7 @@ export function SettingsDialog() {
               className="flex min-w-0 flex-col gap-2 border-r border-line bg-bg-base/40 p-3"
               aria-label={t('a11y.settingsSections')}
             >
-              <span className="px-2 pt-1 pb-1 font-mono text-[9px] tracking-[0.14em] text-ink-dim uppercase">
+              <span className="px-2 pt-1 pb-1 font-mono text-xs text-ink-dim">
                 {t('settings.title')}
               </span>
               <div className="flex flex-col gap-0.5">
@@ -127,7 +127,7 @@ export function SettingsDialog() {
               </div>
 
               {walletSnapshot.errorMessage ? (
-                <p className="mt-auto px-2 text-[10px] leading-relaxed text-accent-amber">
+                <p className="mt-auto px-2 text-2xs leading-relaxed text-accent-amber">
                   {walletSnapshot.errorMessage}
                 </p>
               ) : null}

@@ -41,7 +41,7 @@ function TransferSummaryTable({ summary }: { summary: TransferSummary }) {
   const nonEmptyTables = summary.tables.filter((entry) => entry.rowCount > 0);
   return (
     <div className="mt-2 flex flex-col gap-1.5">
-      <div className="flex items-center gap-3 font-mono text-[10px] tabular-nums text-ink-dim">
+      <div className="flex items-center gap-3 font-mono text-2xs tabular-nums text-ink-dim">
         <span>{summary.totalRows.toLocaleString()} rows</span>
         <span>{formatFileSize(summary.fileSizeBytes)}</span>
       </div>
@@ -50,7 +50,7 @@ function TransferSummaryTable({ summary }: { summary: TransferSummary }) {
           {nonEmptyTables.map((entry) => (
             <li
               key={entry.table}
-              className="flex items-baseline justify-between gap-3 px-1 py-0.5 font-mono text-[10px]"
+              className="flex items-baseline justify-between gap-3 px-1 py-0.5 font-mono text-2xs"
             >
               <span className="truncate text-ink-dim">{entry.table}</span>
               <span className="shrink-0 tabular-nums text-ink">
@@ -203,7 +203,7 @@ export function DataSection() {
           <span className="h-1 overflow-hidden rounded-full bg-bg-base">
             <span className="block h-full w-1/3 animate-[ws-indeterminate_1.4s_ease-in-out_infinite] rounded-full bg-accent-blue" />
           </span>
-          <span className="font-mono text-[10px] tracking-[0.04em] text-ink-dim">
+          <span className="font-mono text-2xs text-ink-dim">
             {progressLabel ?? t('ie.progress.working')}
           </span>
         </div>

@@ -105,7 +105,7 @@ function Figure({
 }) {
   return (
     <span className="flex min-w-0 flex-col gap-1">
-      <span className="truncate font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+      <span className="truncate font-mono text-xs text-ink-dim">
         {label}
       </span>
       <span
@@ -153,7 +153,7 @@ function ToBuyRow({
         size="size-10"
       />
       <div className="flex min-w-40 flex-1 flex-col gap-1.5">
-        <span className="truncate text-[13px] font-semibold text-ink">
+        <span className="truncate text-sm font-semibold text-ink">
           {needed > 1 ? <span className="font-mono text-ink-dim">{needed}× </span> : null}
           <ItemName
             name={component.name}
@@ -179,7 +179,7 @@ function ToBuyRow({
       />
       <Metric label={t('set.held')} value={<HeldOfTotal held={part.held} total={needed} />} />
       <label className="flex flex-col gap-1">
-        <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+        <span className="font-mono text-xs text-ink-dim">
           {t('wl.target')}
         </span>
         <Input
@@ -299,7 +299,7 @@ function SetDetailBody({
         ) : null}
 
         {/* One meta line: the facts that qualify the figures, and how old they are. */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-5 pt-2.5 pb-1 font-mono text-[11px] text-ink-dim tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-5 pt-2.5 pb-1 font-mono text-xs text-ink-dim tabular-nums">
           <span>
             {t('scan.exitZone')}{' '}
             <span className="text-ink">{formatZone(entry.setExitLow, entry.setExitHigh)}</span>
@@ -311,7 +311,7 @@ function SetDetailBody({
           <ConfidenceText
             level={entry.confidenceSummary.level}
             text={tConfidence(t, entry.confidenceSummary)}
-            className="text-[11px]"
+            className="text-xs"
           />
           {props.pricedAt ? (
             <span className="ml-auto">

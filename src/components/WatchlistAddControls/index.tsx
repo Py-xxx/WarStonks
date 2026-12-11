@@ -121,7 +121,7 @@ export function WatchlistAddControls({ mode = 'selected' }: { mode?: WatchlistAd
     <div className="flex flex-col gap-2.5">
       {isSearchMode ? null : (
         <div className="flex items-center justify-between gap-3">
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('wl.addSelectedItem')}</span>
+          <span className="font-mono text-xs text-ink-dim">{t('wl.addSelectedItem')}</span>
           <span className="text-xs font-semibold text-ink">
             {activeItemName ?? t('hm.searchFirst')}
           </span>
@@ -139,13 +139,13 @@ export function WatchlistAddControls({ mode = 'selected' }: { mode?: WatchlistAd
       >
         {isSearchMode ? (
           <div className="flex min-w-0 flex-col gap-1">
-            <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('wl.item')}</span>
+            <span className="font-mono text-xs text-ink-dim">{t('wl.item')}</span>
             <ItemSearchInput selected={searchItem} onSelect={setSearchItem} />
           </div>
         ) : null}
 
         <label className="flex min-w-0 flex-col gap-1">
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('wl.variant')}</span>
+          <span className="font-mono text-xs text-ink-dim">{t('wl.variant')}</span>
           <Select
             className="h-8"
             value={variantKey ?? ''}
@@ -172,7 +172,7 @@ export function WatchlistAddControls({ mode = 'selected' }: { mode?: WatchlistAd
         </label>
 
         <label className="flex min-w-0 flex-col gap-1">
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('wl.target')}</span>
+          <span className="font-mono text-xs text-ink-dim">{t('wl.target')}</span>
           <span className="relative flex items-center">
             <Input
               className="pr-7 tabular-nums"
@@ -186,14 +186,14 @@ export function WatchlistAddControls({ mode = 'selected' }: { mode?: WatchlistAd
               aria-label={t('a11y.desiredPrice')}
               onChange={(event) => setTargetInput(event.target.value)}
             />
-            <span className="pointer-events-none absolute right-2 font-mono text-[10px] text-ink-dim">
+            <span className="pointer-events-none absolute right-2 font-mono text-2xs text-ink-dim">
               pt
             </span>
           </span>
         </label>
 
         <label className="flex min-w-0 flex-col gap-1">
-          <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{t('wl.boughtQuantity')}</span>
+          <span className="font-mono text-xs text-ink-dim">{t('wl.boughtQuantity')}</span>
           <QuantityStepper
             value={Math.max(1, Number.parseInt(quantityInput, 10) || 1)}
             onChange={(next) => setQuantityInput(String(next))}
@@ -207,9 +207,9 @@ export function WatchlistAddControls({ mode = 'selected' }: { mode?: WatchlistAd
       </div>
 
       {marketVariantsError && !isSearchMode ? (
-        <p className="text-[11px] text-accent-red">{marketVariantsError}</p>
+        <p className="text-xs text-accent-red">{marketVariantsError}</p>
       ) : null}
-      {formError ? <p className="text-[11px] text-accent-red">{formError}</p> : null}
+      {formError ? <p className="text-xs text-accent-red">{formError}</p> : null}
     </div>
   );
 }

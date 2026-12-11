@@ -138,13 +138,13 @@ export function ItemSearchInput({ selected, onSelect, placeholder }: ItemSearchI
           role="listbox"
         >
           {loadState === 'error' ? (
-            <p className="px-2 py-1.5 text-[11px] text-accent-red">{t('wl.searchUnavailable')}</p>
+            <p className="px-2 py-1.5 text-xs text-accent-red">{t('wl.searchUnavailable')}</p>
           ) : null}
           {loadState === 'loading' ? (
-            <p className="px-2 py-1.5 text-[11px] text-ink-dim">{t('wl.searchLoading')}</p>
+            <p className="px-2 py-1.5 text-xs text-ink-dim">{t('wl.searchLoading')}</p>
           ) : null}
           {loadState === 'ready' && query.trim().length > 0 && suggestions.length === 0 ? (
-            <p className="px-2 py-1.5 text-[11px] text-ink-dim">{t('wl.searchNoMatches')}</p>
+            <p className="px-2 py-1.5 text-xs text-ink-dim">{t('wl.searchNoMatches')}</p>
           ) : null}
           {suggestions.map((item, index) => {
             const imageUrl = resolveWfmAssetUrl(item.imagePath, item.slug);

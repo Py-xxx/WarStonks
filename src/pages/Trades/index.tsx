@@ -379,8 +379,8 @@ function useTradeSellHealthRefresh({
 
 /** The two label scales inside the listing dialog and the Smart Manage popover: a 9px mono
  *  section marker, and a 10px mono field label. One definition each, shared by both columns. */
-const SECTION_LABEL = 'font-mono text-[9px] font-semibold tracking-[0.1em] text-ink-dim uppercase';
-const FIELD_LABEL = 'font-mono text-[10px] tracking-[0.08em] text-ink-dim uppercase';
+const SECTION_LABEL = 'font-mono text-xs font-semibold text-ink-dim';
+const FIELD_LABEL = 'font-mono text-xs text-ink-dim';
 
 /**
  * Per-listing Smart Manage strategy. A cheap fast-moving part and an expensive slow set want
@@ -446,15 +446,15 @@ function SmartManageControl({
             static
             title={t('smart.perListingTitle')}
             aria-label={t('smart.perListingTitle')}
-            className={`ml-auto h-6 shrink-0 gap-1 border px-1.5 font-mono text-[10px] tracking-[0.06em] uppercase ${
-              enabled
-                ? 'border-accent-purple/45 bg-accent-purple/12 text-accent-purple hover:bg-accent-purple/20'
-                : 'border-line-strong text-ink-dim hover:text-ink'
-            }`}
+            className={`ml-auto h-6 shrink-0 gap-1 border px-1.5 font-mono text-xs ${
+ enabled
+ ? 'border-accent-purple/45 bg-accent-purple/12 text-accent-purple hover:bg-accent-purple/20'
+ : 'border-line-strong text-ink-dim hover:text-ink'
+ }`}
           />
         }
       >
-        <i className="ti ti-robot text-[11px]" aria-hidden="true" />
+        <i className="ti ti-robot text-xs" aria-hidden="true" />
         {t('smart.auto')}
       </PopoverTrigger>
 
@@ -467,7 +467,7 @@ function SmartManageControl({
         <span className="text-xs font-semibold text-ink">{t('smart.perListingTitle')}</span>
 
         <label className="flex cursor-pointer items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-ink-soft">{t('smart.enableAuto')}</span>
+          <span className="text-xs font-medium text-ink-soft">{t('smart.enableAuto')}</span>
           <Switch tone="accent" checked={enabled} onCheckedChange={onToggleEnabled} />
         </label>
 
@@ -510,7 +510,7 @@ function SmartManageControl({
                     setDraft((current) => ({ ...current, [key]: parseBound(event.target.value) }))
                   }
                 />
-                <span className="pointer-events-none absolute right-2 font-mono text-[10px] text-ink-dim">
+                <span className="pointer-events-none absolute right-2 font-mono text-2xs text-ink-dim">
                   p
                 </span>
               </span>
@@ -518,7 +518,7 @@ function SmartManageControl({
           ))}
         </div>
 
-        {error ? <p className="text-[11px] text-accent-red">{error}</p> : null}
+        {error ? <p className="text-xs text-accent-red">{error}</p> : null}
 
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
@@ -755,18 +755,18 @@ function Field({
         <span className={FIELD_LABEL}>{label}</span>
       )}
       {children}
-      {hint ? <span className="text-[10px] leading-snug text-ink-dim">{hint}</span> : null}
+      {hint ? <span className="text-2xs leading-snug text-ink-dim">{hint}</span> : null}
     </div>
   );
 }
 
-/** Plain coloured uppercase text, not a pill — the status-label treatment from `ELEMENTS.md` §4. */
+/** Plain coloured sentence-case text, not a pill — the status-label treatment from `ELEMENTS.md` §4. */
 function AnalysisTag({ tone, children }: { tone: 'good' | 'bad' | 'neutral'; children: React.ReactNode }) {
   return (
     <span
-      className={`font-mono text-[9px] font-semibold tracking-[0.08em] uppercase ${
-        tone === 'good' ? 'text-accent-green' : tone === 'bad' ? 'text-accent-red' : 'text-ink-dim'
-      }`}
+      className={`font-mono text-xs font-semibold ${
+ tone === 'good' ? 'text-accent-green' : tone === 'bad' ? 'text-accent-red' : 'text-ink-dim'
+ }`}
     >
       {children}
     </span>
@@ -776,8 +776,8 @@ function AnalysisTag({ tone, children }: { tone: 'good' | 'bad' | 'neutral'; chi
 function AnalysisKeyValue({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-2">
-      <span className="shrink-0 font-mono text-[10px] tracking-[0.04em] text-ink-dim">{label}</span>
-      <span className="text-right font-mono text-[11px] tabular-nums text-ink">{value}</span>
+      <span className="shrink-0 font-mono text-2xs text-ink-dim">{label}</span>
+      <span className="text-right font-mono text-xs tabular-nums text-ink">{value}</span>
     </div>
   );
 }
@@ -794,11 +794,11 @@ function ListingAnalysisPanel({ analysis, analytics, loading, error, fromCache, 
 
   const header = (freshness?: string) => (
     <header className="flex items-baseline justify-between gap-2 border-b border-line px-4 py-3">
-      <h2 className="font-mono text-xs font-semibold tracking-[0.06em] text-ink-soft uppercase">
+      <h2 className="font-mono text-xs font-semibold text-ink-soft">
         {t('trades.analysis.title')}
       </h2>
       {freshness ? (
-        <span className="font-mono text-[10px] tracking-[0.04em] text-ink-dim uppercase">
+        <span className="font-mono text-xs text-ink-dim">
           {freshness}
         </span>
       ) : null}
@@ -824,7 +824,7 @@ function ListingAnalysisPanel({ analysis, analytics, loading, error, fromCache, 
     return (
       <div className="flex min-w-0 flex-col">
         {header()}
-        <p className="px-4 py-3 text-[11px] leading-relaxed text-accent-red">{error}</p>
+        <p className="px-4 py-3 text-xs leading-relaxed text-accent-red">{error}</p>
       </div>
     );
   }
@@ -868,7 +868,7 @@ function ListingAnalysisPanel({ analysis, analytics, loading, error, fromCache, 
           value={heroPrice !== null ? formatPlatinumValue(heroPrice) : '—'}
         />
         {orderType === 'sell' && headline.exitPercentileLabel ? (
-          <p className="px-4 pb-3 text-[10px] text-ink-dim">{headline.exitPercentileLabel}</p>
+          <p className="px-4 pb-3 text-2xs text-ink-dim">{headline.exitPercentileLabel}</p>
         ) : null}
       </div>
 
@@ -882,7 +882,7 @@ function ListingAnalysisPanel({ analysis, analytics, loading, error, fromCache, 
           </AnalysisTag>
         </div>
         {liquidityDetail.state ? (
-          <p className="text-[10px] leading-relaxed text-ink-dim">{liquidityDetail.state}</p>
+          <p className="text-2xs leading-relaxed text-ink-dim">{liquidityDetail.state}</p>
         ) : null}
       </FormSection>
 
@@ -914,7 +914,7 @@ function ListingAnalysisPanel({ analysis, analytics, loading, error, fromCache, 
       {zoneLow !== null && zoneLow !== undefined && zoneHigh !== null && zoneHigh !== undefined ? (
         <FormSection title={orderType === 'buy' ? t('trades.analysis.entryZone') : t('trades.analysis.exitZone')}>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[13px] font-semibold tabular-nums text-ink">
+            <span className="font-mono text-sm font-semibold tabular-nums text-ink">
               {formatPlatinumValue(zoneLow)} – {formatPlatinumValue(zoneHigh)}
             </span>
             <AnalysisTag tone={getZoneQualityClass(zones?.zoneQuality ?? '')}>
@@ -922,7 +922,7 @@ function ListingAnalysisPanel({ analysis, analytics, loading, error, fromCache, 
             </AnalysisTag>
           </div>
           {zoneRationale ? (
-            <p className="text-[10px] leading-relaxed text-ink-dim">{zoneRationale}</p>
+            <p className="text-2xs leading-relaxed text-ink-dim">{zoneRationale}</p>
           ) : null}
         </FormSection>
       ) : null}
@@ -941,13 +941,13 @@ function ListingAnalysisPanel({ analysis, analytics, loading, error, fromCache, 
             {getTrendArrow(trend.direction)} {tHealth(t, trend.direction)}
           </span>
           {trend.confidence !== null ? (
-            <span className="font-mono text-[10px] tabular-nums text-ink-dim">
+            <span className="font-mono text-2xs tabular-nums text-ink-dim">
               {t('trades.analysis.confPct', { pct: Math.round(trend.confidence) })}
             </span>
           ) : null}
         </div>
         {trend.summary ? (
-          <p className="text-[10px] leading-relaxed text-ink-dim italic">{tTrendSummary(t, trend)}</p>
+          <p className="text-2xs leading-relaxed text-ink-dim italic">{tTrendSummary(t, trend)}</p>
         ) : null}
       </FormSection>
     </div>
@@ -1111,9 +1111,9 @@ function ListingModal({
                       aria-pressed={active}
                       disabled={typeLocked}
                       onClick={() => onChange({ orderType: type })}
-                      className={`h-7 rounded-sm font-mono text-[10px] tracking-[0.08em] uppercase ${
-                        active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
-                      }`}
+                      className={`h-7 rounded-sm font-mono text-xs ${
+ active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
+ }`}
                     >
                       {type === 'sell' ? t('trades.modal.sell') : t('trades.modal.buy')}
                     </Button>
@@ -1140,7 +1140,7 @@ function ListingModal({
                     <Skeleton type="list-item-avatar@3" leafClassName="h-6" />
                   ) : null}
                   {autocompleteError ? (
-                    <p className="text-[11px] text-accent-red">{autocompleteError}</p>
+                    <p className="text-xs text-accent-red">{autocompleteError}</p>
                   ) : null}
                   {/* Gone once an item is chosen: selecting sets `itemName` to that item's own
                       name, which still matches the query, so the list cannot key off the text.
@@ -1156,7 +1156,7 @@ function ListingModal({
                           onClick={() => onSelectItem(item)}
                           className="h-auto justify-start gap-2 px-1.5 py-1 text-left"
                         >
-                          <span className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-bg-elevated font-mono text-[10px] text-ink-dim">
+                          <span className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-bg-elevated font-mono text-2xs text-ink-dim">
                             {resolveWfmAssetUrl(item.imagePath, item.slug) ? (
                               <img
                                 className="size-full object-contain"
@@ -1168,8 +1168,8 @@ function ListingModal({
                             )}
                           </span>
                           <span className="flex min-w-0 flex-col">
-                            <span className="truncate text-[11px] text-ink">{item.name}</span>
-                            <span className="truncate text-[10px] font-normal text-ink-dim">
+                            <span className="truncate text-xs text-ink">{item.name}</span>
+                            <span className="truncate text-2xs font-normal text-ink-dim">
                               {item.itemFamily ?? t('trades.modal.itemFamilyFallback')}
                             </span>
                           </span>
@@ -1284,7 +1284,7 @@ function ListingModal({
                   </label>
                 </Field>
               </div>
-              {errorMessage ? <p className="text-[11px] text-accent-red">{errorMessage}</p> : null}
+              {errorMessage ? <p className="text-xs text-accent-red">{errorMessage}</p> : null}
             </FormSection>
           </div>
 
@@ -1302,7 +1302,7 @@ function ListingModal({
 
         <DialogFooter className="border-t border-line px-4 py-3">
           {duplicate && quantityNumber > 0 ? (
-            <p role="status" className="mr-auto self-center text-[11px] text-accent-amber tabular-nums">
+            <p role="status" className="mr-auto self-center text-xs text-accent-amber tabular-nums">
               {t('trades.modal.alreadyListed', { item: duplicate.name, count: quantityNumber })}
             </p>
           ) : null}
@@ -1428,7 +1428,7 @@ function SignInPanel() {
             <div className="flex flex-col gap-1">
               {/* Lowercase and untracked on purpose: it is a domain, and `uppercase` would render
                   it WARFRAME.MARKET. Text inherits `text-transform` — see the handoff's traps. */}
-              <span className="font-mono text-[15px] font-semibold text-ink normal-case">
+              <span className="font-mono text-md font-semibold text-ink normal-case">
                 {t('trades.auth.brand')}
               </span>
               <h2 className="text-xs font-medium text-ink-dim">{t('trades.auth.title')}</h2>
@@ -1480,7 +1480,7 @@ function SignInPanel() {
           </label>
 
           {error ? (
-            <p className="flex items-start gap-2 rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-[11px] leading-relaxed text-accent-red">
+            <p className="flex items-start gap-2 rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-xs leading-relaxed text-accent-red">
               <i className="ti ti-alert-triangle mt-px shrink-0 text-sm" aria-hidden="true" />
               {error}
             </p>
@@ -1494,7 +1494,7 @@ function SignInPanel() {
             >
               {tradeAccountLoading ? t('trades.auth.connecting') : t('trades.auth.connect')}
             </Button>
-            <p className="text-center text-[10px] leading-relaxed text-ink-dim">
+            <p className="text-center text-2xs leading-relaxed text-ink-dim">
               {t('trades.auth.privacy')}
             </p>
           </div>
@@ -2452,7 +2452,7 @@ function ListingsTab() {
               itemId={order.itemId}
               imagePath={order.imagePath}
             />
-            <span className="block truncate text-[10px] text-ink-dim">
+            <span className="block truncate text-2xs text-ink-dim">
               {order.maxRank !== null && order.maxRank !== undefined && order.maxRank > 0
                 ? `${order.rank ?? 0}/${order.maxRank} · `
                 : null}
@@ -2619,10 +2619,10 @@ function ListingsTab() {
               }`}
               aria-hidden="true"
             />
-            <PanelTitle className="text-[10px] tracking-[0.1em] text-ink">
+            <PanelTitle className="text-2xs text-ink">
               {t(type === 'sell' ? 'trades.panel.sellOrders' : 'trades.panel.buyOrders')}
             </PanelTitle>
-            <span className="font-mono text-[9px] tabular-nums text-ink-dim">
+            <span className="font-mono text-2xs tabular-nums text-ink-dim">
               {visibleCount}/{panelOrders.length}
             </span>
           </span>
@@ -2631,7 +2631,7 @@ function ListingsTab() {
               variant="ghost"
               size="sm"
               static
-              className="h-6 px-2 text-[11px]"
+              className="h-6 px-2 text-xs"
               disabled={visibilityActionPending || allVisible}
               onClick={() => void handleSetAllVisibility(true, type)}
             >
@@ -2641,7 +2641,7 @@ function ListingsTab() {
               variant="ghost"
               size="sm"
               static
-              className="h-6 px-2 text-[11px]"
+              className="h-6 px-2 text-xs"
               disabled={visibilityActionPending || allHidden}
               onClick={() => void handleSetAllVisibility(false, type)}
             >
@@ -2649,7 +2649,7 @@ function ListingsTab() {
             </Button>
           </span>
         </PanelHeader>
-        <div className="grid grid-cols-[minmax(0,1.5fr)_92px_52px_128px] gap-2 border-b border-line px-3 py-1.5 font-mono text-[8px] tracking-[0.08em] text-ink-dim uppercase">
+        <div className="grid grid-cols-[minmax(0,1.5fr)_92px_52px_128px] gap-2 border-b border-line px-3 py-1.5 font-mono text-xs text-ink-dim">
           <span>{t('trades.col.item')}</span>
           <span>{t(type === 'sell' ? 'trades.col.yoursLow' : 'trades.col.yoursMarket')}</span>
           <span>{t('trades.col.priceGap')}</span>
@@ -2686,7 +2686,7 @@ function ListingsTab() {
                 {formatTradeStatusLabel(tradeAccount.status)}
               </Badge>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-dim">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-ink-dim">
               <span>{t('trades.hero.lastUpdated')} {formatShortLocalDateTime(overview?.lastUpdatedAt ?? tradeAccount.lastUpdatedAt)}</span>
               <span>{t('home.seller.filter')} {sellerMode === 'ingame-online' ? t('home.seller.ingameOnline') : t('home.seller.ingame')}</span>
             </div>
@@ -2740,7 +2740,7 @@ function ListingsTab() {
       </div>
 
       {overviewError ? (
-        <p className="flex items-start gap-2 rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-[11px] leading-relaxed text-accent-red">
+        <p className="flex items-start gap-2 rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-xs leading-relaxed text-accent-red">
           <i className="ti ti-alert-triangle mt-px shrink-0 text-sm" aria-hidden="true" />
           {overviewError}
         </p>
@@ -2826,11 +2826,11 @@ function ListingsTab() {
                         static
                         aria-pressed={active}
                         onClick={() => setCloseQtyValue(String(value))}
-                        className={`h-7 rounded-md px-2.5 text-[11px] font-medium ${
-                          active
-                            ? 'bg-bg-elevated text-ink'
-                            : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
-                        }`}
+                        className={`h-7 rounded-md px-2.5 text-xs font-medium ${
+ active
+ ? 'bg-bg-elevated text-ink'
+ : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
+ }`}
                       >
                         {value === closeQtyTarget.quantity
                           ? t('trades.closeQty.all', { count: String(value) })
@@ -2943,7 +2943,7 @@ export function TradesPage() {
         page="trades"
         actions={
           tradeAccount && tradesSubTab === 'orders' ? (
-            <span className="font-mono text-[11px] tracking-[0.08em] text-ink-dim uppercase">
+            <span className="font-mono text-xs text-ink-dim">
               {t('trades.subnav.liveOrders')}
             </span>
           ) : null

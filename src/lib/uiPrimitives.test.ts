@@ -12,7 +12,7 @@ import { test } from 'node:test';
  * writes the code to remember is exactly how the old UI ended up with four tooltip
  * implementations and twenty-one hand-picked z-index values.
  *
- * These tests make the rule mechanical. They only cover MIGRATED files (Tailwind-styled ones);
+ * These tests make the rule mechanical (eight guards; guard 8, the type scale, is last). They only cover MIGRATED files (Tailwind-styled ones);
  * legacy pages still on `legacy.css` are skipped until their turn, since their raw elements are
  * styled by the global stylesheet and are not the problem this guards against.
  *
@@ -191,5 +191,30 @@ test('TooltipProvider is mounted once, at the app root', () => {
     /<TooltipProvider[\s>]/.test(app),
     'src/App.tsx does not mount <TooltipProvider>. Without it, Base UI falls back to a 600ms ' +
       'open delay and the 250ms documented in components/ui/tooltip.tsx never applies.',
+  );
+});
+
+test('migrated files use the type scale, not sub-floor sizes or tracked uppercase labels', () => {
+  // Guard 8 (restyle 2026-12, `.claude/design/restyle-direction.md` §4). The type scale's floor
+  // is 11px (`text-2xs`); 9px and 10px were the old mono micro-label sizes and are gone. And the
+  // micro-label recipe itself — `uppercase` with a `tracking-[…]` — is retired: labels are 12px
+  // sentence case (`text-xs text-ink-dim`). Use the scale; never the skip list.
+  const offenders: string[] = [];
+  for (const file of migratedFiles()) {
+    const code = stripComments(readFileSync(file, 'utf8'));
+    if (/\btext-\[(?:9|10)px\]/.test(code)) {
+      offenders.push(`${file} :: text-[9px]/text-[10px] (use text-2xs, the 11px floor)`);
+    }
+    for (const literal of code.match(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g) ?? []) {
+      if (/(?:^|[\s'"`:])uppercase(?=[\s'"`]|$)/.test(literal) && /\btracking-\[/.test(literal)) {
+        offenders.push(`${file} :: ${literal.slice(0, 80)}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    'Sub-floor text size or a tracked uppercase micro-label. Use the type scale: text-2xs (11) ' +
+      'for badges and counts, text-xs (12) sentence case for labels.',
   );
 });

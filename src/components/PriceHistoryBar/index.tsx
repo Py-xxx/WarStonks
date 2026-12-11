@@ -68,7 +68,7 @@ export function PriceHistoryFacts() {
         <Button
           variant="ghost"
           size="sm"
-          className="ml-auto h-6 px-2 text-[11px]"
+          className="ml-auto h-6 px-2 text-xs"
           onClick={() => void handleRefresh()}
           disabled={refreshing}
         >
@@ -83,7 +83,7 @@ export function PriceHistoryFacts() {
           is lost for anyone who wants it. Same reduction as Market's three timestamps. */}
       {!pending && status.lastIngestAt ? (
         <span
-          className="font-mono text-[10px] tabular-nums text-ink-dim"
+          className="font-mono text-2xs tabular-nums text-ink-dim"
           title={[
             t('ph.days', { days: String(status.daysStored) }),
             status.newestDay ? t('ph.newest', { day: status.newestDay }) : null,
@@ -97,7 +97,7 @@ export function PriceHistoryFacts() {
 
       {/* The data is relics.run's, republished. Crediting it here rather than only in a code
           comment is the point of having this block at all. */}
-      <span className="text-[10px] text-ink-faint" title={t('ph.sourceHelp')}>
+      <span className="text-2xs text-ink-faint" title={t('ph.sourceHelp')}>
         {t('ph.source')}
       </span>
     </div>

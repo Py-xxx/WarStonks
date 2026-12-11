@@ -124,7 +124,7 @@ export function WorldClockPanel() {
 
   if (cycles.length === 0) {
     return (
-      <Panel className="px-3 py-2 text-[11px] text-ink-dim">
+      <Panel className="px-3 py-2 text-xs text-ink-dim">
         {entry.loading ? t('evt.loadingWorldCycles') : t('evt.worldCyclesUnavailable')}
       </Panel>
     );
@@ -153,13 +153,13 @@ export function WorldClockPanel() {
               className={`size-1.5 shrink-0 rounded-full ${STATE_DOT[display.tone] ?? 'bg-ink-faint'}`}
               aria-hidden="true"
             />
-            <span className="truncate text-[11px] text-ink-dim">{config.label}</span>
+            <span className="truncate text-xs text-ink-dim">{config.label}</span>
             <span
-              className={`shrink-0 text-[11px] font-semibold ${STATE_TEXT[display.tone] ?? 'text-ink'}`}
+              className={`shrink-0 text-xs font-semibold ${STATE_TEXT[display.tone] ?? 'text-ink'}`}
             >
               {display.labelKey ? t(display.labelKey) : display.label}
             </span>
-            <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-soft">
+            <span className="shrink-0 font-mono text-xs tabular-nums text-ink-soft">
               {/* At zero the refresh is due a few seconds later (warframestat.us lags the game),
                   so the cell says so rather than sitting on "now". */}
               {formatCountdown(data!.expiry, now, t('common.refreshing'))}

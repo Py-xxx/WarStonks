@@ -158,7 +158,7 @@ export function DucatsPage() {
           <PanelHeader>
             <PanelTitle variant="heading">{t('ducats.owned')}</PanelTitle>
             {totals.ducats > 0 ? (
-              <span className="truncate font-mono text-[11px] text-ink-dim tabular-nums">
+              <span className="truncate font-mono text-xs text-ink-dim tabular-nums">
                 {t('ducats.goodTotal', {
                   ducats: totals.ducats.toLocaleString(),
                   plat: totals.plat.toLocaleString(),
@@ -292,7 +292,7 @@ function OwnedDetail({ row }: { row: OwnedDucatRow }) {
   }
   return (
     <div className="flex flex-col gap-3">
-      <span className="text-[11px] text-ink-dim">{row.set.name}</span>
+      <span className="text-xs text-ink-dim">{row.set.name}</span>
       <MetricGrid columns={3}>
         {readings.map((reading) => (
           <Metric
@@ -370,7 +370,7 @@ function BuyList({ rows, sets }: { rows: BuyDucatRow[]; sets: DucatBoardSet[] })
               <SetParts set={set} />
             ) : (
               <div className="flex flex-col gap-3">
-                {set ? <span className="text-[11px] text-ink-dim">{set.name}</span> : null}
+                {set ? <span className="text-xs text-ink-dim">{set.name}</span> : null}
                 <MetricGrid columns={3}>
                   <Metric label={t('ducats.sellsFor')} value={formatPlat(part?.sellPrice ?? null)} />
                 </MetricGrid>
@@ -388,11 +388,11 @@ function SetParts({ set }: { set: DucatBoardSet }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="font-mono text-[9px] tracking-[0.07em] text-ink-faint uppercase">
+      <span className="font-mono text-xs text-ink-faint">
         {t('ducats.parts')}
       </span>
       {set.parts.map((part) => (
-        <div key={part.itemKey} className="flex items-center gap-2 text-[11px]">
+        <div key={part.itemKey} className="flex items-center gap-2 text-xs">
           <ItemThumb
             src={resolveWfmAssetUrl(part.imagePath, part.slug, part.name)}
             fallback={initials(part.name)}

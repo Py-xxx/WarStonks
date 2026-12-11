@@ -43,7 +43,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <span className="text-xs font-medium text-ink">
               {tActive('err.boundaryTitle', { label: this.props.label })}
             </span>
-            <span className="text-[11px] leading-relaxed text-ink-dim">
+            <span className="text-xs leading-relaxed text-ink-dim">
               {tActive('err.boundary')}
             </span>
             <Button variant="outline" size="sm" className="mt-1" onClick={this.handleRetry}>

@@ -60,7 +60,7 @@ export function SteelPathPanel() {
       title={t('evt.steelPathTeshinLabel')}
       aside={
         expiry ? (
-          <span className="font-mono text-[10px] text-ink-dim">
+          <span className="font-mono text-2xs text-ink-dim">
             {t('evt.rotates', { date: formatShortLocalDateTime(expiry) })}
           </span>
         ) : null
@@ -76,7 +76,7 @@ export function SteelPathPanel() {
             {current.name}
           </span>
           {current.cost !== null ? (
-            <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-accent-amber">
+            <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-accent-amber">
               {t('evt.steelEssenceSuffix', { n: current.cost })}
             </span>
           ) : null}
@@ -92,7 +92,7 @@ export function SteelPathPanel() {
         .filter(([, list]) => list.length > 0)
         .map(([label, list]) => (
           <div key={label} className="flex min-w-0 flex-col">
-            <span className="px-1 py-1 font-mono text-[9px] font-semibold tracking-[0.1em] text-ink-dim uppercase">
+            <span className="px-1 py-1 font-mono text-xs font-semibold text-ink-dim">
               {label}
             </span>
             {list.map((offer, index) => (
@@ -101,7 +101,7 @@ export function SteelPathPanel() {
                 title={offer.name}
                 trailing={
                   offer.cost !== null ? (
-                    <span className="font-mono text-[11px] tabular-nums text-ink-soft">
+                    <span className="font-mono text-xs tabular-nums text-ink-soft">
                       {t('evt.seSuffix', { n: offer.cost })}
                     </span>
                   ) : null

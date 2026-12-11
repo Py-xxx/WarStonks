@@ -55,11 +55,11 @@ export function EventPanel({
     <Panel className={cn('min-w-0', className)}>
       <PanelHeader className="gap-3 px-3" title={updatedAt ?? undefined}>
         <span className="flex min-w-0 items-center gap-2">
-          <PanelTitle className="text-[10px] tracking-[0.1em] text-ink">{title}</PanelTitle>
+          <PanelTitle className="text-2xs text-ink">{title}</PanelTitle>
           {count !== null && count !== undefined ? (
             <span
               className={cn(
-                'shrink-0 font-mono text-[10px] font-semibold tabular-nums',
+                'shrink-0 font-mono text-2xs font-semibold tabular-nums',
                 countTone === 'positive'
                   ? 'text-accent-green'
                   : countTone === 'info'
@@ -112,7 +112,7 @@ export function EventRow({
       {lead}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-xs font-medium text-ink">{title}</span>
-        {meta ? <span className="truncate text-[10px] text-ink-dim">{meta}</span> : null}
+        {meta ? <span className="truncate text-2xs text-ink-dim">{meta}</span> : null}
       </span>
       {trailing ? (
         <span className="flex shrink-0 items-center gap-2 text-right">{trailing}</span>
@@ -132,7 +132,7 @@ export function Countdown({
   return (
     <span
       className={cn(
-        'font-mono text-[11px] tabular-nums',
+        'font-mono text-xs tabular-nums',
         tone === 'urgent' ? 'text-accent-amber' : tone === 'dim' ? 'text-ink-dim' : 'text-ink-soft',
       )}
     >
@@ -155,12 +155,12 @@ export function RowFigure({
 }) {
   return (
     <span className={cn('flex shrink-0 flex-col items-end gap-0.5', width)}>
-      <span className="font-mono text-[8px] tracking-[0.08em] text-ink-faint uppercase">
+      <span className="font-mono text-xs text-ink-faint">
         {label}
       </span>
       <span
         className={cn(
-          'font-mono text-[11px] font-semibold tabular-nums',
+          'font-mono text-xs font-semibold tabular-nums',
           tone === 'positive' ? 'text-accent-green' : tone === 'dim' ? 'text-ink-dim' : 'text-ink',
         )}
       >
@@ -189,7 +189,7 @@ export function EventTag({
   return (
     <span
       className={cn(
-        'shrink-0 rounded px-1.5 py-px font-mono text-[9px] font-semibold tracking-[0.04em]',
+        'shrink-0 rounded px-1.5 py-px font-mono text-2xs font-semibold',
         TONE[tone],
       )}
     >
@@ -243,7 +243,7 @@ export function EventError({
     <p
       role="alert"
       className={cn(
-        'flex items-start gap-2 rounded-md border px-2 py-1.5 text-[11px] leading-relaxed',
+        'flex items-start gap-2 rounded-md border px-2 py-1.5 text-xs leading-relaxed',
         stale
           ? 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
           : 'border-accent-red/25 bg-accent-red/8 text-accent-red',
@@ -252,7 +252,7 @@ export function EventError({
       <i className="ti ti-alert-triangle mt-px shrink-0 text-sm" aria-hidden="true" />
       <span className="min-w-0 flex-1">{error}</span>
       {checkedAt && !pending ? (
-        <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-70">
+        <span className="shrink-0 font-mono text-2xs tabular-nums opacity-70">
           {t('evt.checkedAt', { time: checkedAt })}
         </span>
       ) : null}
@@ -264,7 +264,7 @@ export function EventError({
         aria-label={t('common.refresh')}
         title={t('common.refresh')}
         onClick={retry}
-        className="-my-0.5 h-5 shrink-0 px-1.5 text-[10px] text-current hover:bg-white/10 hover:text-current"
+        className="-my-0.5 h-5 shrink-0 px-1.5 text-2xs text-current hover:bg-white/10 hover:text-current"
       >
         <i className={cn('ti ti-refresh', pending && 'animate-spin')} aria-hidden="true" />
       </Button>

@@ -150,7 +150,7 @@ export function OpportunityBoard() {
         <div className="flex items-center gap-3">
           {pricedAt ? (
             <span
-              className="font-mono text-[10px] text-ink-faint tabular-nums"
+              className="font-mono text-2xs text-ink-faint tabular-nums"
               title={t('a11y.pricesLastComputed')}
             >
               {t('opp.pricesElapsed', { time: formatElapsedTime(pricedAt) })}
@@ -175,12 +175,12 @@ export function OpportunityBoard() {
                 static
                 aria-pressed={active}
                 onClick={() => setActiveFilter(filter.id)}
-                className={`h-7 gap-1.5 rounded-md px-2.5 text-[11px] font-medium ${
-                  active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
-                }`}
+                className={`h-7 gap-1.5 rounded-md px-2.5 text-xs font-medium ${
+ active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
+ }`}
               >
                 {t(`oppf.${filter.id}` as TranslationKey)}
-                <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+                <span className="font-mono text-2xs text-ink-faint tabular-nums">
                   {filter.count}
                 </span>
               </Button>
@@ -188,7 +188,7 @@ export function OpportunityBoard() {
           })}
         </div>
 
-        <label className="ml-auto flex items-center gap-2 text-[11px] text-ink-dim">
+        <label className="ml-auto flex items-center gap-2 text-xs text-ink-dim">
           {t('wl.budget')}
           <span className="relative">
             <Input
@@ -200,7 +200,7 @@ export function OpportunityBoard() {
               value={budget}
               onChange={(event) => setBudget(event.target.value)}
             />
-            <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-ink-faint">
+            <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-2xs text-ink-faint">
               p
             </span>
           </span>
@@ -208,7 +208,7 @@ export function OpportunityBoard() {
       </div>
 
       {error ? (
-        <div className="border-b border-line bg-accent-red/[0.06] px-3 py-2 text-[11px] text-accent-red">
+        <div className="border-b border-line bg-accent-red/[0.06] px-3 py-2 text-xs text-accent-red">
           {error}
         </div>
       ) : null}
@@ -276,7 +276,7 @@ export function OpportunityBoard() {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <span className="px-3 pt-3 font-mono text-[10px] font-bold tracking-[0.08em] text-ink-dim uppercase">
+    <span className="px-3 pt-3 font-mono text-xs font-bold text-ink-dim">
       {children}
     </span>
   );

@@ -158,11 +158,11 @@ function ScanRunPill({
 }) {
   return (
     <span
-      className={`shrink-0 rounded px-1.5 py-px font-mono text-[9px] font-semibold tracking-[0.04em] uppercase ${
-        tone === 'warning'
-          ? 'bg-accent-amber/15 text-accent-amber'
-          : 'bg-accent-blue/15 text-accent-blue'
-      }`}
+      className={`shrink-0 rounded px-1.5 py-px font-mono text-2xs font-semibold ${
+ tone === 'warning'
+ ? 'bg-accent-amber/15 text-accent-amber'
+ : 'bg-accent-blue/15 text-accent-blue'
+ }`}
     >
       {children}
     </span>
@@ -431,11 +431,11 @@ function SetCompletionScreenshotImportModal({
           <div className="flex min-w-0 flex-col gap-3 overflow-y-auto border-r border-line p-4">
             <div className="flex items-start gap-3 rounded-lg border border-line bg-bg-base p-3">
               <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                <span className="font-mono text-xs text-ink-dim">
                   {t('opp.exampleOnly')}
                 </span>
                 <strong className="text-xs text-ink">{t('opp.framingReference')}</strong>
-                <span className="text-[11px] leading-relaxed text-ink-dim">
+                <span className="text-xs leading-relaxed text-ink-dim">
                   {t('opp.screenshotFramingHint')}
                 </span>
               </div>
@@ -475,7 +475,7 @@ function SetCompletionScreenshotImportModal({
               </Button>
             </div>
 
-            <div className="flex flex-col gap-1 text-[11px] leading-relaxed text-ink-dim">
+            <div className="flex flex-col gap-1 text-xs leading-relaxed text-ink-dim">
               <p>
                 {splitAroundEmphasis(
                   t('opp.usePrimeComponentsTab', { tab: t('opp.primeComponents') }),
@@ -491,16 +491,16 @@ function SetCompletionScreenshotImportModal({
             </div>
 
             {progress ? (
-              <p className="flex items-center gap-2 rounded-md border border-accent-blue/25 bg-accent-blue/8 px-2.5 py-2 text-[11px] text-accent-blue">
-                <span className="font-mono text-[9px] tracking-[0.07em] uppercase opacity-80">
-                  {progress.stage.toUpperCase()}
+              <p className="flex items-center gap-2 rounded-md border border-accent-blue/25 bg-accent-blue/8 px-2.5 py-2 text-xs text-accent-blue">
+                <span className="font-mono text-xs opacity-80">
+                  {progress.stage.charAt(0).toUpperCase() + progress.stage.slice(1)}
                 </span>
                 <strong className="min-w-0 flex-1">{progress.detail}</strong>
               </p>
             ) : null}
 
             {errorMessage ? (
-              <p role="alert" className="rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-[11px] leading-relaxed text-accent-red">
+              <p role="alert" className="rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-xs leading-relaxed text-accent-red">
                 {errorMessage}
               </p>
             ) : null}
@@ -510,10 +510,10 @@ function SetCompletionScreenshotImportModal({
                 {screenshots.map((screenshot, index) => (
                   <div key={screenshot.id} className="flex min-w-0 flex-col gap-1.5">
                     <div className="flex min-w-0 items-baseline gap-2">
-                      <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                      <span className="font-mono text-xs text-ink-dim">
                         {t('opp.screenshotLabel', { n: index + 1 })}
                       </span>
-                      <strong className="min-w-0 truncate text-[11px] text-ink-soft">
+                      <strong className="min-w-0 truncate text-xs text-ink-soft">
                         {screenshot.fileName}
                       </strong>
                     </div>
@@ -540,7 +540,7 @@ function SetCompletionScreenshotImportModal({
           <div className="flex min-w-0 flex-col overflow-hidden">
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-3">
               <span className="min-w-0 flex-1">
-                <span className="block font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                <span className="block font-mono text-xs text-ink-dim">
                   {t('opp.reviewMatches')}
                 </span>
                 <span className="block text-sm font-semibold text-ink">
@@ -576,7 +576,7 @@ function SetCompletionScreenshotImportModal({
                         }`}
                       >
                         {needsReview ? (
-                          <span className="font-mono text-[9px] font-semibold tracking-[0.04em] text-accent-amber uppercase">
+                          <span className="font-mono text-xs font-semibold text-accent-amber">
                             {row.reviewReasons.join(' · ')}
                           </span>
                         ) : null}
@@ -591,10 +591,10 @@ function SetCompletionScreenshotImportModal({
                           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                             <div className="flex min-w-0 flex-col gap-1">
                               <span className="flex flex-wrap items-baseline gap-x-2">
-                                <strong className="text-[11px] text-ink">
+                                <strong className="text-xs text-ink">
                                   {t('opp.matchedName')}
                                 </strong>
-                                <span className="text-[10px] text-ink-faint">
+                                <span className="text-2xs text-ink-faint">
                                   {t('opp.screenshotSourceLabel', {
                                     n: row.state.screenshotIndex + 1,
                                     fileName: row.state.screenshotFileName,
@@ -613,13 +613,13 @@ function SetCompletionScreenshotImportModal({
                               {/* The raw and processed OCR reads. Kept deliberately: when a match
                                   is wrong this is the only way to see whether the scan or the
                                   matcher is at fault. */}
-                              <span className="truncate font-mono text-[10px] text-ink-faint">
+                              <span className="truncate font-mono text-2xs text-ink-faint">
                                 O: {row.state.originalText || '—'} | P:{' '}
                                 {row.state.processedText || '—'}
                               </span>
                             </div>
                             <label className="flex items-center gap-2">
-                              <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                              <span className="font-mono text-xs text-ink-dim">
                                 {t('opp.quantity')}
                               </span>
                               <Input
@@ -708,7 +708,7 @@ function SetCompletionScreenshotImportWarningModal({
               t('opp.primeComponentsGrid'),
             ),
           ].map((line, index) => (
-            <li key={index} className="flex items-start gap-2 text-[11px] leading-relaxed text-ink-soft">
+            <li key={index} className="flex items-start gap-2 text-xs leading-relaxed text-ink-soft">
               <i
                 className="ti ti-alert-triangle mt-px shrink-0 text-sm text-accent-amber"
                 aria-hidden="true"

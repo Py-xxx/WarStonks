@@ -210,11 +210,11 @@ function RankPips({ item }: { item: AlecaframeItem }) {
   const { t } = useTranslation();
   if (item.refinement) {
     return (
-      <span className="font-mono text-[10px] text-ink-dim">{formatRank(item, t)}</span>
+      <span className="font-mono text-2xs text-ink-dim">{formatRank(item, t)}</span>
     );
   }
   if (item.rank === null || item.maxRank === null || item.maxRank <= 0) {
-    return <span className="text-[10px] text-ink-faint">—</span>;
+    return <span className="text-2xs text-ink-faint">—</span>;
   }
 
   return (
@@ -251,7 +251,7 @@ function ValueCell({
   if (!valuation) {
     return (
       <span
-        className={`font-mono text-ink-faint tabular-nums ${align === 'row' ? 'text-xs' : 'text-[11px]'}`}
+        className={`font-mono text-ink-faint tabular-nums ${align === 'row' ? 'text-xs' : 'text-xs'}`}
         title={t('inv.valueUnpriced')}
       >
         —
@@ -265,8 +265,8 @@ function ValueCell({
         render={
           <span
             className={`cursor-default font-mono font-semibold tabular-nums ${
-              align === 'row' ? 'text-xs' : 'text-[11px]'
-            } ${valuation.fromUnrankedVariant ? 'text-ink-dim' : 'text-ink'}`}
+ align === 'row' ? 'text-xs' : 'text-xs'
+ } ${valuation.fromUnrankedVariant ? 'text-ink-dim' : 'text-ink'}`}
           />
         }
       >
@@ -315,7 +315,7 @@ function InventoryRow({
       <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
         <span className="truncate text-xs font-medium text-ink">{primary}</span>
         {secondary ? (
-          <span className="shrink-0 truncate text-[11px] text-ink-dim">{secondary}</span>
+          <span className="shrink-0 truncate text-xs text-ink-dim">{secondary}</span>
         ) : null}
       </span>
 
@@ -382,7 +382,7 @@ function InventoryTile({
 
   const content = (
     <>
-      <span className="absolute top-1.5 right-2 font-mono text-[11px] font-bold text-ink-soft tabular-nums">
+      <span className="absolute top-1.5 right-2 font-mono text-xs font-bold text-ink-soft tabular-nums">
         ×{item.count}
       </span>
       <ItemThumb
@@ -392,18 +392,18 @@ function InventoryTile({
         chrome={false}
       />
       <span className="flex w-full min-w-0 flex-col items-center gap-0.5">
-        <span className="w-full truncate text-center text-[11px] font-medium text-ink">
+        <span className="w-full truncate text-center text-xs font-medium text-ink">
           {primary}
         </span>
         {secondary ? (
-          <span className="w-full truncate text-center text-[10px] text-ink-dim">{secondary}</span>
+          <span className="w-full truncate text-center text-2xs text-ink-dim">{secondary}</span>
         ) : null}
       </span>
       {showsRank ? <RankPips item={item} /> : null}
       <span className="flex items-baseline gap-1.5">
         <ValueCell item={item} prices={prices} align="tile" />
         {valuation && item.count > 1 ? (
-          <span className="font-mono text-[10px] font-bold text-accent-green tabular-nums">
+          <span className="font-mono text-2xs font-bold text-accent-green tabular-nums">
             {formatPlatinum(valuation.totalPlatinum)}
           </span>
         ) : null}
@@ -691,22 +691,22 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
           {/* One freshness fact — how old AlecaFrame's own data is, not when we read the file. */}
           {syncedAt ? (
             <span
-              className={`font-mono text-[10px] tabular-nums ${
-                syncIsStale ? 'text-accent-amber' : 'text-ink-faint'
-              }`}
+              className={`font-mono text-2xs tabular-nums ${
+ syncIsStale ? 'text-accent-amber' : 'text-ink-faint'
+ }`}
             >
               {t('inv.syncedAgo', { time: formatElapsedTime(syncedAt) })}
             </span>
           ) : null}
           {/* The counts are AlecaFrame's as of that time, plus these. */}
           {inventory?.pendingTradeCount ? (
-            <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+            <span className="font-mono text-2xs text-ink-faint tabular-nums">
               {t('inv.tradesSinceSync', { count: String(inventory.pendingTradeCount) })}
             </span>
           ) : null}
           {valuation.unpricedItems > 0 ? (
             // Keeps the total above honest: a partial sum otherwise reads as the whole worth.
-            <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+            <span className="font-mono text-2xs text-ink-faint tabular-nums">
               {t('inv.valueUnpricedCount', { count: String(valuation.unpricedItems) })}
             </span>
           ) : null}
@@ -727,7 +727,7 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
           <div className="relative min-w-56 flex-1">
             <i
-              className="ti ti-search pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-[13px] text-ink-faint"
+              className="ti ti-search pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-sm text-ink-faint"
               aria-hidden="true"
             />
             <Input
@@ -751,11 +751,11 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
                   static
                   aria-pressed={active}
                   onClick={() => setSortKey(sort.id)}
-                  className={`h-7 rounded-md px-2.5 text-[11px] font-medium ${
-                    active
-                      ? 'bg-bg-elevated text-ink'
-                      : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
-                  }`}
+                  className={`h-7 rounded-md px-2.5 text-xs font-medium ${
+ active
+ ? 'bg-bg-elevated text-ink'
+ : 'text-ink-dim hover:bg-white/[0.04] hover:text-ink'
+ }`}
                 >
                   {sort.label}
                 </Button>
@@ -797,7 +797,7 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
 
         {syncIsStale ? (
           <div
-            className="border-b border-line bg-accent-amber/[0.08] px-3 py-2 text-[11px] text-accent-amber"
+            className="border-b border-line bg-accent-amber/[0.08] px-3 py-2 text-xs text-accent-amber"
             role="status"
           >
             {t('inv.staleSync', { time: formatElapsedTime(syncedAt ?? '') })}
@@ -911,16 +911,16 @@ function RelicDropDialog({
                         fallback={drop.name.charAt(0)}
                         size="size-7"
                       />
-                      <span className="min-w-0 flex-1 truncate text-[11px] text-ink">
+                      <span className="min-w-0 flex-1 truncate text-xs text-ink">
                         {drop.name}
                       </span>
-                      <span className="w-12 shrink-0 text-right font-mono text-[11px] text-ink-dim tabular-nums">
+                      <span className="w-12 shrink-0 text-right font-mono text-xs text-ink-dim tabular-nums">
                         {chance === null ? '—' : `${chance}%`}
                       </span>
                       <span
-                        className={`w-14 shrink-0 text-right font-mono text-[11px] font-semibold tabular-nums ${
-                          value === null ? 'text-ink-faint' : 'text-ink'
-                        }`}
+                        className={`w-14 shrink-0 text-right font-mono text-xs font-semibold tabular-nums ${
+ value === null ? 'text-ink-faint' : 'text-ink'
+ }`}
                       >
                         {value === null ? '—' : `${value}p`}
                       </span>

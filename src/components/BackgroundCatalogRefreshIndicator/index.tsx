@@ -68,7 +68,7 @@ export function BackgroundCatalogRefreshIndicator() {
     >
       {state.kind === 'running' ? (
         <>
-          <span className="text-[11px] font-medium text-ink">{t('cat.updating')}</span>
+          <span className="text-xs font-medium text-ink">{t('cat.updating')}</span>
           <span className="h-1 overflow-hidden rounded-full bg-bg-base">
             {/* Plots the real `progressValue`, and the width transition is what makes a long
                 catalog build read as moving rather than stuck. */}
@@ -79,13 +79,13 @@ export function BackgroundCatalogRefreshIndicator() {
               }}
             />
           </span>
-          <span className="text-[10px] leading-relaxed text-ink-dim">{state.statusText}</span>
+          <span className="text-2xs leading-relaxed text-ink-dim">{state.statusText}</span>
           {/* The reason this indicator exists at all: prices can be briefly stale while it runs,
               and a user comparing numbers deserves to know that. */}
-          <span className="text-[10px] leading-relaxed text-ink-faint">{t('cat.caveat')}</span>
+          <span className="text-2xs leading-relaxed text-ink-faint">{t('cat.caveat')}</span>
         </>
       ) : (
-        <span className="text-[11px] font-medium text-accent-green">{t('cat.updated')}</span>
+        <span className="text-xs font-medium text-accent-green">{t('cat.updated')}</span>
       )}
     </div>
   );

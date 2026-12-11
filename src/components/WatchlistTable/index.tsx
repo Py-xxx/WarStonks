@@ -38,11 +38,11 @@ function Banner({
   return (
     <p
       role={tone === 'error' ? 'alert' : 'status'}
-      className={`mb-2 flex items-start gap-2 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
-        tone === 'error'
-          ? 'border-accent-red/25 bg-accent-red/8 text-accent-red'
-          : 'border-accent-green/25 bg-accent-green/8 text-accent-green'
-      }`}
+      className={`mb-2 flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs leading-relaxed ${
+ tone === 'error'
+ ? 'border-accent-red/25 bg-accent-red/8 text-accent-red'
+ : 'border-accent-green/25 bg-accent-green/8 text-accent-green'
+ }`}
     >
       <i
         className={`ti ${tone === 'error' ? 'ti-alert-triangle' : 'ti-check'} mt-px shrink-0 text-sm`}
@@ -55,7 +55,7 @@ function Banner({
           size="sm"
           static
           onClick={onDismiss}
-          className="-my-0.5 h-5 shrink-0 px-1.5 text-[10px] text-current hover:bg-white/10 hover:text-current"
+          className="-my-0.5 h-5 shrink-0 px-1.5 text-2xs text-current hover:bg-white/10 hover:text-current"
         >
           {dismissLabel}
         </Button>
@@ -336,7 +336,7 @@ export function WatchlistTable({
                           imagePath={item.imagePath}
                         />
                       </span>
-                      <span className="truncate text-[10px] text-ink-dim">
+                      <span className="truncate text-2xs text-ink-dim">
                         {visualState.label}
                         {item.currentSeller ? ` · ${item.currentSeller}` : ''}
                       </span>
@@ -345,7 +345,7 @@ export function WatchlistTable({
                       <span className={PRICE_TONE[visualState.tone]}>
                         {item.currentPrice !== null ? `${item.currentPrice} pt` : '—'}
                       </span>
-                      <span className="text-[10px] text-ink-faint">
+                      <span className="text-2xs text-ink-faint">
                         {t('wl.targetShort', { n: item.targetPrice })}
                       </span>
                     </span>
@@ -363,7 +363,7 @@ export function WatchlistTable({
           // widths below are what stop the item name from squeezing the numbers.
           <table className="w-full table-fixed border-collapse">
             <thead>
-              <tr className="[&>th]:border-b [&>th]:border-line-subtle [&>th]:px-2.5 [&>th]:py-2 [&>th]:text-left [&>th]:font-mono [&>th]:text-[9px] [&>th]:font-semibold [&>th]:tracking-[0.07em] [&>th]:text-ink-dim [&>th]:uppercase">
+              <tr className="[&>th]:border-b [&>th]:border-line-subtle [&>th]:px-2.5 [&>th]:py-2 [&>th]:text-left [&>th]:font-mono [&>th]:text-xs [&>th]:font-semibold [&>th]:text-ink-dim">
                 <th>{t('wl.item')}</th>
                 <th className="w-[68px] text-right">{t('wl.target')}</th>
                 <th className="w-[68px] text-right">{t('wl.lowest')}</th>
@@ -472,7 +472,7 @@ export function WatchlistTable({
             <>
               <DialogHeader>
                 <DialogTitle>{t('wl.removeTitle')}</DialogTitle>
-                <DialogDescription className="text-[11px] leading-relaxed text-ink-soft">
+                <DialogDescription className="text-xs leading-relaxed text-ink-soft">
                   {(() => {
                     // The item name is bolded inside the sentence, so the string is split on a
                     // sentinel rather than concatenated — the clause order differs by language.

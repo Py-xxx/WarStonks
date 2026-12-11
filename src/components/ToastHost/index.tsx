@@ -38,9 +38,9 @@ export function ToastHost() {
           // Errors announce assertively (role="alert"); info/success announce politely via
           // the region above (role="status") so screen-reader users hear every toast.
           role={toast.tone === 'error' ? 'alert' : 'status'}
-          className={`h-auto justify-start rounded-lg border bg-bg-overlay px-3.5 py-2.5 text-left text-[13px] leading-relaxed whitespace-normal text-ink shadow-float hover:bg-bg-elevated ${
-            TONE_BORDER[toast.tone] ?? TONE_BORDER.info
-          }`}
+          className={`h-auto justify-start rounded-lg border bg-bg-overlay px-3.5 py-2.5 text-left text-sm leading-relaxed whitespace-normal text-ink shadow-float hover:bg-bg-elevated ${
+ TONE_BORDER[toast.tone] ?? TONE_BORDER.info
+ }`}
           onClick={() => dismissToast(toast.id)}
           title={t('a11y.dismiss')}
         >

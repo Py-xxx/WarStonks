@@ -115,7 +115,7 @@ export function ActiveEventsPanel() {
                   <>
                     {event.isCommunity ? <EventTag tone="blue">{t('ov.community')}</EventTag> : null}
                     {progressPercent !== null ? (
-                      <span className="font-mono text-[11px] font-semibold tabular-nums text-accent-green">
+                      <span className="font-mono text-xs font-semibold tabular-nums text-accent-green">
                         {Math.round(progressPercent)}%
                       </span>
                     ) : null}
@@ -142,14 +142,14 @@ export function ActiveEventsPanel() {
 
             {expanded ? (
               <div className="flex flex-col gap-1.5 border-t border-line-subtle px-2 py-2">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] tabular-nums text-ink-dim">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-2xs tabular-nums text-ink-dim">
                   <span>
                     {t('ws.progress')} <span className="text-ink">{formatEventScore(event)}</span>
                   </span>
                   {event.node ? <span className="text-ink">{event.node}</span> : null}
                 </div>
                 {rewardPreview ? (
-                  <p className="text-[11px] leading-relaxed text-ink-soft">{rewardPreview}</p>
+                  <p className="text-xs leading-relaxed text-ink-soft">{rewardPreview}</p>
                 ) : null}
               </div>
             ) : null}

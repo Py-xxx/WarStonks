@@ -101,7 +101,7 @@ function FissureTierIcon({ tier, imagePath }: { tier: string; imagePath: string 
   return (
     /* No thumbnail chrome — relic art is a shaped icon on transparency, so a box around it reads
        as a chip drawn over a picture (`ELEMENTS.md` §7). */
-    <span className="grid size-4 shrink-0 place-items-center font-mono text-[9px] text-ink-faint" aria-hidden="true">
+    <span className="grid size-4 shrink-0 place-items-center font-mono text-2xs text-ink-faint" aria-hidden="true">
       {imageUrl ? (
         <img src={imageUrl} alt="" loading="lazy" className="size-full object-contain" />
       ) : (
@@ -194,7 +194,7 @@ export function FissuresPanel({ layout = 'grid' }: { layout?: 'grid' | 'rail' } 
       aside={
         <>
           {awaitingTurnover ? (
-            <span className="text-[10px] text-ink-dim" role="status">
+            <span className="text-2xs text-ink-dim" role="status">
               {t('common.refreshing')}
             </span>
           ) : null}
@@ -220,9 +220,9 @@ export function FissuresPanel({ layout = 'grid' }: { layout?: 'grid' | 'rail' } 
                   aria-label={label}
                   title={label}
                   onClick={() => setMode(id)}
-                  className={`h-6 gap-1.5 rounded-sm px-1.5 font-mono text-[9px] font-semibold tracking-[0.06em] uppercase [&_svg]:size-3.5 ${
-                    active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
-                  }`}
+                  className={`h-6 gap-1.5 rounded-sm px-1.5 font-mono text-2xs font-semibold [&_svg]:size-3.5 ${
+ active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
+ }`}
                 >
                   <Icon />
                   {active ? label : null}
@@ -282,10 +282,10 @@ export function FissuresPanel({ layout = 'grid' }: { layout?: 'grid' | 'rail' } 
                   tier={group.tier}
                   imagePath={tierIconMap.get(group.tier.trim().toLowerCase()) ?? fallbackTierIcon}
                 />
-                <span className="min-w-0 flex-1 truncate font-mono text-[10px] font-semibold tracking-[0.08em] text-ink uppercase">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-ink">
                   {group.tier}
                 </span>
-                <span className="font-mono text-[10px] tabular-nums text-ink-dim">
+                <span className="font-mono text-2xs tabular-nums text-ink-dim">
                   {group.fissures.length}
                 </span>
               </div>

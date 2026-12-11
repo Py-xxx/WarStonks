@@ -34,9 +34,9 @@ export function ItemThumb({
 }) {
   return (
     <span
-      className={`grid ${size} shrink-0 place-items-center overflow-hidden font-mono text-[10px] text-ink-faint ${
-        chrome ? 'rounded-md bg-bg-base outline outline-1 -outline-offset-1 outline-white/10' : ''
-      }`}
+      className={`grid ${size} shrink-0 place-items-center overflow-hidden font-mono text-2xs text-ink-faint ${
+ chrome ? 'rounded-md bg-bg-base outline outline-1 -outline-offset-1 outline-white/10' : ''
+ }`}
       aria-hidden="true"
     >
       {/* `contain`, not `cover`: item art is a silhouette that must not be cropped to fill. */}
@@ -60,17 +60,17 @@ export function RowMetric({
 }) {
   return (
     <span className={`flex ${width} shrink-0 flex-col items-end gap-0.5`}>
-      <span className="font-mono text-[9px] tracking-[0.07em] text-ink-faint uppercase">
+      <span className="font-mono text-xs text-ink-faint">
         {label}
       </span>
       <span
-        className={`font-mono text-[13px] font-bold tabular-nums ${
-          tone === 'positive'
-            ? 'text-accent-green'
-            : tone === 'negative'
-              ? 'text-accent-red'
-              : 'text-ink'
-        }`}
+        className={`font-mono text-sm font-bold tabular-nums ${
+ tone === 'positive'
+ ? 'text-accent-green'
+ : tone === 'negative'
+ ? 'text-accent-red'
+ : 'text-ink'
+ }`}
       >
         {value}
       </span>
@@ -97,9 +97,9 @@ export function DetailGroup({
   return (
     <div className="flex flex-col gap-1.5">
       <span
-        className={`font-mono text-[9px] font-bold tracking-[0.07em] uppercase ${
-          tone === 'primary' ? 'text-accent-amber' : 'text-ink-faint'
-        }`}
+        className={`font-mono text-xs font-bold ${
+ tone === 'primary' ? 'text-accent-amber' : 'text-ink-faint'
+ }`}
       >
         {label}
       </span>

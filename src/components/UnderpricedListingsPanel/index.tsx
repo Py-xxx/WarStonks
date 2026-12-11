@@ -147,7 +147,7 @@ function UnderpricedCard({ card, now }: { card: UnderpricedListingCard; now: num
         <span className="truncate text-xs font-semibold text-ink" title={card.itemName}>
           {card.itemName}
           {card.rank !== null ? (
-            <span className="ml-1 font-mono text-[10px] text-ink-dim tabular-nums">
+            <span className="ml-1 font-mono text-2xs text-ink-dim tabular-nums">
               R{card.rank}
             </span>
           ) : null}
@@ -155,7 +155,7 @@ function UnderpricedCard({ card, now }: { card: UnderpricedListingCard; now: num
         <span className="min-w-0 flex-1" />
         {/* The one fact the board can't tell you: how long this listing has left on the radar. */}
         <span
-          className="shrink-0 font-mono text-[10px] text-ink-faint tabular-nums"
+          className="shrink-0 font-mono text-2xs text-ink-faint tabular-nums"
           aria-label={t('a11y.timeRemaining')}
         >
           {formatCountdown(remainingMs)}
@@ -164,7 +164,7 @@ function UnderpricedCard({ card, now }: { card: UnderpricedListingCard; now: num
 
       {card.completesSet ? (
         <span
-          className="w-fit rounded bg-accent-purple/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-purple tabular-nums"
+          className="w-fit rounded bg-accent-purple/15 px-1.5 py-0.5 font-mono text-2xs font-semibold text-accent-purple tabular-nums"
           title={t('up.ownParts', {
             owned: card.completesSet.ownedDistinct,
             needed: card.completesSet.neededDistinct,
@@ -180,22 +180,22 @@ function UnderpricedCard({ card, now }: { card: UnderpricedListingCard; now: num
 
       <div className="flex items-baseline gap-2">
         <span className="font-mono text-sm font-bold text-ink tabular-nums">{buyPrice}p</span>
-        <span className="font-mono text-[11px] font-semibold text-accent-green tabular-nums">
+        <span className="font-mono text-xs font-semibold text-accent-green tabular-nums">
           −{Math.round(card.pctBelow)}%
         </span>
         <span className="min-w-0 flex-1" />
-        <span className="font-mono text-[10px] text-ink-faint tabular-nums">
+        <span className="font-mono text-2xs text-ink-faint tabular-nums">
           {t('wl.usualEntry')} {Math.round(card.recommendedPrice)}p
         </span>
       </div>
 
-      <div className="truncate text-[11px] text-ink-dim">{card.username}</div>
+      <div className="truncate text-xs text-ink-dim">{card.username}</div>
 
       {/* The seller edited their price after we surfaced this. Shown on the card itself — a
           toast alone is too easy to miss before whispering. */}
       {card.repricedFrom ? (
         <div
-          className="flex flex-wrap items-baseline gap-x-2 font-mono text-[10px] text-accent-red tabular-nums"
+          className="flex flex-wrap items-baseline gap-x-2 font-mono text-2xs text-accent-red tabular-nums"
           role="status"
         >
           <span className="font-semibold">{t('up.priceChanged')}</span>
@@ -211,14 +211,14 @@ function UnderpricedCard({ card, now }: { card: UnderpricedListingCard; now: num
 
       <div className="mt-0.5 flex items-center gap-1.5">
         {card.status === 'gone' ? (
-          <span className="text-[11px] text-ink-faint">{t('wl.noLongerListed')}</span>
+          <span className="text-xs text-ink-faint">{t('wl.noLongerListed')}</span>
         ) : card.status === 'overpriced' ? (
-          <span className="text-[11px] text-ink-faint">{t('up.noLongerUnderpriced')}</span>
+          <span className="text-xs text-ink-faint">{t('up.noLongerUnderpriced')}</span>
         ) : card.status === 'verified' ? (
           <Button
             variant="secondary"
             size="sm"
-            className="h-7 border-line px-2.5 text-[11px] font-semibold"
+            className="h-7 border-line px-2.5 text-xs font-semibold"
             onClick={() => void handleCopyAgain()}
           >
             <i className="ti ti-copy" aria-hidden="true" />
@@ -228,7 +228,7 @@ function UnderpricedCard({ card, now }: { card: UnderpricedListingCard; now: num
           <Button
             variant="secondary"
             size="sm"
-            className="h-7 border-line px-2.5 text-[11px] font-semibold"
+            className="h-7 border-line px-2.5 text-xs font-semibold"
             disabled={card.status === 'verifying' || !card.userSlug}
             onClick={() => void handleVerify()}
           >
@@ -304,7 +304,7 @@ export function UnderpricedListingsPanel() {
         <PanelTitle variant="heading">{t('up.title')}</PanelTitle>
         {/* Throughput, not decoration: it is how you tell a quiet market from a dead
             subscription. */}
-        <span className="shrink-0 font-mono text-[10px] text-ink-faint tabular-nums">
+        <span className="shrink-0 font-mono text-2xs text-ink-faint tabular-nums">
           {t('up.radarStats', {
             scanned: stats.scannedCount.toLocaleString(),
             tracked: stats.trackedItems.toLocaleString(),

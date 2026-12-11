@@ -23,7 +23,7 @@ import { formatShortLocalDateTime } from '../../lib/dateTime';
 
 const AGGRESSIVENESS: SmartAggressiveness[] = ['conservative', 'balanced', 'aggressive'];
 
-const FIELD_LABEL = 'font-mono text-[10px] tracking-[0.08em] text-ink-dim uppercase';
+const FIELD_LABEL = 'font-mono text-xs text-ink-dim';
 
 function reasonLabel(t: ReturnType<typeof useTranslation>['t'], code: string): string {
   const key = `smart.reason.${code}` as Parameters<typeof t>[0];
@@ -103,7 +103,7 @@ export function StrategyPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-1">
                   <PanelTitle variant="heading">{t('smart.title')}</PanelTitle>
-                  <p className="text-[11px] leading-relaxed text-ink-dim">{t('smart.desc')}</p>
+                  <p className="text-xs leading-relaxed text-ink-dim">{t('smart.desc')}</p>
                 </div>
                 <label className="flex shrink-0 cursor-pointer items-center gap-2">
                   <Switch
@@ -121,7 +121,7 @@ export function StrategyPage() {
               {/* Only when it is actually live: this states that real prices are being changed on
                   Warframe.Market, which is not a thing to say speculatively. */}
               {form.enabled ? (
-                <p className="flex items-center gap-2 rounded-md border border-accent-green/25 bg-accent-green/8 px-2.5 py-2 text-[11px] text-accent-green">
+                <p className="flex items-center gap-2 rounded-md border border-accent-green/25 bg-accent-green/8 px-2.5 py-2 text-xs text-accent-green">
                   <i className="ti ti-bolt shrink-0 text-sm" aria-hidden="true" />
                   {t('smart.liveBody')}
                 </p>
@@ -129,7 +129,7 @@ export function StrategyPage() {
 
               <div className="flex flex-col gap-1.5">
                 <span className={FIELD_LABEL}>{t('smart.aggressiveness')}</span>
-                <span className="text-[11px] leading-relaxed text-ink-dim">
+                <span className="text-xs leading-relaxed text-ink-dim">
                   {t('smart.aggressivenessHelp')}
                 </span>
                 {/* The segmented group — the app's one treatment for "pick one of N". */}
@@ -142,11 +142,11 @@ export function StrategyPage() {
                       static
                       aria-pressed={form.aggressiveness === level}
                       onClick={() => patch('aggressiveness', level)}
-                      className={`h-7 rounded-sm px-2.5 text-[11px] ${
-                        form.aggressiveness === level
-                          ? 'bg-bg-elevated text-ink'
-                          : 'text-ink-dim hover:text-ink'
-                      }`}
+                      className={`h-7 rounded-sm px-2.5 text-xs ${
+ form.aggressiveness === level
+ ? 'bg-bg-elevated text-ink'
+ : 'text-ink-dim hover:text-ink'
+ }`}
                     >
                       {t(`smart.agg.${level}` as Parameters<typeof t>[0])}
                     </Button>
@@ -179,12 +179,12 @@ export function StrategyPage() {
               </div>
 
               {settingsError ? (
-                <p role="alert" className="rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-[11px] text-accent-red">
+                <p role="alert" className="rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-xs text-accent-red">
                   {settingsError}
                 </p>
               ) : null}
               {saved && !settingsError ? (
-                <p className="rounded-md border border-accent-green/25 bg-accent-green/8 px-2.5 py-2 text-[11px] text-accent-green">
+                <p className="rounded-md border border-accent-green/25 bg-accent-green/8 px-2.5 py-2 text-xs text-accent-green">
                   {t('strategy.saved')}
                 </p>
               ) : null}
@@ -204,7 +204,7 @@ export function StrategyPage() {
                   <span className="text-xs font-semibold text-accent-amber">
                     {t('smart.stuckTitle', { count: String(impact.stuck.length) })}
                   </span>
-                  <span className="text-[11px] leading-relaxed text-ink-dim">
+                  <span className="text-xs leading-relaxed text-ink-dim">
                     {t('smart.stuckSub')}
                   </span>
                 </div>
@@ -215,10 +215,10 @@ export function StrategyPage() {
                       className="flex min-w-0 items-center gap-2 rounded-md border border-line bg-bg-base px-2.5 py-1.5"
                     >
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <strong className="truncate text-[11px] text-ink">
+                        <strong className="truncate text-xs text-ink">
                           {entry.itemName || entry.slug}
                         </strong>
-                        <span className="truncate text-[10px] text-ink-dim">
+                        <span className="truncate text-2xs text-ink-dim">
                           {t('smart.stuckFailures', { count: String(entry.failures) })}
                           {entry.lastReason ? ` · ${entry.lastReason}` : ''}
                         </span>
@@ -226,7 +226,7 @@ export function StrategyPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-7 shrink-0 px-2 text-[11px]"
+                        className="h-7 shrink-0 px-2 text-xs"
                         onClick={() => {
                           void clearSmartManageFailures(entry.wfmId, entry.variantKey)
                             .then(refreshLog)
@@ -245,7 +245,7 @@ export function StrategyPage() {
               <Panel className="gap-3 p-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <PanelTitle variant="heading">{t('smart.impactTitle')}</PanelTitle>
-                  <span className="font-mono text-[10px] tabular-nums text-ink-dim">
+                  <span className="font-mono text-2xs tabular-nums text-ink-dim">
                     {t('smart.impactSub', { count: String(impact.sampleCount) })}
                   </span>
                 </div>
@@ -267,7 +267,7 @@ export function StrategyPage() {
                 </MetricGrid>
                 {/* What the figures are measured against — a profit number with no baseline
                     stated is not a claim anyone can check. */}
-                <p className="text-[10px] leading-relaxed text-ink-dim">{t('smart.impactNote')}</p>
+                <p className="text-2xs leading-relaxed text-ink-dim">{t('smart.impactNote')}</p>
               </Panel>
             ) : null}
           </div>
@@ -275,7 +275,7 @@ export function StrategyPage() {
           <Panel className="gap-0">
             <PanelHeader className="px-4">
               <PanelTitle variant="heading">{t('smart.activity')}</PanelTitle>
-              <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={refreshLog}>
+              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={refreshLog}>
                 <i className="ti ti-refresh" aria-hidden="true" />
                 {t('common.refresh')}
               </Button>
@@ -307,13 +307,13 @@ export function StrategyPage() {
                         {/* Direction as a coloured glyph: raised is green, trimmed is red, held
                             is neutral — the accents' own meanings, not a decorative palette. */}
                         <span
-                          className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] ${
-                            !changed
-                              ? 'bg-bg-elevated text-ink-faint'
-                              : raised
-                                ? 'bg-accent-green/15 text-accent-green'
-                                : 'bg-accent-red/15 text-accent-red'
-                          }`}
+                          className={`grid size-5 shrink-0 place-items-center rounded-full text-xs ${
+ !changed
+ ? 'bg-bg-elevated text-ink-faint'
+ : raised
+ ? 'bg-accent-green/15 text-accent-green'
+ : 'bg-accent-red/15 text-accent-red'
+ }`}
                           aria-hidden="true"
                         >
                           <i
@@ -321,14 +321,14 @@ export function StrategyPage() {
                           />
                         </span>
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="truncate text-[11px] text-ink capitalize">
+                          <span className="truncate text-xs text-ink capitalize">
                             {entry.slug.replace(/_/g, ' ')}
                           </span>
-                          <span className="truncate text-[10px] text-ink-dim">
+                          <span className="truncate text-2xs text-ink-dim">
                             {reasonLabel(t, entry.reasonCode)}
                           </span>
                         </span>
-                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-dim">
+                        <span className="shrink-0 font-mono text-xs tabular-nums text-ink-dim">
                           {changed ? (
                             <>
                               {formatPlatinumValue(entry.oldPrice)} →{' '}
@@ -345,7 +345,7 @@ export function StrategyPage() {
                         <MarketChip tone={tag.tone === 'muted' ? 'neutral' : tag.tone}>
                           {tag.label}
                         </MarketChip>
-                        <span className="shrink-0 font-mono text-[9px] tabular-nums text-ink-faint">
+                        <span className="shrink-0 font-mono text-2xs tabular-nums text-ink-faint">
                           {formatShortLocalDateTime(entry.at)}
                         </span>
                       </div>

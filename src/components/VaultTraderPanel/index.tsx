@@ -72,15 +72,15 @@ export function VaultTraderPanel() {
               absent — a dash would imply a reading was attempted and failed, when most accounts
               simply hold none of a currency that costs real money. */}
           {regalAya !== null ? (
-            <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-ink">
+            <span className="flex items-center gap-1 font-mono text-xs tabular-nums text-ink">
               <img src={walletIcons.regalAya} alt="" className="size-3.5" />
               {new Intl.NumberFormat().format(regalAya)}
             </span>
           ) : null}
           <span
-            className={`font-mono text-[11px] font-semibold ${
-              active ? 'text-accent-green' : 'text-ink-dim'
-            }`}
+            className={`font-mono text-xs font-semibold ${
+ active ? 'text-accent-green' : 'text-ink-dim'
+ }`}
           >
             {active ? t('evt.active') : t('evt.away')}
           </span>
@@ -88,7 +88,7 @@ export function VaultTraderPanel() {
       }
       bodyClassName="flex flex-col gap-2 p-2"
     >
-      <span className="px-1 text-[11px] text-ink-dim">
+      <span className="px-1 text-xs text-ink-dim">
         {active
           ? [
               location,
@@ -105,7 +105,7 @@ export function VaultTraderPanel() {
         <div className="flex flex-col gap-2">
           {familyGroups.map((group) => (
             <div key={group.family} className="flex min-w-0 flex-col">
-              <span className="px-1 py-1 font-mono text-[9px] font-semibold tracking-[0.1em] text-ink-dim uppercase">
+              <span className="px-1 py-1 font-mono text-xs font-semibold text-ink-dim">
                 {group.family === 'warframe'
                   ? t('evt.vaultTraderFamilyWarframes')
                   : group.family === 'weapon'

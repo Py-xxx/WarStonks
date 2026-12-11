@@ -46,17 +46,17 @@ function AlertSection({
   return (
     <section className="flex flex-col gap-1.5 border-b border-line px-3 py-2.5 last:border-b-0">
       <div className="flex items-center gap-2">
-        <span className="font-mono text-[9px] font-bold tracking-[0.07em] text-ink-dim uppercase">
+        <span className="font-mono text-xs font-bold text-ink-dim">
           {title}
         </span>
-        <span className="font-mono text-[10px] text-ink-faint tabular-nums">{count}</span>
+        <span className="font-mono text-2xs text-ink-faint tabular-nums">{count}</span>
         {onClear && clearLabel ? (
           <Button
             variant="ghost"
             size="sm"
             static
             onClick={onClear}
-            className="ml-auto h-6 px-1.5 text-[11px] text-ink-dim hover:text-ink"
+            className="ml-auto h-6 px-1.5 text-xs text-ink-dim hover:text-ink"
           >
             {clearLabel}
           </Button>
@@ -112,12 +112,12 @@ function AlertRow({
               onClick={onDismiss}
               className="-my-1 -mr-1 size-7 shrink-0 text-ink-faint hover:text-ink"
             >
-              <i className="ti ti-x text-[13px]" aria-hidden="true" />
+              <i className="ti ti-x text-sm" aria-hidden="true" />
             </Button>
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2 font-mono text-[10px] text-ink-faint tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-2 font-mono text-2xs text-ink-faint tabular-nums">
           {meta
             .filter((entry): entry is string => Boolean(entry))
             .map((entry, index) => (
@@ -125,7 +125,7 @@ function AlertRow({
             ))}
         </div>
 
-        {detail ? <p className="text-[11px] text-ink-dim">{detail}</p> : null}
+        {detail ? <p className="text-xs text-ink-dim">{detail}</p> : null}
 
         {actions ? <div className="mt-0.5 flex flex-wrap items-center gap-1">{actions}</div> : null}
       </div>
@@ -149,7 +149,7 @@ function AlertAction({
       size="sm"
       disabled={disabled}
       onClick={onClick}
-      className="h-6 border-line px-2 text-[11px]"
+      className="h-6 border-line px-2 text-xs"
     >
       {children}
     </Button>
@@ -188,12 +188,12 @@ export function AlertsPanel() {
   const notices = (
     <>
       {purchaseSuccess ? (
-        <div className="border-b border-line bg-accent-green/[0.08] px-3 py-2 text-[11px] text-accent-green">
+        <div className="border-b border-line bg-accent-green/[0.08] px-3 py-2 text-xs text-accent-green">
           {purchaseSuccess}
         </div>
       ) : null}
       {actionError ? (
-        <div className="border-b border-line bg-accent-red/[0.06] px-3 py-2 text-[11px] text-accent-red">
+        <div className="border-b border-line bg-accent-red/[0.06] px-3 py-2 text-xs text-accent-red">
           {actionError}
         </div>
       ) : null}

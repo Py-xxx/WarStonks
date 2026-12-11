@@ -76,7 +76,7 @@ export function FlashSalesPanel() {
                     <EventTag tone="green">-{sale.discount}%</EventTag>
                   ) : null}
                   {sale.premiumOverride !== null ? (
-                    <span className="font-mono text-[11px] tabular-nums text-ink">
+                    <span className="font-mono text-xs tabular-nums text-ink">
                       {sale.premiumOverride}p
                     </span>
                   ) : null}

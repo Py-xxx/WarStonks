@@ -62,7 +62,7 @@ export function WatchlistPurchaseModal({
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{t('wl.markAsBought')}</DialogTitle>
-          <DialogDescription className="text-[11px] leading-relaxed text-ink-soft">
+          <DialogDescription className="text-xs leading-relaxed text-ink-soft">
             {t('wl.purchaseCopy', { item: itemName })}
           </DialogDescription>
         </DialogHeader>
@@ -70,7 +70,7 @@ export function WatchlistPurchaseModal({
         <div className="grid grid-cols-2 gap-3">
           <div className="flex min-w-0 flex-col gap-1.5">
             <label
-              className="font-mono text-[10px] tracking-[0.08em] text-ink-dim uppercase"
+              className="font-mono text-xs text-ink-dim"
               htmlFor="watchlist-purchase-price"
             >
               {t('wl.boughtPrice')}
@@ -92,7 +92,7 @@ export function WatchlistPurchaseModal({
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
             <label
-              className="font-mono text-[10px] tracking-[0.08em] text-ink-dim uppercase"
+              className="font-mono text-xs text-ink-dim"
               htmlFor="watchlist-purchase-quantity"
             >
               {t('wl.boughtQuantity')}
@@ -114,13 +114,13 @@ export function WatchlistPurchaseModal({
               }}
             />
             {cap > 1 ? (
-              <span className="text-[10px] text-ink-dim">{t('wl.ofOutstanding', { n: cap })}</span>
+              <span className="text-2xs text-ink-dim">{t('wl.ofOutstanding', { n: cap })}</span>
             ) : null}
           </div>
         </div>
 
         {errorMessage ? (
-          <p role="alert" className="text-[11px] leading-relaxed text-accent-red">
+          <p role="alert" className="text-xs leading-relaxed text-accent-red">
             {errorMessage}
           </p>
         ) : null}

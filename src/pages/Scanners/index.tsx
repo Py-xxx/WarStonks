@@ -564,7 +564,7 @@ export function ScannersPage() {
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex cursor-pointer items-center gap-2" title={t('scan.autoScanHelp')}>
-              <span className="text-[11px] text-ink-dim">{t('scan.autoScan')}</span>
+              <span className="text-xs text-ink-dim">{t('scan.autoScan')}</span>
               <Switch
                 tone="positive"
                 checked={autoScanEnabled}
@@ -580,21 +580,21 @@ export function ScannersPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="font-mono text-[10px] tracking-[0.04em] text-ink-dim tabular-nums hover:text-ink"
+                    className="font-mono text-2xs text-ink-dim tabular-nums hover:text-ink"
                     title={lastScanTitle ?? undefined}
                   />
                 }
               >
                 {lastScanLabel}
-                <i className="ti ti-chevron-down text-[11px]" aria-hidden="true" />
+                <i className="ti ti-chevron-down text-xs" aria-hidden="true" />
               </PopoverTrigger>
               <PopoverContent side="bottom" align="end" className="flex w-72 flex-col gap-3 p-3">
                 <div className="flex flex-col gap-1.5">
                   {lastScanTitle ? (
-                    <span className="font-mono text-[10px] text-ink-dim tabular-nums">{lastScanTitle}</span>
+                    <span className="font-mono text-2xs text-ink-dim tabular-nums">{lastScanTitle}</span>
                   ) : null}
                   {arbitrage ? (
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] tabular-nums text-ink-dim">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-2xs tabular-nums text-ink-dim">
                       {(
                         [
                           [arbitrage.scannedSetCount, t('scan.sets')],
@@ -610,7 +610,7 @@ export function ScannersPage() {
                   ) : null}
                 </div>
                 <div className="flex flex-col gap-1.5 border-t border-line pt-3">
-                  <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                  <span className="font-mono text-xs text-ink-dim">
                     {t('scan.priceHistory')}
                   </span>
                   <PriceHistoryFacts />
@@ -652,11 +652,11 @@ export function ScannersPage() {
             {showInlineScannerNotice && scannerError ? (
               <p
                 role="alert"
-                className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
-                  scannerError.tone === 'warning'
-                    ? 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
-                    : 'border-accent-red/25 bg-accent-red/8 text-accent-red'
-                }`}
+                className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-xs leading-relaxed ${
+ scannerError.tone === 'warning'
+ ? 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
+ : 'border-accent-red/25 bg-accent-red/8 text-accent-red'
+ }`}
               >
                 <i className="ti ti-alert-triangle mt-px shrink-0 text-sm" aria-hidden="true" />
                 <span className="min-w-0 flex-1">{scannerError.message}</span>
@@ -666,7 +666,7 @@ export function ScannersPage() {
                     size="sm"
                     static
                     onClick={scannerErrorAction.onClick}
-                    className="-my-0.5 h-5 shrink-0 px-1.5 text-[10px] text-current hover:bg-white/10 hover:text-current"
+                    className="-my-0.5 h-5 shrink-0 px-1.5 text-2xs text-current hover:bg-white/10 hover:text-current"
                   >
                     {scannerErrorAction.label}
                   </Button>
@@ -687,7 +687,7 @@ export function ScannersPage() {
                     onChange={setArbitrageSearch}
                   />
                   <label className="flex shrink-0 items-center gap-1.5">
-                    <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                    <span className="font-mono text-xs text-ink-dim">
                       {t('card.sort')}
                     </span>
                     <Select
@@ -703,7 +703,7 @@ export function ScannersPage() {
                     </Select>
                   </label>
                   {scannerStateLoaded ? (
-                    <span className="ml-auto font-mono text-[10px] text-ink-dim tabular-nums">
+                    <span className="ml-auto font-mono text-2xs text-ink-dim tabular-nums">
                       {t('scan.setsRankedBy', {
                         n: arbitrageResults.length,
                         sort: t(ARBITRAGE_SORT_LABEL[arbitrageSort]),
@@ -750,7 +750,7 @@ export function ScannersPage() {
                     onChange={setRelicSearch}
                   />
                   <label className="flex shrink-0 items-center gap-1.5">
-                    <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                    <span className="font-mono text-xs text-ink-dim">
                       {t('scan.refinement')}
                     </span>
                     <Select
@@ -768,7 +768,7 @@ export function ScannersPage() {
                     </Select>
                   </label>
                   <label className="flex shrink-0 items-center gap-1.5">
-                    <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+                    <span className="font-mono text-xs text-ink-dim">
                       {t('card.sort')}
                     </span>
                     <Select
@@ -787,7 +787,7 @@ export function ScannersPage() {
                       it could filter by. */}
                   {relicsKnown ? (
                     <label className="flex shrink-0 cursor-pointer items-center gap-2">
-                      <span className="text-[11px] text-ink-dim">{t('scan.ownedOnly')}</span>
+                      <span className="text-xs text-ink-dim">{t('scan.ownedOnly')}</span>
                       <Switch
                         tone="positive"
                         checked={showOnlyOwned}
@@ -797,7 +797,7 @@ export function ScannersPage() {
                     </label>
                   ) : null}
                   <label className="flex shrink-0 cursor-pointer items-center gap-2">
-                    <span className="text-[11px] text-ink-dim">{t('scan.unvaultedOnly')}</span>
+                    <span className="text-xs text-ink-dim">{t('scan.unvaultedOnly')}</span>
                     <Switch
                       tone="positive"
                       checked={showOnlyUnvaulted}
@@ -806,7 +806,7 @@ export function ScannersPage() {
                     />
                   </label>
                   {scannerStateLoaded ? (
-                    <span className="ml-auto font-mono text-[10px] text-ink-dim tabular-nums">
+                    <span className="ml-auto font-mono text-2xs text-ink-dim tabular-nums">
                       {t('scan.relicsRankedBy', {
                         n: relicResults.length,
                         sort: t(RELIC_SORT_LABEL[relicSort]),

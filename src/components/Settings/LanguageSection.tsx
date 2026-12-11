@@ -80,7 +80,7 @@ export function LanguageSwitchOverlay({
         })}
       </span>
       {applyingPack ? (
-        <span className="text-[11px] text-ink-dim">
+        <span className="text-xs text-ink-dim">
           {translate(target, 'langpanel.applyingPack')}
         </span>
       ) : null}

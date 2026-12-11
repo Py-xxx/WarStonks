@@ -95,7 +95,7 @@ function ScoreGauge({ score, tone }: { score: number | null; tone: string }) {
           />
         ) : null}
       </svg>
-      <span className="absolute font-mono text-[11px] font-bold tabular-nums">
+      <span className="absolute font-mono text-xs font-bold tabular-nums">
         {score === null ? '—' : score}
       </span>
     </span>
@@ -127,7 +127,7 @@ function HealthEtaBars({
 
   const row = (label: string, hours: number, tone: string) => (
     <div className="flex items-center gap-2">
-      <span className="w-16 shrink-0 font-mono text-[10px] text-ink-dim tabular-nums">{label}</span>
+      <span className="w-16 shrink-0 font-mono text-2xs text-ink-dim tabular-nums">{label}</span>
       <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-bg-base">
         <span
           className={`block h-full rounded-full ${tone === 'green' ? 'bg-accent-green' : tone === 'red' ? 'bg-accent-red' : 'bg-accent-amber'}`}
@@ -135,7 +135,7 @@ function HealthEtaBars({
         />
       </span>
       <span
-        className={`w-10 shrink-0 text-right font-mono text-[10px] font-semibold tabular-nums ${TONE_TEXT[tone]}`}
+        className={`w-10 shrink-0 text-right font-mono text-2xs font-semibold tabular-nums ${TONE_TEXT[tone]}`}
       >
         {formatEtaHours(hours)}
       </span>
@@ -144,7 +144,7 @@ function HealthEtaBars({
 
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-line bg-bg-base p-2">
-      <div className="flex items-center justify-between font-mono text-[9px] tracking-[0.06em] text-ink-faint uppercase">
+      <div className="flex items-center justify-between font-mono text-xs text-ink-faint">
         <span>{t('trades.health.timeToSell')}</span>
         <span>{t('trades.health.faster')}</span>
       </div>
@@ -174,11 +174,11 @@ function Fact({
 }) {
   return (
     <span className="flex items-baseline gap-1" title={title}>
-      <span className="font-mono text-[9px] tracking-[0.06em] text-ink-faint uppercase">
+      <span className="font-mono text-xs text-ink-faint">
         {label}
       </span>
       <span
-        className={`font-mono text-[11px] font-semibold tabular-nums ${tone ? TONE_TEXT[tone] : 'text-ink'}`}
+        className={`font-mono text-xs font-semibold tabular-nums ${tone ? TONE_TEXT[tone] : 'text-ink'}`}
       >
         {value}
       </span>
@@ -218,7 +218,7 @@ function HealthCard({
       size="sm"
       disabled={applyPending}
       onClick={() => onApply(order)}
-      className={`h-7 border text-[11px] font-semibold ${TONE_CHIP[tone]} border-current/30 hover:opacity-85`}
+      className={`h-7 border text-xs font-semibold ${TONE_CHIP[tone]} border-current/30 hover:opacity-85`}
     >
       <i className="ti ti-bolt" aria-hidden="true" />
       {applyPending
@@ -228,7 +228,7 @@ function HealthCard({
   ) : health ? (
     // A hold recommendation is still a recommendation — never let a listing look unadvised.
     <span
-      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold ${TONE_CHIP[toneKey(health.actionTone)]}`}
+      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ${TONE_CHIP[toneKey(health.actionTone)]}`}
     >
       <i className="ti ti-player-pause" aria-hidden="true" />
       {tHealth(t, health.actionLabel) || t('trades.health.noAction')}
@@ -258,27 +258,27 @@ function HealthCard({
             itemId={order.itemId}
             imagePath={order.imagePath}
           />
-          <span className={`shrink-0 font-mono text-[9px] font-bold tracking-[0.06em] uppercase ${TONE_TEXT[tone]}`}>
+          <span className={`shrink-0 font-mono text-xs font-bold ${TONE_TEXT[tone]}`}>
             {tHealth(t, health?.label) || t('trades.row.building')}
           </span>
           {health?.isPriceWar ? (
             <span
-              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${TONE_CHIP.red}`}
+              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-2xs font-semibold ${TONE_CHIP.red}`}
               title={t('trades.health.priceWarHint')}
             >
               <i className="ti ti-flame" aria-hidden="true" /> {t('trades.health.priceWar')}
             </span>
           ) : null}
           {health?.isOnlyVariantSeller ? (
-            <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${TONE_CHIP.blue}`}>
+            <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-2xs font-semibold ${TONE_CHIP.blue}`}>
               {t('trades.health.onlySeller')}
             </span>
           ) : null}
           {health && health.confidenceLevel !== 'high' ? (
             <span
-              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                health.confidenceLevel === 'low' ? TONE_CHIP.amber : TONE_CHIP.blue
-              }`}
+              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-2xs font-semibold ${
+ health.confidenceLevel === 'low' ? TONE_CHIP.amber : TONE_CHIP.blue
+ }`}
               title={t('trades.health.confidenceHint')}
             >
               {health.confidenceLabel}
@@ -286,7 +286,7 @@ function HealthCard({
           ) : null}
         </div>
 
-        <p className="text-[11px] text-ink-dim">
+        <p className="text-xs text-ink-dim">
           <span className="font-mono tabular-nums">
             {rankBit}×{order.quantity}
           </span>
@@ -334,11 +334,11 @@ function HealthCard({
 
             <div className="flex flex-wrap items-center gap-2">
               {action}
-              <Button variant="outline" size="sm" onClick={() => onEdit(order)} className="h-7 text-[11px]">
+              <Button variant="outline" size="sm" onClick={() => onEdit(order)} className="h-7 text-xs">
                 {t('trades.row.edit')}
               </Button>
               {health.wouldRealizeLoss && health.costBasis != null ? (
-                <span className="flex items-center gap-1 text-[10px] text-accent-red">
+                <span className="flex items-center gap-1 text-2xs text-accent-red">
                   <i className="ti ti-alert-triangle" aria-hidden="true" />
                   {t('trades.health.lossVsCost', {
                     plat: formatPlatinumValue(
@@ -351,7 +351,7 @@ function HealthCard({
 
             {health.scoreFactors.length > 0 ? (
               <details className="group">
-                <summary className="cursor-pointer list-none font-mono text-[10px] text-ink-dim tabular-nums hover:text-ink">
+                <summary className="cursor-pointer list-none font-mono text-2xs text-ink-dim tabular-nums hover:text-ink">
                   <i className="ti ti-chevron-right inline-block transition-transform duration-150 group-open:rotate-90" aria-hidden="true" />{' '}
                   {t('trades.health.scoreBreakdown')} — {health.score}/100 ·{' '}
                   {health.confidenceLabel.toLowerCase()}
@@ -360,9 +360,9 @@ function HealthCard({
                   {health.scoreFactors.map((factor, index) => (
                     <span
                       key={`${factor.label}-${index}`}
-                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
-                        factor.delta >= 0 ? TONE_CHIP.green : TONE_CHIP.red
-                      }`}
+                      className={`rounded px-1.5 py-0.5 font-mono text-2xs tabular-nums ${
+ factor.delta >= 0 ? TONE_CHIP.green : TONE_CHIP.red
+ }`}
                     >
                       {factor.label} {factor.delta >= 0 ? '+' : ''}
                       {factor.delta}
@@ -376,7 +376,7 @@ function HealthCard({
           <div className="flex flex-wrap items-center gap-2">
             {action}
             {!canApply ? (
-              <Button variant="outline" size="sm" onClick={() => onEdit(order)} className="h-7 text-[11px]">
+              <Button variant="outline" size="sm" onClick={() => onEdit(order)} className="h-7 text-xs">
                 {t('trades.row.edit')}
               </Button>
             ) : null}
@@ -463,7 +463,7 @@ export function HealthTab(props: HealthTabProps) {
         </PanelHeader>
 
         {props.errorMessage ? (
-          <div className="border-b border-line bg-accent-red/[0.06] px-3 py-2 text-[11px] text-accent-red">
+          <div className="border-b border-line bg-accent-red/[0.06] px-3 py-2 text-xs text-accent-red">
             {props.errorMessage}
           </div>
         ) : null}

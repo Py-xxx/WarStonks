@@ -103,15 +103,15 @@ export function VoidTraderPanel() {
       aside={
         <>
           {ducats !== null ? (
-            <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-ink">
+            <span className="flex items-center gap-1 font-mono text-xs tabular-nums text-ink">
               <img src={walletIcons.ducats} alt="" className="size-3.5" />
               {new Intl.NumberFormat().format(ducats)}
             </span>
           ) : null}
           <span
-            className={`font-mono text-[11px] font-semibold tabular-nums ${
-              isActive ? 'text-accent-green' : 'text-ink-dim'
-            }`}
+            className={`font-mono text-xs font-semibold tabular-nums ${
+ isActive ? 'text-accent-green' : 'text-ink-dim'
+ }`}
           >
             {nextCountdown}
           </span>
@@ -139,7 +139,7 @@ export function VoidTraderPanel() {
 
       {voidTrader && isActive ? (
         <div className="flex items-center justify-between gap-2 px-1">
-          <span className="min-w-0 truncate text-[11px] text-ink-dim">
+          <span className="min-w-0 truncate text-xs text-ink-dim">
             {voidTrader.character}
             {voidTrader.location ? ` · ${voidTrader.location}` : ''}
           </span>
@@ -150,7 +150,7 @@ export function VoidTraderPanel() {
             variant="ghost"
             size="sm"
             onClick={() => setActivePage('ducats')}
-            className="shrink-0 px-1.5 text-[11px]"
+            className="shrink-0 px-1.5 text-xs"
           >
             {t('evt.openDucats')}
             <i className="ti ti-chevron-right" aria-hidden="true" />
@@ -172,9 +172,9 @@ export function VoidTraderPanel() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSelectedCategory(category)}
-                  className={`h-6 rounded px-2 text-[10px] ${
-                    active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
-                  }`}
+                  className={`h-6 rounded px-2 text-2xs ${
+ active ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
+ }`}
                 >
                   {category === 'All'
                     ? t('evt.allWithCount', { n: voidTrader.inventory.length })
@@ -196,7 +196,7 @@ export function VoidTraderPanel() {
           <div className="flex flex-col gap-2">
             {visibleGroups.map((group) => (
               <div key={group.category} className="flex min-w-0 flex-col">
-                <span className="px-1 py-1 font-mono text-[9px] font-semibold tracking-[0.1em] text-ink-dim uppercase">
+                <span className="px-1 py-1 font-mono text-xs font-semibold text-ink-dim">
                   {group.label} · {group.items.length}
                 </span>
                 {group.items.map((item) => {
@@ -223,7 +223,7 @@ export function VoidTraderPanel() {
                                 them — beside a green exit price a green marker would read as a
                                 profit claim. */}
                             <i
-                              className="ti ti-target shrink-0 text-[13px] text-ink-dim"
+                              className="ti ti-target shrink-0 text-sm text-ink-dim"
                               title={t('evt.onWatchlist')}
                               aria-label={t('evt.onWatchlist')}
                             />

@@ -61,7 +61,7 @@ function SummaryCard({
 }) {
   return (
     <Panel className="min-w-0 gap-2 p-3">
-      <span className="font-mono text-[9px] font-semibold tracking-[0.1em] text-ink-dim uppercase">
+      <span className="font-mono text-xs font-semibold text-ink-dim">
         {eyebrow}
       </span>
       <span
@@ -75,13 +75,13 @@ function SummaryCard({
       >
         {headline}
       </span>
-      {detail ? <span className="text-[10px] leading-relaxed text-ink-dim">{detail}</span> : null}
+      {detail ? <span className="text-2xs leading-relaxed text-ink-dim">{detail}</span> : null}
       {children}
       <Button
         variant="ghost"
         size="sm"
         static
-        className="mt-auto h-6 self-start px-1.5 text-[10px] text-ink-dim hover:text-ink"
+        className="mt-auto h-6 self-start px-1.5 text-2xs text-ink-dim hover:text-ink"
         onClick={onAction}
       >
         {actionLabel}
@@ -168,7 +168,7 @@ export function EventsOverview({ onNavigate }: { onNavigate: (tab: EventsSubTab)
             onAction={() => onNavigate('vendors')}
           >
             {baroActive && voidTrader ? (
-              <span className="font-mono text-[11px] tabular-nums text-ink">
+              <span className="font-mono text-xs tabular-nums text-ink">
                 {t('evt.itemsCount', { n: voidTrader.inventory.length })}
               </span>
             ) : null}
@@ -197,7 +197,7 @@ export function EventsOverview({ onNavigate }: { onNavigate: (tab: EventsSubTab)
             onAction={() => onNavigate('vendors')}
           >
             {varzia?.active && varzia.tradeableItems.length > 0 ? (
-              <span className="font-mono text-[11px] tabular-nums text-ink">
+              <span className="font-mono text-xs tabular-nums text-ink">
                 {t('evt.itemsCount', { n: varzia.tradeableItems.length })}
               </span>
             ) : null}
@@ -219,7 +219,7 @@ export function EventsOverview({ onNavigate }: { onNavigate: (tab: EventsSubTab)
             onAction={() => onNavigate('progression')}
           >
             {teshinCost !== null ? (
-              <span className="font-mono text-[11px] tabular-nums text-ink">
+              <span className="font-mono text-xs tabular-nums text-ink">
                 {t('evt.steelEssenceSuffix', { n: teshinCost })}
               </span>
             ) : null}
@@ -249,11 +249,11 @@ export function EventsOverview({ onNavigate }: { onNavigate: (tab: EventsSubTab)
                     key={index}
                     className="flex min-w-0 items-baseline justify-between gap-2"
                   >
-                    <span className="truncate text-[10px] text-ink-soft">
+                    <span className="truncate text-2xs text-ink-soft">
                       {asString(challenge.title) ?? t('evt.nightwaveWeekly')}
                     </span>
                     {asNumber(challenge.reputation) !== null ? (
-                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-accent-green">
+                      <span className="shrink-0 font-mono text-2xs tabular-nums text-accent-green">
                         {(asNumber(challenge.reputation) ?? 0).toLocaleString()}
                       </span>
                     ) : null}

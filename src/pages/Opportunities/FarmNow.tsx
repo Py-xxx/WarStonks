@@ -103,7 +103,7 @@ function oddsTone(value: number | null): 'green' | 'neutral' | 'amber' {
 
 function SetLine({ part, localizeName }: { part: FarmPart; localizeName: (item: NamedItem) => string }) {
   return (
-    <span className="truncate text-[11px] text-ink-dim">
+    <span className="truncate text-xs text-ink-dim">
       {localizeName({ name: part.set.name, slug: part.set.slug })}{' '}
       <span className="font-mono text-ink-soft tabular-nums">
         {part.set.held}/{part.set.total}
@@ -155,7 +155,7 @@ function FarmPartCard({
         {part.relics.slice(0, RELIC_LINES).map((line) => (
           <div
             key={line.relic.slug}
-            className="grid grid-cols-[1fr_40px_76px_48px] items-baseline gap-2 font-mono text-[11px] tabular-nums"
+            className="grid grid-cols-[1fr_40px_76px_48px] items-baseline gap-2 font-mono text-xs tabular-nums"
           >
             <span className="truncate text-ink">{line.label}</span>
             <span className="text-ink-dim">×{line.count}</span>
@@ -227,7 +227,7 @@ function BuyOnlyRow({
         size="size-8"
       />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h3 className="truncate text-[13px] font-semibold text-ink">{localizeName(component)}</h3>
+        <h3 className="truncate text-sm font-semibold text-ink">{localizeName(component)}</h3>
         <SetLine part={part} localizeName={localizeName} />
       </div>
       <span className="shrink-0 font-mono text-sm font-bold text-ink tabular-nums">
@@ -384,7 +384,7 @@ export function FarmNow(props: FarmNowProps) {
       <div className="flex flex-wrap items-center gap-3">
           <div className="relative flex min-w-48 flex-[0_1_360px]">
             <i
-              className="ti ti-search pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-[13px] text-ink-faint"
+              className="ti ti-search pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-sm text-ink-faint"
               aria-hidden="true"
             />
             <Input
@@ -438,7 +438,7 @@ export function FarmNow(props: FarmNowProps) {
                     variant="ghost"
                     size="sm"
                     static
-                    className="h-8 w-full justify-start gap-2 rounded-none px-2 text-[11px]"
+                    className="h-8 w-full justify-start gap-2 rounded-none px-2 text-xs"
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
                       props.onSearchChange(suggestion.label);
@@ -446,17 +446,17 @@ export function FarmNow(props: FarmNowProps) {
                     }}
                   >
                     <span
-                      className={`shrink-0 rounded px-1 py-px font-mono text-[9px] font-semibold uppercase ${
-                        suggestion.kind === 'relic'
-                          ? 'bg-accent-blue/15 text-accent-blue'
-                          : 'bg-accent-purple/15 text-accent-purple'
-                      }`}
+                      className={`shrink-0 rounded px-1 py-px font-mono text-2xs font-semibold ${
+ suggestion.kind === 'relic'
+ ? 'bg-accent-blue/15 text-accent-blue'
+ : 'bg-accent-purple/15 text-accent-purple'
+ }`}
                     >
                       {suggestion.kind === 'relic' ? t('opp.relic') : t('opp.drop')}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-left">{suggestion.label}</span>
                     {suggestion.detail ? (
-                      <span className="shrink-0 font-mono text-[10px] text-ink-faint tabular-nums">
+                      <span className="shrink-0 font-mono text-2xs text-ink-faint tabular-nums">
                         {suggestion.detail}
                       </span>
                     ) : null}
@@ -467,7 +467,7 @@ export function FarmNow(props: FarmNowProps) {
           </div>
 
           <label className="flex shrink-0 items-center gap-1.5">
-            <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+            <span className="font-mono text-xs text-ink-dim">
               {t('card.sort')}
             </span>
             <Select
@@ -487,9 +487,9 @@ export function FarmNow(props: FarmNowProps) {
           <span className="ml-auto flex items-center gap-3">
             {/* The relic inventory refreshing is its own fact, shown only while it happens. */}
             {props.relicsRefreshing ? (
-              <span className="font-mono text-[10px] text-ink-dim">{t('opp.refreshingRelics')}</span>
+              <span className="font-mono text-2xs text-ink-dim">{t('opp.refreshingRelics')}</span>
             ) : null}
-            <span className="font-mono text-[10px] text-ink-dim tabular-nums">
+            <span className="font-mono text-2xs text-ink-dim tabular-nums">
               {t('opp.youOwnRelics', { n: props.ownedRelicTotal })} ·{' '}
               {props.lastScan
                 ? t('opp.lastScanElapsed', { time: formatElapsedTime(props.lastScan) })
@@ -506,7 +506,7 @@ export function FarmNow(props: FarmNowProps) {
         <p
           role="alert"
           className={cn(
-            'rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-[11px] text-accent-red',
+            'rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-xs text-accent-red',
           )}
         >
           {props.errorMessage}

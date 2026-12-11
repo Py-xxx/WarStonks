@@ -59,7 +59,7 @@ function RailRow({
       {lead}
       <div className="min-w-0 flex-1">
         <div className="truncate text-xs font-medium">{name}</div>
-        {meta ? <div className="mt-0.5 truncate text-[10px] text-ink-dim">{meta}</div> : null}
+        {meta ? <div className="mt-0.5 truncate text-2xs text-ink-dim">{meta}</div> : null}
       </div>
       <span className={`shrink-0 font-mono text-xs font-bold tabular-nums ${toneClass}`}>
         {value}
@@ -228,7 +228,7 @@ export function HomeRail() {
                   {held.slice(0, 3).map((relic) => (
                     <span
                       key={relic.code}
-                      className="rounded border border-line-strong bg-bg-elevated px-1.5 font-mono text-[10px] font-semibold text-ink-soft tabular-nums"
+                      className="rounded border border-line-strong bg-bg-elevated px-1.5 font-mono text-2xs font-semibold text-ink-soft tabular-nums"
                     >
                       {relic.code} ×{relic.total}
                     </span>
