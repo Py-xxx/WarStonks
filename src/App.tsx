@@ -12,6 +12,7 @@ import { MarketPage } from './pages/Market';
 import { EventsPage } from './pages/Events';
 import { ScannersPage } from './pages/Scanners';
 import { OpportunitiesPage } from './pages/Opportunities';
+import { DucatsPage } from './pages/Ducats';
 import { TradesPage } from './pages/Trades';
 import { PortfolioPage } from './pages/Portfolio';
 import { StrategyPage } from './pages/Strategy';
@@ -92,6 +93,7 @@ function PageRouter() {
     case 'scanners':      return <ScannersPage />;
     case 'opportunities': return <OpportunitiesPage key="opportunities" />;
     case 'inventory':     return <OpportunitiesPage key="inventory" mode="inventory" />;
+    case 'ducats':        return <DucatsPage />;
     case 'trades':        return <TradesPage />;
     case 'portfolio':     return <PortfolioPage />;
     case 'strategy':      return <StrategyPage />;

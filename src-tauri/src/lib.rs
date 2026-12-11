@@ -1,6 +1,7 @@
 mod alecaframe;
 mod commands;
 mod data_transfer;
+mod ducats;
 mod ee_log;
 mod ee_log_shadow;
 mod error_log;
@@ -168,6 +169,7 @@ pub fn run() {
             market_observatory::get_arbitrage_scanner,
             market_observatory::get_arbitrage_scanner_state,
             market_observatory::get_set_completion_catalog,
+            ducats::get_ducat_board,
             market_observatory::get_set_completion_owned_items,
             market_observatory::set_set_completion_owned_item_quantity,
             market_observatory::apply_set_completion_screenshot_import_rows,

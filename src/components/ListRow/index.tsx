@@ -133,8 +133,9 @@ export function ListRow({
   aside?: React.ReactNode;
   /** `aria-label` for the chevron. The head button is labelled by its own contents. */
   toggleLabel: string;
-  /** A left edge in an accent, for rows that carry a status worth seeing before you read them. */
-  tone?: 'green' | 'amber';
+  /** A left edge in an accent, for rows that carry a status worth seeing before you read them.
+   *  `red` arrived with the Ducats page, whose rows carry a three-way verdict. */
+  tone?: 'green' | 'amber' | 'red';
   children: React.ReactNode;
 }) {
   const toneClass =
@@ -142,7 +143,9 @@ export function ListRow({
       ? 'border-l-[3px] border-l-accent-green'
       : tone === 'amber'
         ? 'border-l-[3px] border-l-accent-amber'
-        : '';
+        : tone === 'red'
+          ? 'border-l-[3px] border-l-accent-red'
+          : '';
 
   return (
     <article

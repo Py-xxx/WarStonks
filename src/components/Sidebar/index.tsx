@@ -81,6 +81,12 @@ const BoxIcon = () => (
     <line x1="12" y1="22.08" x2="12" y2="12" />
   </svg>
 );
+/** A coin: Baro takes ducats, and nothing else on the sidebar is round. */
+const CoinIcon = () => (
+  <svg {...ICON_PROPS}>
+    <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" />
+  </svg>
+);
 const BriefcaseIcon = () => (
   <svg {...ICON_PROPS}>
     <rect x="2" y="7" width="20" height="14" rx="2" />
@@ -134,6 +140,7 @@ const NAV_ITEMS: NavItemDef[] = [
   { id: 'scanners', icon: <ScanIcon />, accent: 'var(--color-accent-purple)' },
   { id: 'opportunities', icon: <ZapIcon />, accent: 'var(--color-accent-amber)' },
   { id: 'inventory', icon: <BoxIcon />, accent: 'var(--color-accent-green)' },
+  { id: 'ducats', icon: <CoinIcon />, accent: 'var(--color-accent-amber)' },
   { id: 'trades', icon: <ArrowsIcon />, accent: 'var(--color-accent-blue)' },
   { id: 'portfolio', icon: <BriefcaseIcon />, accent: 'var(--color-accent-purple)' },
   { id: 'strategy', icon: <GearIcon />, accent: 'var(--color-accent-blue)' },

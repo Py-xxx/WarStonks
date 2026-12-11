@@ -2394,6 +2394,45 @@ fn history_only_price_model(connection: &Connection, item_key: &str) -> Result<O
     Ok(build_price_model_from_rows(&rows_by_domain))
 }
 
+/// Buy and sell prices for one item, from data already on disk — never a network call.
+pub(crate) struct CachedItemPrices {
+    /// What a patient buyer pays (the scanner's recommended entry).
+    pub buy: Option<f64>,
+    /// What a patient seller receives (the scanner's recommended exit).
+    pub sell: Option<f64>,
+    /// True when the numbers come from live WFM statistics fetched within the scanner's
+    /// freshness window, false when they come from the relics.run daily backfill.
+    pub live: bool,
+}
+
+/// Picks the same source the arbitrage scanner would without fetching: live WFM statistics when
+/// a scan or Analysis fetched them recently, otherwise the 30-day relics.run history. Used by the
+/// Ducats board, which has to price every prime part at once and so cannot afford a WFM call each.
+pub(crate) fn cached_item_prices(
+    connection: &Connection,
+    item_key: &str,
+) -> Result<Option<CachedItemPrices>> {
+    let live_is_fresh =
+        statistics_cache_is_usable(connection, item_key, "base", AnalyticsDomainKey::ThirtyDays)?
+            && latest_statistics_fetch_timestamp(connection, item_key, "base")?
+                .map(|ts| (now_utc() - ts) < TimeDuration::hours(SCANNER_STATS_FRESHNESS_HOURS))
+                .unwrap_or(false);
+    if live_is_fresh {
+        if let Some(model) = build_statistics_price_model(connection, item_key, "base")? {
+            return Ok(Some(CachedItemPrices {
+                buy: model.recommended_entry_price,
+                sell: model.recommended_exit_price,
+                live: true,
+            }));
+        }
+    }
+    Ok(history_only_price_model(connection, item_key)?.map(|model| CachedItemPrices {
+        buy: model.recommended_entry_price,
+        sell: model.recommended_exit_price,
+        live: false,
+    }))
+}
+
 /// Populates the Set Completion Planner from the durable 30-day price-history backfill
 /// (WSHistory/relics.run) rather than requiring a completed arbitrage scan first. The scan
 /// exists to hunt for live opportunities and needs fresh orderbook data for that; the planner

@@ -6,6 +6,7 @@ export type PageId =
   | 'scanners'
   | 'opportunities'
   | 'inventory'
+  | 'ducats'
   | 'trades'
   | 'portfolio'
   | 'strategy'
@@ -1852,4 +1853,41 @@ export interface TradeComparison {
   /** Trades WFM saw that the parser missed — the number that gates the cutover. */
   wfmOnlyCount: number;
   unresolvedItemCount: number;
+}
+
+/** One set member on the Ducats board. See `src-tauri/src/ducats.rs`. */
+export interface DucatBoardPart {
+  itemKey: string;
+  slug: string;
+  name: string;
+  imagePath: string | null;
+  quantityInSet: number;
+  /** Null when Baro does not take this part. */
+  ducats: number | null;
+  /** What a patient buyer pays. */
+  buyPrice: number | null;
+  /** What a patient seller receives. */
+  sellPrice: number | null;
+  /** Live WFM statistics (recent scan or Analysis) rather than the relics.run backfill. */
+  livePrice: boolean;
+  /** Average closed trades per day over the last week; null before any history has arrived. */
+  tradesPerDay: number | null;
+  owned: number;
+}
+
+export interface DucatBoardSet {
+  itemKey: string;
+  slug: string;
+  name: string;
+  imagePath: string | null;
+  buyPrice: number | null;
+  sellPrice: number | null;
+  livePrice: boolean;
+  tradesPerDay: number | null;
+  parts: DucatBoardPart[];
+}
+
+export interface DucatBoard {
+  computedAt: string;
+  sets: DucatBoardSet[];
 }

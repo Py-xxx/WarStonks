@@ -42,6 +42,7 @@ import type {
   TradeSignInInput,
   TradeUpdateListingInput,
   SetCompletionOwnedItem,
+  DucatBoard,
   OwnedRelicInventoryCache,
   PriceBookEntry,
   PriceHistoryStatus,
@@ -1214,6 +1215,12 @@ export async function getArbitrageScannerState(): Promise<ArbitrageScannerState>
  *  first launch, no arbitrage scan required. See `market_observatory::build_set_completion_from_history`. */
 export async function getSetCompletionCatalog(): Promise<ArbitrageScannerSetEntry[]> {
   return invoke<ArbitrageScannerSetEntry[]>('get_set_completion_catalog');
+}
+
+/** Ducat values, set makeup, prices and owned counts for every prime set, from data on disk.
+ *  Scored by `lib/ducats.ts`. See `src-tauri/src/ducats.rs`. */
+export async function getDucatBoard(): Promise<DucatBoard> {
+  return invoke<DucatBoard>('get_ducat_board');
 }
 
 export async function getSetCompletionOwnedItems(): Promise<SetCompletionOwnedItem[]> {
