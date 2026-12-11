@@ -76,6 +76,10 @@ function DialogContent({
           'fixed top-1/2 left-1/2 z-(--z-modal) flex max-h-[85vh] w-full max-w-lg -translate-x-1/2',
           '-translate-y-1/2 flex-col gap-4 overflow-hidden rounded-xl border border-white/12',
           'bg-bg-overlay p-5 text-ink shadow-float outline-none',
+          // A dialog opened from inside this one draws no backdrop of its own (Base UI renders
+          // none for a nested dialog), so this one dims itself while it sits underneath.
+          'after:pointer-events-none after:absolute after:inset-0 after:z-(--z-raised) after:bg-black/0',
+          'after:transition-[background-color] after:duration-150 data-nested-dialog-open:after:bg-black/50',
           className,
         )}
         {...props}

@@ -471,17 +471,12 @@ export function FarmNow(props: FarmNowProps) {
               {t('card.sort')}
             </span>
             <Select
-              className="h-8 w-40"
+              className="w-40"
               value={props.sort}
               aria-label={t('card.sort')}
-              onChange={(event) => props.onSortChange(event.target.value as FarmPartSort)}
-            >
-              {FARM_PART_SORTS.map((key) => (
-                <option key={key} value={key}>
-                  {t(SORT_LABEL[key])}
-                </option>
-              ))}
-            </Select>
+              onValueChange={props.onSortChange}
+              options={FARM_PART_SORTS.map((key) => ({ value: key, label: t(SORT_LABEL[key]) }))}
+            />
           </label>
 
           <span className="ml-auto flex items-center gap-3">

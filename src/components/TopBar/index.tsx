@@ -376,15 +376,7 @@ export function TopBar() {
   return (
     // Restyle 2026-12: chrome on `bg-base`, no border — the page window's edge below separates it.
     <header className="flex h-12 shrink-0 items-center gap-3 px-3">
-      <span className="flex shrink-0 items-center gap-2 pr-2">
-        <span
-          className="grid size-[22px] place-items-center rounded-sm bg-primary text-xs font-bold text-primary-foreground sheen"
-          aria-hidden="true"
-        >
-          W
-        </span>
-        <span className="text-sm font-semibold tracking-tight text-ink">WarStonks</span>
-      </span>
+      <span className="shrink-0 pr-2 pl-1 text-sm font-semibold tracking-tight text-ink">WarStonks</span>
 
       {navigationBack ? (
         <Button
@@ -588,18 +580,16 @@ export function TopBar() {
             ) : (
               <Select
                 className="h-7 text-xs"
-                value={selectedMarketVariantKey ?? ''}
-                onChange={(event) => {
-                  void setSelectedMarketVariantKey(event.target.value || null);
+                value={selectedMarketVariantKey ?? marketVariants[0]?.key ?? ''}
+                onValueChange={(key) => {
+                  void setSelectedMarketVariantKey(key || null);
                 }}
                 aria-label={t('a11y.selectRankMarket')}
-              >
-                {marketVariants.map((variant) => (
-                  <option key={variant.key} value={variant.key}>
-                    {formatTopBarVariantLabel(variant.key, variant.label, t)}
-                  </option>
-                ))}
-              </Select>
+                options={marketVariants.map((variant) => ({
+                  value: variant.key,
+                  label: formatTopBarVariantLabel(variant.key, variant.label, t),
+                }))}
+              />
             )}
           </div>
         ) : null}

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardFigure, CardRaised, CardRow, CardTarget } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PanelTitle } from '@/components/ui/panel';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -94,12 +95,20 @@ const COLUMN_TITLE_TONE: Record<PlannerColumnId, string> = {
   low: 'text-ink-dim',
 };
 
-/** Under 50% is the long tail: its top few, then `Show N more`. */
-const LOW_COLUMN_PREVIEW = 4;
+/** Every column shows its top rows, then `Show N more`, which opens the whole column in a dialog.
+ *  The board stays one screen tall instead of one column running down the page. */
+const COLUMN_PREVIEW = 6;
 
-/** A column: its section title over its grouped list. The ~280px floor is what makes the board
- *  scroll sideways instead of squeezing names on a narrow window. */
-const COLUMN_CLASS = 'flex min-w-[280px] flex-1 basis-0 flex-col gap-2.5';
+/** A column: its section title over its grouped list. */
+const COLUMN_CLASS = 'flex min-w-0 flex-col gap-2.5';
+
+/**
+ * The board never scrolls sideways. A container query, not a viewport breakpoint, because the
+ * sidebar decides how wide the page is: four columns from 4 × 280px + gaps, two (a 2×2 board)
+ * from 2 × 280px, one below that. 280px is the width a row's name, figure and actions need.
+ */
+const BOARD_GRID_CLASS =
+  'grid grid-cols-1 items-start gap-4 @min-[576px]:grid-cols-2 @min-[1168px]:grid-cols-4';
 
 function signedPlat(value: number | null): string {
   if (value === null) return '—';
@@ -284,67 +293,113 @@ function PlannerRow({
   );
 }
 
-function PlannerColumn({
+/** A column's title, count and summed profit: over the column on the board, and atop its dialog. */
+function ColumnHeading({
+  id,
+  entries,
+  inDialog = false,
+}: {
+  id: PlannerColumnId;
+  entries: PlannerSetEntry[];
+  inDialog?: boolean;
+}) {
+  const { t } = useTranslation();
+  const total = entries.reduce((sum, entry) => sum + (entry.completionProfit ?? 0), 0);
+  const title = t(COLUMN_TITLE[id]);
+  return (
+    <>
+      {inDialog ? (
+        <DialogTitle className={COLUMN_TITLE_TONE[id]}>{title}</DialogTitle>
+      ) : (
+        <PanelTitle variant="section" className={COLUMN_TITLE_TONE[id]}>
+          {title}
+        </PanelTitle>
+      )}
+      <span className="text-sm text-ink-dim tabular-nums">{entries.length}</span>
+      {entries.length > 0 ? (
+        <span
+          className={cn(
+            'ml-auto text-sm font-semibold tabular-nums',
+            total < 0 ? 'text-accent-red' : 'text-accent-green',
+          )}
+        >
+          {signedPlat(total)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** A column's rows in its grouped list. Complete's frame is green on the board and in the dialog. */
+function PlannerGroup({
   id,
   entries,
   props,
   onOpen,
+  footer,
 }: {
   id: PlannerColumnId;
   entries: PlannerSetEntry[];
   props: SetPlannerProps;
   onOpen: (slug: string) => void;
+  footer?: ReactNode;
+}) {
+  return (
+    <Card variant="group" className={id === 'complete' ? 'border-accent-green/30' : undefined}>
+      {entries.map((planner) => (
+        <PlannerRow
+          key={planner.entry.slug}
+          planner={planner}
+          props={props}
+          onOpen={() => onOpen(planner.entry.slug)}
+        />
+      ))}
+      {footer}
+    </Card>
+  );
+}
+
+function PlannerColumn({
+  id,
+  entries,
+  props,
+  onOpen,
+  onShowAll,
+}: {
+  id: PlannerColumnId;
+  entries: PlannerSetEntry[];
+  props: SetPlannerProps;
+  onOpen: (slug: string) => void;
+  onShowAll: (id: PlannerColumnId) => void;
 }) {
   const { t } = useTranslation();
-  // Local, not navigation: it only reveals more of the same column.
-  const [expanded, setExpanded] = useState(false);
-  const limited = id === 'low' && !expanded && entries.length > LOW_COLUMN_PREVIEW;
-  const visible = limited ? entries.slice(0, LOW_COLUMN_PREVIEW) : entries;
-  const total = entries.reduce((sum, entry) => sum + (entry.completionProfit ?? 0), 0);
+  const hidden = entries.length - COLUMN_PREVIEW;
 
   return (
     <section className={COLUMN_CLASS} aria-label={t(COLUMN_TITLE[id])}>
       <header className="flex items-baseline gap-2 px-1">
-        <PanelTitle variant="section" className={COLUMN_TITLE_TONE[id]}>
-          {t(COLUMN_TITLE[id])}
-        </PanelTitle>
-        <span className="text-sm text-ink-dim tabular-nums">{entries.length}</span>
-        {entries.length > 0 ? (
-          <span
-            className={cn(
-              'ml-auto text-sm font-semibold tabular-nums',
-              total < 0 ? 'text-accent-red' : 'text-accent-green',
-            )}
-          >
-            {signedPlat(total)}
-          </span>
-        ) : null}
+        <ColumnHeading id={id} entries={entries} />
       </header>
-      {visible.length === 0 ? (
+      {entries.length === 0 ? (
         <p className="px-1 text-xs text-ink-faint">{t('plan.emptyColumn')}</p>
       ) : (
-        <Card
-          variant="group"
-          className={id === 'complete' ? 'border-accent-green/30' : undefined}
-        >
-          {visible.map((planner) => (
-            <PlannerRow
-              key={planner.entry.slug}
-              planner={planner}
-              props={props}
-              onOpen={() => onOpen(planner.entry.slug)}
-            />
-          ))}
-          {limited ? (
-            <Button
-              variant="ghost"
-              className="h-10 w-full rounded-none border-t border-line-subtle text-accent-primary-soft hover:text-accent-primary-soft"
-              onClick={() => setExpanded(true)}
-            >
-              {t('card.showMore', { n: entries.length - LOW_COLUMN_PREVIEW })}
-            </Button>
-          ) : null}
-        </Card>
+        <PlannerGroup
+          id={id}
+          entries={entries.slice(0, COLUMN_PREVIEW)}
+          props={props}
+          onOpen={onOpen}
+          footer={
+            hidden > 0 ? (
+              <Button
+                variant="ghost"
+                className="h-10 w-full rounded-none border-t border-line-subtle text-accent-primary-soft hover:text-accent-primary-soft"
+                onClick={() => onShowAll(id)}
+              >
+                {t('card.showMore', { n: hidden })}
+              </Button>
+            ) : null
+          }
+        />
       )}
     </section>
   );
@@ -353,7 +408,8 @@ function PlannerColumn({
 /** The board's shape while the first load is out: four column grounds, card-height placeholders. */
 function BoardSkeleton() {
   return (
-    <div className="flex items-start gap-4 overflow-x-auto" aria-hidden="true">
+    <div className="@container" aria-hidden="true">
+      <div className={BOARD_GRID_CLASS}>
       {PLANNER_COLUMN_IDS.map((id) => (
         <div key={id} className={COLUMN_CLASS}>
           <div className="px-1">
@@ -378,6 +434,7 @@ function BoardSkeleton() {
           </div>
         </div>
       ))}
+      </div>
     </div>
   );
 }
@@ -387,6 +444,9 @@ export function SetPlanner(props: SetPlannerProps) {
   const { gate, summary } = props;
   /** The set whose dialog is open. A dialog over the board, not a sub-view. */
   const [openSlug, setOpenSlug] = useState<string | null>(null);
+  /** The column whose full list is open. `open` is apart from `id` so the list stays rendered
+   *  while the dialog animates out. */
+  const [allRows, setAllRows] = useState<{ id: PlannerColumnId; open: boolean } | null>(null);
   const columns = buildPlannerColumns(props.entries);
   const openPlanner = openSlug
     ? (props.entries.find((planner) => planner.entry.slug === openSlug) ?? null)
@@ -431,6 +491,43 @@ export function SetPlanner(props: SetPlannerProps) {
       props.onAddToWatchlist(part.component, openPlanner.entry.slug, part.missing);
     }
   };
+
+  const setDialog = (
+    <SetDetailDialog
+      entry={openPlanner?.entry ?? null}
+      onClose={() => setOpenSlug(null)}
+      ownedQuantity={(slug) =>
+        openPlanner?.components.find((state) => state.component.slug === slug)?.ownedQuantity ?? 0
+      }
+      figures={
+        openPlanner
+          ? {
+              costLabel: t('set.costToFinish'),
+              cost: openPlanner.remainingInvestment,
+              profitLabel: t('opp.profit'),
+              profit: openPlanner.completionProfit,
+              roi: openPlanner.completionRoiPct,
+            }
+          : null
+      }
+      pricedAt={props.pricedAt}
+      targetFor={(part) => props.targetInputs[targetKey(part)] ?? props.defaultTargetFor(part.component)}
+      onTargetChange={(part, value) => {
+        if (openPlanner) props.onTargetChange(part.component, value, openPlanner.entry.slug);
+      }}
+      onWatch={(part) => watchParts([part])}
+      isWatching={(part) => Boolean(props.recentlyAddedKeys[targetKey(part)])}
+      onWatchAll={watchParts}
+      onWatchMissing={watchParts}
+      relicHints={props.ownedRelicHints}
+      onFarm={(part) => props.onFarmComponent(part.component)}
+      sellControl={
+        openPlanner && isCompleteSet(openPlanner) ? (
+          <SetSellAction planner={openPlanner} props={props} />
+        ) : undefined
+      }
+    />
+  );
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -478,48 +575,44 @@ export function SetPlanner(props: SetPlannerProps) {
       {gate.kind !== 'ready' ? (
         renderGate()
       ) : (
-        // Below 4 × 280px + gaps the board scrolls sideways rather than wrapping or squeezing.
-        <div className="flex items-start gap-4 overflow-x-auto pb-1">
-          {PLANNER_COLUMN_IDS.map((id) => (
-            <PlannerColumn key={id} id={id} entries={columns[id]} props={props} onOpen={setOpenSlug} />
-          ))}
+        <div className="@container">
+          <div className={BOARD_GRID_CLASS}>
+            {PLANNER_COLUMN_IDS.map((id) => (
+              <PlannerColumn
+                key={id}
+                id={id}
+                entries={columns[id]}
+                props={props}
+                onOpen={setOpenSlug}
+                onShowAll={(column) => setAllRows({ id: column, open: true })}
+              />
+            ))}
+          </div>
         </div>
       )}
 
-      <SetDetailDialog
-        entry={openPlanner?.entry ?? null}
-        onClose={() => setOpenSlug(null)}
-        ownedQuantity={(slug) =>
-          openPlanner?.components.find((state) => state.component.slug === slug)?.ownedQuantity ?? 0
-        }
-        figures={
-          openPlanner
-            ? {
-                costLabel: t('set.costToFinish'),
-                cost: openPlanner.remainingInvestment,
-                profitLabel: t('opp.profit'),
-                profit: openPlanner.completionProfit,
-                roi: openPlanner.completionRoiPct,
-              }
-            : null
-        }
-        pricedAt={props.pricedAt}
-        targetFor={(part) => props.targetInputs[targetKey(part)] ?? props.defaultTargetFor(part.component)}
-        onTargetChange={(part, value) => {
-          if (openPlanner) props.onTargetChange(part.component, value, openPlanner.entry.slug);
+      {/* A whole column. The set dialog opens nested inside it, so closing a set returns to this
+          list rather than to the board. */}
+      <Dialog
+        open={allRows?.open ?? false}
+        onOpenChange={(next) => {
+          if (!next) setAllRows((current) => (current ? { ...current, open: false } : null));
         }}
-        onWatch={(part) => watchParts([part])}
-        isWatching={(part) => Boolean(props.recentlyAddedKeys[targetKey(part)])}
-        onWatchAll={watchParts}
-        onWatchMissing={watchParts}
-        relicHints={props.ownedRelicHints}
-        onFarm={(part) => props.onFarmComponent(part.component)}
-        sellControl={
-          openPlanner && isCompleteSet(openPlanner) ? (
-            <SetSellAction planner={openPlanner} props={props} />
-          ) : undefined
-        }
-      />
+      >
+        {allRows ? (
+          <DialogContent className="max-w-[480px] gap-0 p-0">
+            <header className="flex shrink-0 items-baseline gap-2 pt-5 pr-14 pb-3 pl-5">
+              <ColumnHeading id={allRows.id} entries={columns[allRows.id]} inDialog />
+            </header>
+            <div className="min-h-0 overflow-y-auto px-4 pb-4">
+              <PlannerGroup id={allRows.id} entries={columns[allRows.id]} props={props} onOpen={setOpenSlug} />
+            </div>
+            {allRows.open ? setDialog : null}
+          </DialogContent>
+        ) : null}
+      </Dialog>
+
+      {allRows?.open ? null : setDialog}
     </div>
   );
 }

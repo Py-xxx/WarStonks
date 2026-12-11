@@ -19,7 +19,13 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useTranslation } from '../../i18n';
 import type { TranslationKey } from '../../i18n/en';
 import type { AppLanguage } from '../../lib/language';
@@ -74,7 +80,10 @@ export function SettingsDialog() {
       ) : null}
 
       <Dialog open={open} onOpenChange={(next) => !next && closeSettings()}>
-        <DialogContent className="h-[min(640px,88vh)] max-w-3xl gap-0 overflow-hidden p-0">
+        <DialogContent
+          showCloseButton={false}
+          className="h-[min(640px,88vh)] max-w-3xl gap-0 overflow-hidden p-0"
+        >
           <DialogTitle className="sr-only">{t('settings.heading')}</DialogTitle>
           <DialogDescription className="sr-only">{t('settings.title')}</DialogDescription>
 
@@ -134,10 +143,18 @@ export function SettingsDialog() {
             </nav>
 
             <div className="flex min-w-0 flex-col overflow-hidden">
-              <header className="flex shrink-0 items-center border-b border-line px-5 py-3 pr-12">
-                <h2 className="truncate font-sans text-sm font-semibold text-ink">
+              {/* The close button sits in this row, centred on the heading. The dialog's own corner
+                  button is placed for a padded popup, and here it landed below the heading. */}
+              <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line pr-2.5 pl-5">
+                <h2 className="min-w-0 flex-1 truncate font-sans text-sm font-semibold text-ink">
                   {activeLabel ? t(activeLabel) : t('settings.heading')}
                 </h2>
+                <DialogClose
+                  aria-label={t('settings.close')}
+                  render={<Button variant="ghost" size="icon-sm" className="shrink-0" />}
+                >
+                  <i className="ti ti-x" aria-hidden="true" />
+                </DialogClose>
               </header>
               {/* `key` remounts the section on change, which is what re-runs AlecaFrame's probe
                   and the language pack status fetch — both of which must be fresh each visit. */}

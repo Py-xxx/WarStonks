@@ -473,20 +473,21 @@ function SmartManageControl({
 
         <div className="flex flex-col gap-1.5">
           <span className={FIELD_LABEL}>{t('smart.aggressiveness')}</span>
-          <Select
+          <Select<SmartAggressiveness | ''>
             value={draft.aggressiveness ?? ''}
-            onChange={(event) =>
+            onValueChange={(next) =>
               setDraft((current: SmartListingOverrides) => ({
                 ...current,
-                aggressiveness: (event.target.value || null) as SmartAggressiveness | null,
+                aggressiveness: next || null,
               }))
             }
-          >
-            <option value="">{t('smart.inheritGlobal')}</option>
-            <option value="conservative">{t('smart.agg.conservative')}</option>
-            <option value="balanced">{t('smart.agg.balanced')}</option>
-            <option value="aggressive">{t('smart.agg.aggressive')}</option>
-          </Select>
+            options={[
+              { value: '', label: t('smart.inheritGlobal') },
+              { value: 'conservative', label: t('smart.agg.conservative') },
+              { value: 'balanced', label: t('smart.agg.balanced') },
+              { value: 'aggressive', label: t('smart.agg.aggressive') },
+            ]}
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -1223,32 +1224,28 @@ function ListingModal({
                   <Field label={t('trades.modal.rank')} htmlFor="trade-listing-rank">
                     <Select
                       id="trade-listing-rank"
-                      className="h-8 tabular-nums"
+                      className="w-full tabular-nums"
                       value={form.rank}
-                      onChange={(event) => onChange({ rank: event.target.value })}
-                    >
-                      {Array.from({ length: (form.selectedItem?.maxRank ?? 0) + 1 }, (_, index) => (
-                        <option key={index} value={String(index)}>
-                          {index}
-                        </option>
-                      ))}
-                    </Select>
+                      onValueChange={(rank) => onChange({ rank })}
+                      options={Array.from({ length: (form.selectedItem?.maxRank ?? 0) + 1 }, (_, index) => ({
+                        value: String(index),
+                        label: index,
+                      }))}
+                    />
                   </Field>
                 ) : null}
                 {form.mode === 'create' && subtypeOptions.length > 1 ? (
                   <Field label={t('trades.modal.subtype')} htmlFor="trade-listing-subtype">
                     <Select
                       id="trade-listing-subtype"
-                      className="h-8"
+                      className="w-full"
                       value={form.subtype || subtypeOptions[0]}
-                      onChange={(event) => onChange({ subtype: event.target.value })}
-                    >
-                      {subtypeOptions.map((subtype) => (
-                        <option key={subtype} value={subtype}>
-                          {tSubtype(t, subtype)}
-                        </option>
-                      ))}
-                    </Select>
+                      onValueChange={(subtype) => onChange({ subtype })}
+                      options={subtypeOptions.map((subtype) => ({
+                        value: subtype,
+                        label: tSubtype(t, subtype),
+                      }))}
+                    />
                   </Field>
                 ) : null}
                 {bulkApplicable ? (
@@ -1259,16 +1256,11 @@ function ListingModal({
                   >
                     <Select
                       id="trade-listing-per-trade"
-                      className="h-8 tabular-nums"
+                      className="w-full tabular-nums"
                       value={form.perTrade || '1'}
-                      onChange={(event) => onChange({ perTrade: event.target.value })}
-                    >
-                      {ptOptions.map((value) => (
-                        <option key={value} value={String(value)}>
-                          {value}
-                        </option>
-                      ))}
-                    </Select>
+                      onValueChange={(perTrade) => onChange({ perTrade })}
+                      options={ptOptions.map((value) => ({ value: String(value), label: value }))}
+                    />
                   </Field>
                 ) : null}
                 <Field label={t('trades.modal.visibility')}>

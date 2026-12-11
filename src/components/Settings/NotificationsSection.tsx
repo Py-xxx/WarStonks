@@ -261,17 +261,15 @@ export function NotificationsSection() {
             <div className="flex items-center gap-2">
               <Select
                 id="notif-ringtone"
-                className="h-8 flex-1"
+                className="flex-1"
                 value={settings.ringtone}
                 disabled={!settings.soundEnabled}
-                onChange={(event) => update({ ringtone: event.target.value as RingtoneId })}
-              >
-                {RINGTONES.map((tone) => (
-                  <option key={tone.id} value={tone.id}>
-                    {RING_KEYS[tone.label] ? t(RING_KEYS[tone.label]) : tone.label}
-                  </option>
-                ))}
-              </Select>
+                onValueChange={(ringtone: RingtoneId) => update({ ringtone })}
+                options={RINGTONES.map((tone) => ({
+                  value: tone.id,
+                  label: RING_KEYS[tone.label] ? t(RING_KEYS[tone.label]) : tone.label,
+                }))}
+              />
               <Button
                 variant="outline"
                 size="sm"
@@ -371,16 +369,14 @@ export function NotificationsSection() {
           <SettingField label={t('notif.underpriced.label')} htmlFor="notif-underpriced">
             <Select
               id="notif-underpriced"
-              className="h-8 tabular-nums"
+              className="w-full tabular-nums"
               value={settings.underpricedMinPctBelow}
-              onChange={(event) => update({ underpricedMinPctBelow: Number(event.target.value) })}
-            >
-              {UNDERPRICED_PCT_BELOW_OPTIONS.map((pct) => (
-                <option key={pct} value={pct}>
-                  {t('notif.underpriced.option', { pct })}
-                </option>
-              ))}
-            </Select>
+              onValueChange={(underpricedMinPctBelow) => update({ underpricedMinPctBelow })}
+              options={UNDERPRICED_PCT_BELOW_OPTIONS.map((pct) => ({
+                value: pct,
+                label: t('notif.underpriced.option', { pct }),
+              }))}
+            />
           </SettingField>
         ) : null}
       </SettingGroup>

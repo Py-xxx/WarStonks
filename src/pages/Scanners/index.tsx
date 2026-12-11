@@ -751,18 +751,14 @@ export function ScannersPage() {
                       {t('scan.refinement')}
                     </span>
                     <Select
-                      className="h-8 w-32"
+                      className="w-32"
                       value={relicRefinement}
-                      onChange={(event) =>
-                        setRelicRefinement(event.target.value as RelicRefinementKey)
-                      }
-                    >
-                      {RELIC_REFINEMENT_KEYS.map((key) => (
-                        <option key={key} value={key}>
-                          {t(RELIC_REFINEMENT_LABEL_KEYS[key])}
-                        </option>
-                      ))}
-                    </Select>
+                      onValueChange={setRelicRefinement}
+                      options={RELIC_REFINEMENT_KEYS.map((key) => ({
+                        value: key,
+                        label: t(RELIC_REFINEMENT_LABEL_KEYS[key]),
+                      }))}
+                    />
                   </label>
                   <SegmentedControl
                     aria-label={t('card.sort')}

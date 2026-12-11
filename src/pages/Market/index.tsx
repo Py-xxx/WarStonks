@@ -531,28 +531,21 @@ function StaticAnalyticsChart({
             <Select
               className="h-7 w-24"
               value={domain}
-              onChange={(event) => onDomainChange(event.target.value as ChartDomainKey)}
-            >
-              {DOMAIN_OPTIONS.map((option) => (
-                <option key={option.key} value={option.key}>
-                  {t(option.label as TranslationKey)}
-                </option>
-              ))}
-            </Select>
+              onValueChange={onDomainChange}
+              options={DOMAIN_OPTIONS.map((option) => ({
+                value: option.key,
+                label: t(option.label as TranslationKey),
+              }))}
+            />
           </label>
           <label className="flex items-center gap-1.5">
             <span className={CHART_LABEL}>{t('market.toolbar.bucket')}</span>
             <Select
               className="h-7 w-20"
               value={bucket}
-              onChange={(event) => onBucketChange(event.target.value as ChartBucketKey)}
-            >
-              {bucketOptions.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </Select>
+              onValueChange={onBucketChange}
+              options={bucketOptions.map((option) => ({ value: option, label: option }))}
+            />
           </label>
           {/* The segmented group from the watchlist rows — the app's one treatment for a
               two-option mode switch. */}

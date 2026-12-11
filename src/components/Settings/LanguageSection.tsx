@@ -205,18 +205,16 @@ export function LanguageSection({
         <SettingField label={t('settings.language')} htmlFor="settings-language">
           <Select
             id="settings-language"
-            className="h-8"
+            className="w-full"
             value={language}
             disabled={busy !== 'idle'}
             aria-label={t('settings.language.aria')}
-            onChange={(event) => void handleSwitchLanguage(event.target.value as AppLanguage)}
-          >
-            {LANGUAGES.map((option) => (
-              <option key={option.code} value={option.code}>
-                {option.flag} {option.native}
-              </option>
-            ))}
-          </Select>
+            onValueChange={(next) => void handleSwitchLanguage(next)}
+            options={LANGUAGES.map((option) => ({
+              value: option.code,
+              label: `${option.flag} ${option.native}`,
+            }))}
+          />
         </SettingField>
         <Note tone="info">{t('langpanel.betaNote')}</Note>
       </SettingGroup>

@@ -1297,41 +1297,42 @@ function TradeLogTab({ username }: { username: string | null }) {
                 <span>{t('pf.type')}</span>
                 <Select
                   value={orderTypeFilter}
-                  onChange={(event) => setOrderTypeFilter(event.target.value as 'all' | 'buy' | 'sell')}
-                >
-                  <option value="all">{t('oppf.all')}</option>
-                  <option value="buy">{t('pf.buy')}</option>
-                  <option value="sell">{t('pf.sell')}</option>
-                </Select>
+                  onValueChange={setOrderTypeFilter}
+                  options={[
+                    { value: 'all' as const, label: t('oppf.all') },
+                    { value: 'buy' as const, label: t('pf.buy') },
+                    { value: 'sell' as const, label: t('pf.sell') },
+                  ]}
+                />
               </label>
               <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.status')}</span>
                 <Select
                   value={statusFilter}
-                  onChange={(event) =>
-                    setStatusFilter(event.target.value as 'all' | 'Flip' | 'Sold As Set' | 'Partial' | 'Open' | 'Kept' | 'none')
-                  }
-                >
-                  <option value="all">{t('oppf.all')}</option>
-                  <option value="Flip">{t('pf.flip')}</option>
-                  <option value="Sold As Set">{t('pf.soldAsSet')}</option>
-                  <option value="Partial">{t('pf.partial')}</option>
-                  <option value="Open">{t('pf.open')}</option>
-                  <option value="Kept">{t('pf.kept')}</option>
-                  <option value="none">{t('pf.noStatus')}</option>
-                </Select>
+                  onValueChange={setStatusFilter}
+                  options={[
+                    { value: 'all' as const, label: t('oppf.all') },
+                    { value: 'Flip' as const, label: t('pf.flip') },
+                    { value: 'Sold As Set' as const, label: t('pf.soldAsSet') },
+                    { value: 'Partial' as const, label: t('pf.partial') },
+                    { value: 'Open' as const, label: t('pf.open') },
+                    { value: 'Kept' as const, label: t('pf.kept') },
+                    { value: 'none' as const, label: t('pf.noStatus') },
+                  ]}
+                />
               </label>
               <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.source')}</span>
-                <Select
+                <Select<TradeSourceFilter>
                   value={sourceFilter}
-                  onChange={(event) => setSourceFilter(event.target.value as TradeSourceFilter)}
-                >
-                  <option value="all">{t('oppf.all')}</option>
-                  <option value="eelog">{t('pf.sourceInGame')}</option>
-                  <option value="wfm">{t('pf.sourceImported')}</option>
-                  <option value="alecaframe">{t('pf.alecaframe')}</option>
-                </Select>
+                  onValueChange={setSourceFilter}
+                  options={[
+                    { value: 'all', label: t('oppf.all') },
+                    { value: 'eelog', label: t('pf.sourceInGame') },
+                    { value: 'wfm', label: t('pf.sourceImported') },
+                    { value: 'alecaframe', label: t('pf.alecaframe') },
+                  ]}
+                />
               </label>
               <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.from')}</span>

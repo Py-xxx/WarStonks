@@ -95,6 +95,13 @@ export function WatchlistAddControls({ mode = 'selected' }: { mode?: WatchlistAd
   const isSearchMode = mode === 'search';
   const variants = isSearchMode ? searchVariants : storeVariants;
   const variantKey = isSearchMode ? searchVariantKey : storeVariantKey;
+  const variantOptions =
+    variants.length === 0
+      ? [{ value: '', label: t('mkt.baseMarketVariant') }]
+      : variants.map((variant) => ({
+          value: variant.key,
+          label: variant.label === 'Base Market' ? t('mkt.baseMarketVariant') : variant.label,
+        }));
   const activeItemName = isSearchMode ? searchItem?.name ?? null : quickViewItem?.name ?? null;
   const canAdd = Boolean(isSearchMode ? searchItem : quickViewItem);
 
@@ -147,11 +154,11 @@ export function WatchlistAddControls({ mode = 'selected' }: { mode?: WatchlistAd
         <label className="flex min-w-0 flex-col gap-1">
           <span className="font-mono text-xs text-ink-dim">{t('wl.variant')}</span>
           <Select
-            className="h-8"
-            value={variantKey ?? ''}
+            className="w-full"
+            value={variantKey ?? variantOptions[0].value}
             disabled={variants.length <= 1}
-            onChange={(event) => {
-              const next = event.target.value || null;
+            onValueChange={(key) => {
+              const next = key || null;
               if (isSearchMode) {
                 setSearchVariantKey(next);
               } else {
@@ -159,16 +166,8 @@ export function WatchlistAddControls({ mode = 'selected' }: { mode?: WatchlistAd
               }
             }}
             aria-label={t('a11y.selectRankVariant')}
-          >
-            {variants.length === 0 ? (
-              <option value="">{t('mkt.baseMarketVariant')}</option>
-            ) : null}
-            {variants.map((variant) => (
-              <option key={variant.key} value={variant.key}>
-                {variant.label === 'Base Market' ? t('mkt.baseMarketVariant') : variant.label}
-              </option>
-            ))}
-          </Select>
+            options={variantOptions}
+          />
         </label>
 
         <label className="flex min-w-0 flex-col gap-1">
