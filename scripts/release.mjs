@@ -1,6 +1,6 @@
 // Pull, set the version, build and sign the installer, then tag and publish a GitHub release.
 //
-//   release.cmd              the real thing (asks before anything is published)
+//   release.cmd              the real thing (asks whether to pull, and before anything is published)
 //   release.cmd --dry-run    build and sign, then put the version back; nothing leaves this PC
 //
 // Nothing is committed, tagged or pushed until the installer has built, so a failed build can
@@ -200,8 +200,20 @@ main(async () => {
     );
   }
 
-  step('Pulling the latest code');
-  run('git', ['pull', '--ff-only', 'origin', 'main']);
+  if (await confirm('Pull the latest code first?')) {
+    step('Pulling the latest code');
+    run('git', ['pull', '--ff-only', 'origin', 'main']);
+  } else {
+    // The push at the end would be refused, so find out now rather than after the build.
+    run('git', ['fetch', 'origin', 'main']);
+    const behind = Number(run('git', ['rev-list', '--count', 'HEAD..origin/main'], { capture: true }));
+    if (behind > 0) {
+      throw new ScriptError(
+        `GitHub has ${behind} commit(s) this PC does not, so the release could not be pushed. ` +
+          'Run this again and pull first.',
+      );
+    }
+  }
   console.log(`Releasing from: ${run('git', ['log', '-1', '--format=%h %s'], { capture: true })}`);
 
   step('Version');
