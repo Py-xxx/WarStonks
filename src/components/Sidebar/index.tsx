@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { getAppVersion, openExternalUrl } from '../../lib/tauriClient';
 import { useAppStore } from '../../stores/useAppStore';
@@ -17,14 +18,20 @@ import type { PageId } from '../../types';
  * meant you had to open a page to discover what was in it. They are now nested under their page
  * here, so every navigational item lives in one list.
  *
- * Migrated off `legacy.css` in the same pass. Two things from the legacy design are deliberately
- * kept because they were good: the per-page accent identity, and the accent bar that grows in on
- * the active item.
+ * Migrated off `legacy.css` in the same pass. The per-page accent identity is deliberately kept
+ * because it was good.
+ *
+ * Restyle 2026-12 (`.claude/design/restyle-direction.md` §3): the sidebar is chrome on `bg-base`,
+ * with no border (the page window's own edge separates it). Items are 34px, each icon sits in a
+ * 22px tile, and the page accent now lives in the ACTIVE tile's tint and glyph; the accent bar that
+ * grew in beside the active item is gone (two markers for one state). Sub-items are indented so
+ * their text lines up with their page's label.
  */
 
+/** 14px: the glyph sits in a 22px tile (`NavTile`). */
 const ICON_PROPS = {
-  width: 16,
-  height: 16,
+  width: 14,
+  height: 14,
   viewBox: '0 0 24 24',
   fill: 'none',
   stroke: 'currentColor',
@@ -107,7 +114,7 @@ const BookOpenIcon = () => (
   </svg>
 );
 const DiscordIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
     <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
   </svg>
 );
@@ -146,6 +153,28 @@ const NAV_ITEMS: NavItemDef[] = [
   { id: 'strategy', icon: <GearIcon />, accent: 'var(--color-accent-blue)' },
 ];
 
+/**
+ * The 22px icon tile. Neutral `fill` at rest; on the active item it takes the page accent
+ * (`--nav-accent`, set by `NavEntry`) as an 18% tint with the glyph in the accent itself.
+ */
+function NavTile({ active, children }: { active: boolean; children: React.ReactNode }) {
+  return (
+    <span
+      className={`grid size-[22px] shrink-0 place-items-center rounded-sm transition-[background-color,color] duration-150 ease-out ${
+        active ? 'bg-(--nav-accent)/18 text-(--nav-accent)' : 'bg-fill text-ink-dim'
+      }`}
+      aria-hidden="true"
+    >
+      {children}
+    </span>
+  );
+}
+
+/** The item ground: the active one is a lifted `white/7` with a lit top edge. */
+const NAV_ITEM_CLASS = 'h-[34px] w-full gap-2.5 rounded-md px-2 text-sm font-medium';
+const NAV_ITEM_ACTIVE = 'bg-white/7 text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]';
+const NAV_ITEM_IDLE = 'text-ink-dim hover:bg-white/4 hover:text-ink';
+
 function SubNavLink({
   item,
   active,
@@ -165,8 +194,8 @@ function SubNavLink({
       static
       onClick={onSelect}
       aria-current={active ? 'page' : undefined}
-      className={`h-7 w-full justify-start gap-2 px-2 text-[12px] font-medium ${
-        active ? 'bg-white/[0.05] text-ink' : 'text-ink-dim hover:text-ink'
+      className={`h-7 w-full justify-start gap-2 px-2 text-sm font-medium ${
+        active ? 'bg-white/5 text-ink' : 'text-ink-dim hover:text-ink'
       } ${className ?? ''}`}
     >
       {/* A dot rather than a second icon set: sub-items are a list, and giving each one a glyph
@@ -181,9 +210,9 @@ function SubNavLink({
         {t(item.labelKey)}
       </span>
       {item.beta ? (
-        <span className="ml-auto shrink-0 rounded bg-accent-purple/15 px-1 font-mono text-[8px] font-bold tracking-[0.05em] text-accent-purple uppercase">
-          BETA
-        </span>
+        <Badge tone="primary" size="sm" className="ml-auto">
+          Beta
+        </Badge>
       ) : null}
     </Button>
   );
@@ -207,23 +236,11 @@ function NavEntry({ item }: { item: NavItemDef }) {
       onClick={() => setActivePage(item.id)}
       aria-current={isActive ? 'page' : undefined}
       title={collapsed ? label : undefined}
-      className={`relative h-9 w-full gap-2.5 rounded-md px-2.5 text-[13px] font-medium ${
-        collapsed ? 'justify-center px-0' : 'justify-start'
-      } ${
-        isActive
-          ? 'bg-(--nav-accent)/12 text-ink'
-          : 'text-ink-dim hover:bg-white/[0.045] hover:text-ink'
+      className={`${NAV_ITEM_CLASS} ${collapsed ? 'justify-center px-0' : 'justify-start'} ${
+        isActive ? NAV_ITEM_ACTIVE : NAV_ITEM_IDLE
       }`}
     >
-      {/* The accent bar grows in rather than appearing — keyed to selection, which is a user
-          action, so it never fires on its own. */}
-      <span
-        className={`absolute top-1/2 left-0 w-[3px] -translate-y-1/2 rounded-sm bg-(--nav-accent) transition-[height] duration-200 ease-out ${
-          isActive ? 'h-3/5' : 'h-0'
-        }`}
-        aria-hidden="true"
-      />
-      <span className={isActive ? 'text-(--nav-accent)' : ''}>{item.icon}</span>
+      <NavTile active={isActive}>{item.icon}</NavTile>
       {collapsed ? null : <span className="truncate">{label}</span>}
     </Button>
   );
@@ -237,9 +254,7 @@ function NavEntry({ item }: { item: NavItemDef }) {
         <Popover>
           <PopoverTrigger openOnHover delay={120} render={trigger} />
           <PopoverContent className="flex flex-col gap-0.5">
-            <span className="px-2 py-1 font-mono text-[9px] tracking-[0.07em] text-ink-faint uppercase">
-              {label}
-            </span>
+            <span className="px-2 py-1 text-xs text-ink-dim">{label}</span>
             {items.map((sub) => (
               <SubNavLink
                 key={sub.id}
@@ -260,7 +275,9 @@ function NavEntry({ item }: { item: NavItemDef }) {
       {/* Expanded: sub-items sit under their page, but only for the page you are on. Showing
           every page's children at once would turn a 10-item list into a 30-item one. */}
       {!collapsed && isActive && items.length > 0 ? (
-        <div className="mt-0.5 mb-1 ml-4 flex flex-col gap-0.5 border-l border-line pl-2">
+        // Indented so each sub-item's text starts at 40px, under its page's label
+        // (item padding 8 + tile 22 + gap 10): pl-5 (20) + px-2 (8) + dot 4 + gap 8.
+        <div className="mt-0.5 mb-1 flex flex-col gap-0.5 pl-5">
           {items.map((sub) => (
             <SubNavLink
               key={sub.id}
@@ -311,7 +328,7 @@ export function Sidebar() {
   return (
     <nav
       aria-label={t('a11y.mainNav')}
-      className={`flex shrink-0 flex-col overflow-y-auto border-r border-line bg-bg-surface p-2 transition-[width] duration-200 ease-out ${
+      className={`flex shrink-0 flex-col overflow-y-auto px-2 pt-1 pb-2 transition-[width] duration-200 ease-out ${
         collapsed ? 'w-14' : 'w-[216px]'
       }`}
     >
@@ -321,7 +338,7 @@ export function Sidebar() {
         ))}
       </div>
 
-      <div className="mt-auto flex flex-col gap-2 border-t border-line-subtle pt-2">
+      <div className="mt-auto flex flex-col gap-2 pt-2">
         <div className="flex flex-col gap-0.5">
           <Button
             variant="ghost"
@@ -330,11 +347,13 @@ export function Sidebar() {
             onClick={() => setActivePage('guide')}
             aria-current={activePage === 'guide' ? 'page' : undefined}
             title={collapsed ? t('nav.guide') : undefined}
-            className={`h-9 w-full gap-2.5 px-2.5 text-[13px] font-medium ${
-              collapsed ? 'justify-center px-0' : 'justify-start'
-            } ${activePage === 'guide' ? 'bg-white/[0.05] text-ink' : 'text-ink-dim hover:text-ink'}`}
+            className={`${NAV_ITEM_CLASS} ${collapsed ? 'justify-center px-0' : 'justify-start'} ${
+              activePage === 'guide' ? NAV_ITEM_ACTIVE : NAV_ITEM_IDLE
+            }`}
           >
-            <BookOpenIcon />
+            <NavTile active={activePage === 'guide'}>
+              <BookOpenIcon />
+            </NavTile>
             {collapsed ? null : <span className="truncate">{t('nav.guide')}</span>}
           </Button>
           <Button
@@ -343,20 +362,20 @@ export function Sidebar() {
             static
             onClick={handleOpenDiscord}
             title={collapsed ? t('nav.discord') : undefined}
-            className={`h-9 w-full gap-2.5 px-2.5 text-[13px] font-medium text-ink-dim hover:text-ink ${
+            className={`${NAV_ITEM_CLASS} ${NAV_ITEM_IDLE} ${
               collapsed ? 'justify-center px-0' : 'justify-start'
             }`}
           >
-            <DiscordIcon />
+            <NavTile active={false}>
+              <DiscordIcon />
+            </NavTile>
             {collapsed ? null : <span className="truncate">{t('nav.discord')}</span>}
           </Button>
         </div>
 
         <div className={`flex items-center gap-1 ${collapsed ? 'flex-col' : 'justify-between'}`}>
           {collapsed ? null : (
-            <span className="rounded border border-line-subtle bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-ink-faint tabular-nums">
-              {appVersion}
-            </span>
+            <span className="px-2 text-2xs text-ink-faint tabular-nums">{appVersion}</span>
           )}
           <Button
             variant="ghost"

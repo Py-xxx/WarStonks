@@ -1,6 +1,9 @@
 import { useDeferredValue, useEffect, useRef, useState, useMemo } from 'react';
 import type { KeyboardEvent } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { AlertsPanel } from '../AlertsPanel';
 import { walletIcons } from '../../assets/wallet';
@@ -14,12 +17,8 @@ import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
 import { useAppStore } from '../../stores/useAppStore';
 import type { WfmAutocompleteItem } from '../../types';
 
-const SearchIcon = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <circle cx="11" cy="11" r="8"/>
-    <path d="m21 21-4.35-4.35"/>
-  </svg>
-);
+/** The search shortcut is Ctrl K everywhere but macOS, where the handler also takes ⌘K. */
+const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 
 const RefreshIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -375,9 +374,16 @@ export function TopBar() {
   };
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-bg-surface px-3">
-      <span className="shrink-0 font-mono text-[13px] font-bold tracking-[0.02em] text-ink">
-        WarStonks
+    // Restyle 2026-12: chrome on `bg-base`, no border — the page window's edge below separates it.
+    <header className="flex h-12 shrink-0 items-center gap-3 px-3">
+      <span className="flex shrink-0 items-center gap-2 pr-2">
+        <span
+          className="grid size-[22px] place-items-center rounded-sm bg-primary text-xs font-bold text-primary-foreground sheen"
+          aria-hidden="true"
+        >
+          W
+        </span>
+        <span className="text-sm font-semibold tracking-tight text-ink">WarStonks</span>
       </span>
 
       {navigationBack ? (
@@ -386,7 +392,7 @@ export function TopBar() {
           size="sm"
           onClick={goBack}
           title={t('a11y.goBack')}
-          className="h-7 shrink-0 px-2 text-[11px]"
+          className="shrink-0"
         >
           ← {t('common.back')}
         </Button>
@@ -395,15 +401,17 @@ export function TopBar() {
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <div
           ref={searchRef}
-          className="relative flex h-8 min-w-0 max-w-[420px] flex-1 items-center gap-2 rounded-md border border-line bg-bg-base px-2.5 focus-within:border-line-strong"
+          className="relative min-w-0 max-w-[380px] flex-1"
           role="search"
           aria-label={t('search.placeholder')}
         >
-          <span className="shrink-0 text-ink-faint" aria-hidden="true">
-            <SearchIcon />
-          </span>
-          <input
-            className="min-w-0 flex-1 border-0 bg-transparent text-xs text-ink outline-none placeholder:text-ink-faint"
+          <Input
+            variant="search"
+            trailing={
+              <kbd className="rounded-sm bg-fill px-1.5 py-px font-sans text-2xs text-ink-dim">
+                {IS_MAC ? '⌘K' : 'Ctrl K'}
+              </kbd>
+            }
             type="text"
             value={searchValue}
             placeholder={t('search.placeholder')}
@@ -417,19 +425,16 @@ export function TopBar() {
             aria-expanded={dropdownOpen}
             aria-controls="global-search-results"
           />
-          <span className="shrink-0 rounded border border-line-strong bg-bg-elevated px-1 font-mono text-[9px] text-ink-faint">
-            ⌘K
-          </span>
 
           {dropdownOpen ? (
             <div
-              className="absolute top-[calc(100%+6px)] right-0 left-0 z-(--z-dropdown) max-h-96 overflow-y-auto rounded-md border border-line-strong bg-bg-elevated p-1 shadow-float"
+              className="absolute top-[calc(100%+6px)] right-0 left-0 z-(--z-dropdown) max-h-96 overflow-y-auto rounded-lg border border-white/12 bg-bg-overlay p-1 shadow-float"
               id="global-search-results"
               role="listbox"
             >
               {searchValue.trim() === '' && recentItems.length > 0 ? (
                 <>
-                  <div className="px-2 py-1 font-mono text-[9px] tracking-[0.07em] text-ink-faint uppercase">
+                  <div className="px-2.5 py-1 text-xs text-ink-dim">
                     {t('topbar.recent')}
                   </div>
                   {recentItems.map((item) => (
@@ -438,13 +443,13 @@ export function TopBar() {
                       variant="ghost"
                       size="sm"
                       static
-                      className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left"
+                      className="h-auto w-full justify-start gap-2.5 px-2.5 py-1.5 text-left"
                       role="option"
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => selectItem(item)}
                     >
                       <span className="flex min-w-0 flex-1 items-center gap-2">
-                        <span className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-bg-panel text-[10px] text-ink-faint [&>img]:size-full [&>img]:object-cover">
+                        <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-sm bg-fill text-2xs text-ink-faint [&>img]:size-full [&>img]:object-cover">
                           {resolveWfmAssetUrl(item.imagePath, item.slug) ? (
                             <img src={resolveWfmAssetUrl(item.imagePath, item.slug) ?? undefined} alt="" loading="lazy" />
                           ) : (
@@ -452,8 +457,8 @@ export function TopBar() {
                           )}
                         </span>
                         <span className="flex min-w-0 flex-col">
-                          <span className="truncate text-xs text-ink">{item.name}</span>
-                          <span className="truncate text-[10px] text-ink-dim">
+                          <span className="truncate text-sm text-ink">{item.name}</span>
+                          <span className="truncate text-xs text-ink-dim">
                             {item.itemFamily ?? 'item'}
                           </span>
                         </span>
@@ -464,19 +469,19 @@ export function TopBar() {
               ) : null}
 
               {searchValue.trim() !== '' && autocompleteState === 'loading' ? (
-                <div className="px-2 py-3 text-center text-[11px] text-ink-dim">
+                <div className="px-2 py-3 text-center text-xs text-ink-dim">
                   {t('topbar.loadingCatalog')}
                 </div>
               ) : null}
 
               {searchValue.trim() !== '' && autocompleteState === 'error' ? (
-                <div className="px-2 py-3 text-center text-[11px] text-accent-red">
+                <div className="px-2 py-3 text-center text-xs text-accent-red">
                   {autocompleteError ?? t('topbar.catalogLoadFailed')}
                 </div>
               ) : null}
 
               {searchValue.trim() !== '' && autocompleteState === 'ready' && suggestions.length === 0 ? (
-                <div className="px-2 py-3 text-center text-[11px] text-ink-dim">
+                <div className="px-2 py-3 text-center text-xs text-ink-dim">
                   {t('topbar.noItemsMatch')}
                 </div>
               ) : null}
@@ -488,8 +493,8 @@ export function TopBar() {
                       variant="ghost"
                       size="sm"
                       static
-                      className={`h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left ${
-                        index === highlightedIndex ? 'bg-white/[0.07]' : ''
+                      className={`h-auto w-full justify-start gap-2.5 px-2.5 py-1.5 text-left ${
+                        index === highlightedIndex ? 'bg-fill-hover' : ''
                       }`}
                       role="option"
                       aria-selected={index === highlightedIndex}
@@ -497,7 +502,7 @@ export function TopBar() {
                       onClick={() => selectItem(item)}
                     >
                       <span className="flex min-w-0 flex-1 items-center gap-2">
-                        <span className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-bg-panel text-[10px] text-ink-faint [&>img]:size-full [&>img]:object-cover">
+                        <span className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-sm bg-fill text-2xs text-ink-faint [&>img]:size-full [&>img]:object-cover">
                           {resolveWfmAssetUrl(item.imagePath, item.slug) ? (
                             <img
                               src={resolveWfmAssetUrl(item.imagePath, item.slug) ?? undefined}
@@ -509,8 +514,8 @@ export function TopBar() {
                           )}
                         </span>
                         <span className="flex min-w-0 flex-col">
-                          <span className="truncate text-xs text-ink">{item.name}</span>
-                          <span className="truncate text-[10px] text-ink-dim">
+                          <span className="truncate text-sm text-ink">{item.name}</span>
+                          <span className="truncate text-xs text-ink-dim">
                             {item.itemFamily ?? 'item'}
                           </span>
                         </span>
@@ -538,9 +543,7 @@ export function TopBar() {
 
         {showMarketVariantSelect ? (
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="font-mono text-[9px] tracking-[0.07em] text-ink-faint uppercase">
-              {t('wl.rank')}
-            </span>
+            <span className="text-xs text-ink-dim">{t('wl.rank')}</span>
             {rankToggleVariants ? (
               <div
                 className="flex overflow-hidden rounded-md border border-line-strong"
@@ -551,9 +554,9 @@ export function TopBar() {
                   variant="ghost"
                   size="sm"
                   static
-                  className={`h-6 border-0 px-2 font-mono text-[10px] font-semibold tabular-nums ${
+                  className={`h-6 rounded-none border-0 px-2 text-xs font-semibold tabular-nums ${
                     selectedMarketVariantKey === rankToggleVariants.min.key
-                      ? 'bg-bg-elevated text-ink'
+                      ? 'bg-fill-hover text-ink'
                       : 'text-ink-dim hover:text-ink'
                   }`}
                   aria-pressed={selectedMarketVariantKey === rankToggleVariants.min.key}
@@ -568,9 +571,9 @@ export function TopBar() {
                   variant="ghost"
                   size="sm"
                   static
-                  className={`h-6 border-0 border-l border-line-strong px-2 font-mono text-[10px] font-semibold tabular-nums ${
+                  className={`h-6 rounded-none border-0 border-l border-line-strong px-2 text-xs font-semibold tabular-nums ${
                     selectedMarketVariantKey === rankToggleVariants.max.key
-                      ? 'bg-bg-elevated text-ink'
+                      ? 'bg-fill-hover text-ink'
                       : 'text-ink-dim hover:text-ink'
                   }`}
                   aria-pressed={selectedMarketVariantKey === rankToggleVariants.max.key}
@@ -583,8 +586,8 @@ export function TopBar() {
                 </Button>
               </div>
             ) : (
-              <select
-                className="h-6 rounded-md border border-line-strong bg-bg-elevated px-1.5 text-[11px] text-ink outline-none"
+              <Select
+                className="h-7 text-xs"
                 value={selectedMarketVariantKey ?? ''}
                 onChange={(event) => {
                   void setSelectedMarketVariantKey(event.target.value || null);
@@ -596,7 +599,7 @@ export function TopBar() {
                     {formatTopBarVariantLabel(variant.key, variant.label, t)}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
           </div>
         ) : null}
@@ -608,20 +611,23 @@ export function TopBar() {
           The strip has no other age cue, and a stale platinum count read as current is a
           trading decision made on bad data — so mark it, using the same one-hour threshold the
           inventory tab settled on from measured push gaps. */}
+      {/* One `fill` pill per currency (restyle 2026-12). The icon stays ahead of the figure: it is
+          what tells Endo from Aya, and the units have no short text form in every locale. */}
       <div
-        className={`flex shrink-0 items-center gap-2.5 rounded-md border border-line bg-bg-base px-2.5 py-1 ${
-          currencyIsStale ? 'opacity-60' : ''
-        }`}
+        className={`flex shrink-0 items-center gap-1.5 ${currencyIsStale ? 'opacity-60' : ''}`}
         role="group"
         aria-label={t('a11y.currencyBalances')}
         title={currencyIsStale ? t('bal.stale', { time: formatElapsedTime(walletSnapshot.lastUpdate) }) : undefined}
       >
-        <div className="flex items-center gap-1.5" title={t('bal.platinum')}>
-          <span className="grid size-4 shrink-0 place-items-center [&>img]:size-full [&>img]:object-contain">
+        <div
+          className="flex h-7 items-center gap-1.5 rounded-full bg-fill px-2.5"
+          title={t('bal.platinum')}
+        >
+          <span className="grid size-3.5 shrink-0 place-items-center [&>img]:size-full [&>img]:object-contain">
             <img src={walletIcons.platinum} alt="" />
           </span>
           <span
-            className={`font-mono text-xs font-semibold tabular-nums ${
+            className={`text-sm font-semibold tabular-nums ${
               walletSnapshot.balances.platinum === null ? 'text-ink-faint' : 'text-ink'
             }`}
           >
@@ -630,7 +636,7 @@ export function TopBar() {
           {/* Only present once platinum has moved — an empty reserved slot reads as a gap. */}
           {platinumDelta !== null ? (
             <span
-              className={`font-mono text-[10px] font-semibold tabular-nums ${
+              className={`text-xs font-semibold tabular-nums ${
                 platinumDelta < 0 ? 'text-accent-red' : 'text-accent-green'
               }`}
             >
@@ -640,15 +646,17 @@ export function TopBar() {
           ) : null}
         </div>
 
-        <span className="h-3.5 w-px shrink-0 bg-line" aria-hidden="true" />
-
         {SECONDARY_CURRENCIES.map(({ key, icon, labelKey }) => (
-          <div key={key} className="flex items-center gap-1.5" title={t(labelKey)}>
-            <span className="grid size-4 shrink-0 place-items-center [&>img]:size-full [&>img]:object-contain">
+          <div
+            key={key}
+            className="flex h-7 items-center gap-1.5 rounded-full bg-fill px-2.5"
+            title={t(labelKey)}
+          >
+            <span className="grid size-3.5 shrink-0 place-items-center [&>img]:size-full [&>img]:object-contain">
               <img src={icon} alt="" />
             </span>
             <span
-              className={`font-mono text-xs tabular-nums ${
+              className={`text-sm font-semibold tabular-nums ${
                 walletSnapshot.balances[key] === null ? 'text-ink-faint' : 'text-ink-soft'
               }`}
             >
@@ -675,25 +683,17 @@ export function TopBar() {
           >
             <BellIcon />
             {notificationCount > 0 ? (
-              <span className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-accent-red px-1 font-mono text-[9px] font-bold text-ink tabular-nums">
+              <span className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-accent-red px-1 text-2xs font-semibold text-white tabular-nums">
                 {notificationCount}
               </span>
             ) : null}
           </PopoverTrigger>
           <PopoverContent side="bottom" align="end" className="w-[min(460px,calc(100vw-40px))] p-0">
-            <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-              <span className="font-mono text-xs font-semibold tracking-[0.06em] text-ink-soft uppercase">
+            <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
+              <span className="text-sm font-semibold text-ink">
                 {t('settings.section.notifications.label')}
               </span>
-              <span
-                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
-                  notificationCount > 0
-                    ? 'bg-accent-green/15 text-accent-green'
-                    : 'bg-bg-elevated text-ink-faint'
-                }`}
-              >
-                {notificationCount}
-              </span>
+              <Badge tone={notificationCount > 0 ? 'green' : 'neutral'}>{notificationCount}</Badge>
             </div>
             <AlertsPanel />
           </PopoverContent>
@@ -701,9 +701,10 @@ export function TopBar() {
         {!tradeAccount ? (
           <Button
             size="sm"
+            shape="pill"
             aria-label={t('a11y.openTrades')}
             onClick={handleOpenTrades}
-            className="h-7 gap-1.5 px-2.5 text-[11px]"
+            className="gap-1.5 px-3"
           >
             <ArrowIcon />
             {tradeAccountLoading ? t('common.loading') : t('common.connect')}
@@ -713,10 +714,11 @@ export function TopBar() {
             <PopoverTrigger
               render={
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
+                  shape="pill"
                   aria-label={t('a11y.openTradeMenu')}
-                  className="h-7 gap-1.5 border-line-strong px-2 text-[11px]"
+                  className="gap-1.5 px-3"
                 />
               }
             >
@@ -746,8 +748,8 @@ export function TopBar() {
                       aria-selected={isActive}
                       disabled={tradeAccountLoading}
                       onClick={() => void handleSetPresence(option.value)}
-                      className={`h-7 w-full justify-start gap-2 px-2 text-[12px] ${
-                        isActive ? 'bg-white/[0.05] text-ink' : 'text-ink-dim hover:text-ink'
+                      className={`h-7 w-full justify-start gap-2 px-2.5 text-sm ${
+                        isActive ? 'bg-fill text-ink' : 'text-ink-dim hover:text-ink'
                       }`}
                     >
                       <span
@@ -761,7 +763,7 @@ export function TopBar() {
                 })}
 
                 {tradeAccountError ? (
-                  <div className="px-2 py-1 text-[11px] text-accent-red">{tradeAccountError}</div>
+                  <div className="px-2.5 py-1 text-xs text-accent-red">{tradeAccountError}</div>
                 ) : null}
               </div>
             </PopoverContent>

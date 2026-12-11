@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 
 import { Stat } from '@/components/ui/stat';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
+import { PageContent } from '../../components/PageContent';
+import { PageHeading } from '../../components/PageHeading';
 import { useTranslation } from '../../i18n';
 import { getWatchlistVisualState } from '../../lib/watchlist';
 import { useAppStore } from '../../stores/useAppStore';
@@ -75,33 +77,36 @@ export function HomePage() {
   const { t } = useTranslation();
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <div className="flex items-center gap-3">
-        <h1 className="text-base font-semibold tracking-tight">{t('nav.home')}</h1>
-        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.04em] text-ink-dim">
-          <i
-            className="size-1.5 rounded-full bg-accent-green shadow-[0_0_0_3px_rgba(61,214,140,0.15)]"
-            aria-hidden="true"
-          />
-          {t('home.live')}
-        </span>
-      </div>
+    <>
+      <PageHeading
+        page="home"
+        aside={
+          <span className="inline-flex items-center gap-1.5 text-xs text-ink-dim">
+            <i
+              className="size-1.5 rounded-full bg-accent-green shadow-[0_0_0_3px_rgba(61,214,140,0.15)]"
+              aria-hidden="true"
+            />
+            {t('home.live')}
+          </span>
+        }
+      />
+      <PageContent stack>
+        <StatStrip />
 
-      <StatStrip />
-
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_276px]">
-        <div className="flex min-w-0 flex-col gap-4">
-          <ErrorBoundary label="Act now">
-            <ActNow />
-          </ErrorBoundary>
-          <ErrorBoundary label="Watchlist summary">
-            <WatchlistSummary />
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_276px]">
+          <div className="flex min-w-0 flex-col gap-4">
+            <ErrorBoundary label="Act now">
+              <ActNow />
+            </ErrorBoundary>
+            <ErrorBoundary label="Watchlist summary">
+              <WatchlistSummary />
+            </ErrorBoundary>
+          </div>
+          <ErrorBoundary label="Home rail">
+            <HomeRail />
           </ErrorBoundary>
         </div>
-        <ErrorBoundary label="Home rail">
-          <HomeRail />
-        </ErrorBoundary>
-      </div>
-    </div>
+      </PageContent>
+    </>
   );
 }

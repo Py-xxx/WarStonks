@@ -17,8 +17,9 @@
  *
  * Restyle 2026-12 (`.claude/design/restyle-direction.md` §3): a text field is RECESSED — `bg-well`
  * inside a `line-strong` frame, 13px, placeholder in `ink-dim`. **`variant="search"`** is the
- * top bar's field: a `fill` pill with no frame and a leading search glyph. `className` styles the
- * `<input>`; `wrapperClassName` sizes the search variant's wrapper.
+ * top bar's field: a `fill` field with no frame, a leading search glyph and an optional `trailing`
+ * node (a shortcut hint). `className` styles the `<input>`; `wrapperClassName` sizes the search
+ * variant's wrapper.
  */
 import { Input as InputPrimitive } from '@base-ui/react/input';
 
@@ -29,11 +30,14 @@ function Input({
   wrapperClassName,
   type,
   variant = 'default',
+  trailing,
   ...props
 }: React.ComponentProps<'input'> & {
   variant?: 'default' | 'search';
   /** Search variant only: classes for the wrapper that holds the glyph and the field. */
   wrapperClassName?: string;
+  /** Search variant only: a node at the field's right edge (a `Ctrl K` hint). */
+  trailing?: React.ReactNode;
 }) {
   const field = (
     <InputPrimitive
@@ -48,7 +52,7 @@ function Input({
         'disabled:cursor-not-allowed disabled:opacity-50',
         'aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20',
         variant === 'search'
-          ? 'border-transparent bg-fill pr-2.5 pl-8 hover:bg-fill-hover'
+          ? cn('border-transparent bg-fill pl-8 hover:bg-fill-hover', trailing ? 'pr-14' : 'pr-2.5')
           : 'border-line-strong bg-well px-2.5',
         className,
       )}
@@ -63,6 +67,9 @@ function Input({
         aria-hidden="true"
       />
       {field}
+      {trailing ? (
+        <span className="pointer-events-none absolute right-2 flex items-center">{trailing}</span>
+      ) : null}
     </span>
   );
 }

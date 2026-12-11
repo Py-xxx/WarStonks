@@ -141,10 +141,13 @@ function AppShell() {
       <WfstatStaleBanner />
       <div className="flex flex-1 overflow-hidden">
         <Sidebar />
-        {/* Two very low-opacity blooms at the top corners — the only thing separating the content
-            ground from flat `bg-base`. Kept on the shell, not on any page, so every page inherits
-            the same one. */}
-        <main className="flex flex-1 flex-col overflow-hidden bg-bg-base bg-[radial-gradient(900px_320px_at_18%_-8%,color-mix(in_srgb,var(--color-accent-blue)_5%,transparent),transparent_65%),radial-gradient(700px_280px_at_92%_-6%,color-mix(in_srgb,var(--color-accent-purple)_4%,transparent),transparent_60%)]">
+        {/* The inset window (restyle 2026-12). The frame — top bar, sidebar and this margin — sits
+            on `bg-base`; every page sits on `bg-surface` inside a rounded window whose edge is what
+            separates it from the chrome, so neither the top bar nor the sidebar keeps a border.
+            It replaced two low-opacity colour blooms that were the only thing separating the
+            content ground from flat `bg-base`. `min-w-0`: a wide page scrolls inside the window
+            rather than pushing it past the viewport. */}
+        <main className="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/6 bg-bg-surface shadow-window">
           <PageRouter />
         </main>
       </div>

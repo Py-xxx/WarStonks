@@ -12,11 +12,16 @@ import type { PageId } from '../types';
  * `aside` sits beside the title (Home's live indicator); `actions` is pushed to the right and
  * takes what used to live in `.subnav-right` — Scanners' auto-scan toggle and Run button, Trades'
  * account controls. Those are page controls, not navigation, so they stay on the page.
+ *
+ * Restyle 2026-12 (`.claude/design/restyle-direction.md` §3): a large title (30/700, tight), an
+ * optional `meta` line under it — "234 sets · scanned 21h ago", the provenance rule's natural home —
+ * and the actions bottom-aligned on the right, so they sit on the meta line's baseline.
  */
 export function PageHeading({
   page,
   titleKey,
   aside,
+  meta,
   actions,
 }: {
   /** Uses `nav.<page>` for the label, so the heading and the sidebar can never disagree. */
@@ -24,15 +29,22 @@ export function PageHeading({
   /** Escape hatch for a page whose heading is not its nav label. */
   titleKey?: TranslationKey;
   aside?: React.ReactNode;
+  /** One line under the title: counts and freshness. 13px `ink-dim`. */
+  meta?: React.ReactNode;
   actions?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const label = titleKey ? t(titleKey) : page ? t(`nav.${page}` as TranslationKey) : '';
 
   return (
-    <div className="flex min-h-8 items-center gap-3 px-4 pt-4">
-      <h1 className="text-base font-semibold tracking-tight">{label}</h1>
-      {aside ? <div className="flex min-w-0 items-center gap-2">{aside}</div> : null}
+    <div className="flex flex-wrap items-end gap-x-4 gap-y-2 px-5 pt-5">
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 items-center gap-3">
+          <h1 className="truncate text-3xl font-bold tracking-[-0.025em] text-ink">{label}</h1>
+          {aside ? <div className="flex min-w-0 items-center gap-2">{aside}</div> : null}
+        </div>
+        {meta ? <div className="text-sm text-ink-dim tabular-nums">{meta}</div> : null}
+      </div>
       {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
     </div>
   );
