@@ -30,6 +30,11 @@
  * `line-strong` frame, `shadow-raised`) at `rounded-xl`, padding 16. Hover lifts the frame and the
  * shadow (`line-hover`, `shadow-raised-hover`) and no longer shifts the ground. `CardFigure` puts a
  * 28px value over a sentence-case 12px label below it. The grid gap is 16.
+ *
+ * Restyle step 6: `Card variant="group"` + `CardRow` is the grouped list (`restyle-direction.md`
+ * §3) — one raised frame holding rows split by dividers inset past the thumb. The Set planner's
+ * columns are this instead of a stack of cards: a column of a dozen framed cards is a dozen
+ * frames saying the same thing.
  */
 import { Button } from '@/components/ui/button';
 import { PanelWell } from '@/components/ui/panel';
@@ -49,11 +54,35 @@ const CARD_GRID_CLASS = 'grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(320px
 function Card({
   className,
   interactive = false,
+  variant = 'object',
   ...props
 }: React.ComponentProps<'article'> & {
   /** Hover feedback. Set it when the card opens something (`CardTarget`) or is a unit you act on. */
   interactive?: boolean;
+  /**
+   * `object` (default): one thing you act on, padded, in the card grid.
+   * `group`: the grouped list — one raised frame, no padding, holding `CardRow`s. It is a
+   * `section`, not an `article`: the rows are the objects. `interactive` is ignored (each row
+   * has its own hover).
+   */
+  variant?: 'object' | 'group';
 }) {
+  if (variant === 'group') {
+    return (
+      <section
+        data-slot="card"
+        data-variant="group"
+        className={cn(
+          'surface-raised relative isolate flex min-w-0 flex-col overflow-hidden rounded-xl',
+          // The last row draws no divider under itself, whatever follows it (a footer button
+          // brings its own top border).
+          '[&>[data-slot=card-row]:last-of-type>[data-slot=card-row-body]]:border-b-0',
+          className,
+        )}
+        {...props}
+      />
+    );
+  }
   return (
     <article
       data-slot="card"
@@ -65,6 +94,49 @@ function Card({
       )}
       {...props}
     />
+  );
+}
+
+/**
+ * One object in a grouped list (`Card variant="group"`): a thumb, then a body whose bottom border
+ * is the divider, so the divider starts at the text, not at the frame's edge (inset past the
+ * thumb). The row is `relative`, so a `CardTarget` in it stretches over the row, not the group;
+ * give that target `after:rounded-none`, since the group's frame clips the row square.
+ *
+ * Hover is a background (`white/3`, as `ListRow`), named in the transition: rows sit on polled
+ * pages.
+ */
+function CardRow({
+  thumb,
+  className,
+  bodyClassName,
+  children,
+  ...props
+}: React.ComponentProps<'article'> & {
+  /** Leading visual: an `ItemThumb`. Sits outside the divider. */
+  thumb?: React.ReactNode;
+  bodyClassName?: string;
+}) {
+  return (
+    <article
+      data-slot="card-row"
+      className={cn(
+        'relative flex min-w-0 gap-3 px-3.5 pt-3 transition-colors duration-150 hover:bg-white/3',
+        className,
+      )}
+      {...props}
+    >
+      {thumb ? <div className="shrink-0">{thumb}</div> : null}
+      <div
+        data-slot="card-row-body"
+        className={cn(
+          'flex min-w-0 flex-1 flex-col gap-2 border-b border-line-subtle pb-3',
+          bodyClassName,
+        )}
+      >
+        {children}
+      </div>
+    </article>
   );
 }
 
@@ -189,4 +261,4 @@ function CardGridSkeleton({
   );
 }
 
-export { Card, CardTarget, CardRaised, CardFigure, CardWell, CardGridSkeleton, CARD_GRID_CLASS };
+export { Card, CardRow, CardTarget, CardRaised, CardFigure, CardWell, CardGridSkeleton, CARD_GRID_CLASS };

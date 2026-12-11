@@ -2,9 +2,9 @@ import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardFigure, CardRaised, CardTarget } from '@/components/ui/card';
+import { Card, CardFigure, CardRaised, CardRow, CardTarget } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Panel } from '@/components/ui/panel';
+import { PanelTitle } from '@/components/ui/panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Stat } from '@/components/ui/stat';
 import { cn } from '@/lib/utils';
@@ -33,8 +33,12 @@ import type { PlannerSetEntry, SetPlannerGate } from './setPlannerModel';
  *
  * The headline `Stat` strip, then a board: Complete · 75–99% · 50–74% · Under 50%, bucketed on part
  * count. Four independent columns rather than one grid, because their heights differ. Each set is
- * a compact `Card` whose name opens `SetDetailDialog`, which replaced the old accordion body: one
- * dialog answers "what am I short of, and how do I get it" for Scanners and the planner alike.
+ * a row whose name opens `SetDetailDialog`, which replaced the old accordion body: one dialog
+ * answers "what am I short of, and how do I get it" for Scanners and the planner alike.
+ *
+ * Restyle step 6: a column is a `section`-titled grouped list (`Card variant="group"` + `CardRow`),
+ * not a stack of framed cards on a ground panel. The column's meaning moved from a tone dot to the
+ * title: Complete is green (done, sell it), Under 50% recedes, the frame of Complete is green.
  */
 
 export type SetPlannerProps = {
@@ -81,20 +85,21 @@ const COLUMN_TITLE: Record<PlannerColumnId, TranslationKey> = {
   low: 'plan.under50',
 };
 
-/** Tone dot: green is "done, sell it"; blue is progress; the long tail recedes. */
-const COLUMN_DOT: Record<PlannerColumnId, string> = {
-  complete: 'bg-accent-green',
-  high: 'bg-accent-blue',
-  mid: 'bg-accent-blue',
-  low: 'bg-ink-faint',
+/** Title tone: green is "done, sell it"; the two in-progress columns are plain; the long tail
+ *  recedes. */
+const COLUMN_TITLE_TONE: Record<PlannerColumnId, string> = {
+  complete: 'text-accent-green',
+  high: 'text-ink',
+  mid: 'text-ink',
+  low: 'text-ink-dim',
 };
 
 /** Under 50% is the long tail: its top few, then `Show N more`. */
 const LOW_COLUMN_PREVIEW = 4;
 
-/** Column ground: one step below the cards (`bg-surface` under `bg-elevated`). The ~280px floor is
- *  what makes the board scroll sideways instead of squeezing names on a narrow window. */
-const COLUMN_CLASS = 'min-w-[280px] flex-1 basis-0 gap-2 bg-bg-surface p-1';
+/** A column: its section title over its grouped list. The ~280px floor is what makes the board
+ *  scroll sideways instead of squeezing names on a narrow window. */
+const COLUMN_CLASS = 'flex min-w-[280px] flex-1 basis-0 flex-col gap-2.5';
 
 function signedPlat(value: number | null): string {
   if (value === null) return '—';
@@ -105,8 +110,6 @@ function isCompleteSet(planner: PlannerSetEntry): boolean {
   return planner.totalPartsNeeded > 0 && planner.ownedPartsCount >= planner.totalPartsNeeded;
 }
 
-const SELL_BUTTON_CLASS =
-  'h-7 border-accent-green/40 bg-accent-green/15 text-xs font-semibold text-accent-green tabular-nums hover:bg-accent-green/25';
 
 /** A finished set's action: list it, add the extra sets to its listing, or nothing to do. */
 function SetSellAction({ planner, props }: { planner: PlannerSetEntry; props: SetPlannerProps }) {
@@ -130,7 +133,9 @@ function SetSellAction({ planner, props }: { planner: PlannerSetEntry; props: Se
     const saving = props.addingSlug === planner.entry.slug;
     return (
       <Button
-        variant="secondary"
+        variant="tinted"
+        tone="green"
+        shape="pill"
         size="sm"
         disabled={props.addingSlug !== null}
         onClick={() => props.onAddToListing(planner, state)}
@@ -139,7 +144,6 @@ function SetSellAction({ planner, props }: { planner: PlannerSetEntry; props: Se
           from: state.order.quantity,
           to: state.order.quantity + state.count,
         })}
-        className={SELL_BUTTON_CLASS}
       >
         <i className="ti ti-tag" aria-hidden="true" />
         {saving ? t('common.saving') : t('opp.addToListing', { n: state.count })}
@@ -149,11 +153,12 @@ function SetSellAction({ planner, props }: { planner: PlannerSetEntry; props: Se
 
   return (
     <Button
-      variant="secondary"
+      variant="tinted"
+      tone="green"
+      shape="pill"
       size="sm"
       onClick={() => props.onSellSet(planner)}
       title={t('opp.sellNowHint', { item: planner.entry.name })}
-      className={SELL_BUTTON_CLASS}
     >
       <i className="ti ti-tag" aria-hidden="true" />
       {t('opp.sellNow')}
@@ -161,7 +166,7 @@ function SetSellAction({ planner, props }: { planner: PlannerSetEntry; props: Se
   );
 }
 
-function PlannerCard({
+function PlannerRow({
   planner,
   props,
   onOpen,
@@ -183,40 +188,29 @@ function PlannerCard({
   const profitNegative = planner.completionProfit !== null && planner.completionProfit < 0;
 
   return (
-    <Card
-      interactive
-      className={cn(
-        'gap-2.5 p-3',
-        complete ? 'border-accent-green/45 hover:border-accent-green/60' : null,
-      )}
-    >
-      <div className="flex items-center gap-2.5">
+    <CardRow
+      thumb={
         <ItemThumb
           src={resolveWfmAssetUrl(planner.entry.imagePath, planner.entry.slug)}
           fallback={planner.entry.name.slice(0, 2)}
           size="size-8"
         />
+      }
+    >
+      <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h3 className="min-w-0 text-sm leading-tight">
-            <CardTarget onClick={onOpen}>{props.localizeName(planner.entry)}</CardTarget>
+            {/* The group's frame clips the row square, so the stretched target is square too. */}
+            <CardTarget onClick={onOpen} className="after:rounded-none focus-visible:after:ring-inset">
+              {props.localizeName(planner.entry)}
+            </CardTarget>
           </h3>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-xs text-ink-dim tabular-nums">
-            {/* Plots `ownedPartsCount / totalPartsNeeded`: the value the column is bucketed on. */}
-            <span className="h-[3px] w-14 shrink-0 overflow-hidden rounded-full bg-bg-base" aria-hidden="true">
-              <span
-                className={cn('block h-full rounded-full', complete ? 'bg-accent-green' : 'bg-accent-blue')}
-                style={{ width: `${pct}%` }}
-              />
-            </span>
-            <span className="shrink-0">
-              <span className="font-bold text-ink">{planner.ownedPartsCount}</span>/
-              {planner.totalPartsNeeded}
-            </span>
-            {complete ? null : (
-              <span>
-                · {t('plan.valuePct', { pct: Math.round(planner.ownedValueRatio * 100) })}
-              </span>
-            )}
+          <span className="truncate text-xs text-ink-dim tabular-nums">
+            {complete
+              ? t('card.sellsAt', { n: Math.round(planner.entry.recommendedSetExitPrice ?? 0) })
+              : `${t('card.toFinish', { n: Math.round(planner.remainingInvestment ?? 0) })}${
+                  planner.completionRoiPct === null ? '' : ` · ${Math.round(planner.completionRoiPct)}%`
+                }`}
           </span>
         </div>
         <CardFigure
@@ -227,13 +221,28 @@ function PlannerCard({
         />
       </div>
 
-      <div className="flex min-h-6 items-center gap-2">
-        <span className="min-w-0 flex-1 font-mono text-xs text-ink-dim tabular-nums">
-          {complete
-            ? t('card.sellsAt', { n: Math.round(planner.entry.recommendedSetExitPrice ?? 0) })
-            : `${t('card.toFinish', { n: Math.round(planner.remainingInvestment ?? 0) })}${
-                planner.completionRoiPct === null ? '' : ` · ${Math.round(planner.completionRoiPct)}%`
-              }`}
+      <div className="flex min-h-7 items-center gap-2">
+        <span className="flex min-w-0 flex-1 items-center gap-x-2 text-xs text-ink-dim tabular-nums">
+          {/* Plots `ownedPartsCount / totalPartsNeeded`: the value the column is bucketed on. */}
+          <span className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-fill-hover" aria-hidden="true">
+            <span
+              className={cn('block h-full rounded-full', complete ? 'bg-accent-green' : 'bg-accent-blue')}
+              style={{ width: `${pct}%` }}
+            />
+          </span>
+          {/* The value share rides on the count's tooltip: beside Farm and Watch at a 280px
+              column it could only show truncated. */}
+          <span
+            className="shrink-0"
+            title={
+              complete
+                ? undefined
+                : t('plan.valuePct', { pct: Math.round(planner.ownedValueRatio * 100) })
+            }
+          >
+            <span className="font-semibold text-ink">{planner.ownedPartsCount}</span>/
+            {planner.totalPartsNeeded}
+          </span>
         </span>
         <CardRaised className="flex shrink-0 items-center gap-1.5">
           {complete ? (
@@ -245,12 +254,15 @@ function PlannerCard({
                   label={t('home.actFarm')}
                   title={t('opp.farmThisItemHint', { item: farmable.component.name })}
                   onClick={() => props.onFarmComponent(farmable.component)}
+                  className="h-7"
                 />
               ) : null}
               <Button
-                variant="outline"
+                variant="tinted"
+                tone="primary"
+                shape="pill"
                 size="sm"
-                className="h-7"
+                className="px-3"
                 disabled={watching}
                 title={t('scan.addUnownedHint')}
                 onClick={() => props.onWatchMissingSet(planner)}
@@ -268,7 +280,7 @@ function PlannerCard({
           )}
         </CardRaised>
       </div>
-    </Card>
+    </CardRow>
   );
 }
 
@@ -291,15 +303,16 @@ function PlannerColumn({
   const total = entries.reduce((sum, entry) => sum + (entry.completionProfit ?? 0), 0);
 
   return (
-    <Panel className={COLUMN_CLASS} aria-label={t(COLUMN_TITLE[id])}>
-      <header className="flex items-baseline gap-2 px-2.5 pt-2 pb-1">
-        <span className={cn('size-2 shrink-0 self-center rounded-full', COLUMN_DOT[id])} aria-hidden="true" />
-        <h2 className="text-sm font-semibold text-ink">{t(COLUMN_TITLE[id])}</h2>
-        <span className="font-mono text-xs text-ink-dim tabular-nums">{entries.length}</span>
+    <section className={COLUMN_CLASS} aria-label={t(COLUMN_TITLE[id])}>
+      <header className="flex items-baseline gap-2 px-1">
+        <PanelTitle variant="section" className={COLUMN_TITLE_TONE[id]}>
+          {t(COLUMN_TITLE[id])}
+        </PanelTitle>
+        <span className="text-sm text-ink-dim tabular-nums">{entries.length}</span>
         {entries.length > 0 ? (
           <span
             className={cn(
-              'ml-auto font-mono text-xs tabular-nums',
+              'ml-auto text-sm font-semibold tabular-nums',
               total < 0 ? 'text-accent-red' : 'text-accent-green',
             )}
           >
@@ -308,49 +321,62 @@ function PlannerColumn({
         ) : null}
       </header>
       {visible.length === 0 ? (
-        <p className="px-2.5 pb-2 text-xs text-ink-faint">{t('plan.emptyColumn')}</p>
+        <p className="px-1 text-xs text-ink-faint">{t('plan.emptyColumn')}</p>
       ) : (
-        visible.map((planner) => (
-          <PlannerCard
-            key={planner.entry.slug}
-            planner={planner}
-            props={props}
-            onOpen={() => onOpen(planner.entry.slug)}
-          />
-        ))
+        <Card
+          variant="group"
+          className={id === 'complete' ? 'border-accent-green/30' : undefined}
+        >
+          {visible.map((planner) => (
+            <PlannerRow
+              key={planner.entry.slug}
+              planner={planner}
+              props={props}
+              onOpen={() => onOpen(planner.entry.slug)}
+            />
+          ))}
+          {limited ? (
+            <Button
+              variant="ghost"
+              className="h-10 w-full rounded-none border-t border-line-subtle text-accent-primary-soft hover:text-accent-primary-soft"
+              onClick={() => setExpanded(true)}
+            >
+              {t('card.showMore', { n: entries.length - LOW_COLUMN_PREVIEW })}
+            </Button>
+          ) : null}
+        </Card>
       )}
-      {limited ? (
-        <Button variant="ghost" size="sm" className="text-ink-dim" onClick={() => setExpanded(true)}>
-          {t('card.showMore', { n: entries.length - LOW_COLUMN_PREVIEW })}
-        </Button>
-      ) : null}
-    </Panel>
+    </section>
   );
 }
 
 /** The board's shape while the first load is out: four column grounds, card-height placeholders. */
 function BoardSkeleton() {
   return (
-    <div className="flex items-start gap-3 overflow-x-auto" aria-hidden="true">
+    <div className="flex items-start gap-4 overflow-x-auto" aria-hidden="true">
       {PLANNER_COLUMN_IDS.map((id) => (
-        <Panel key={id} className={COLUMN_CLASS}>
-          <div className="px-2.5 pt-2 pb-1">
-            <Skeleton type="text" className="w-24" />
+        <div key={id} className={COLUMN_CLASS}>
+          <div className="px-1">
+            <Skeleton type="text" className="w-24" leafClassName="h-5" />
           </div>
-          {Array.from({ length: 3 }, (_, index) => (
-            <div
-              key={index}
-              className="surface-raised flex items-center gap-2.5 rounded-xl p-3"
-            >
-              <Skeleton type="avatar" className="w-auto shrink-0" leafClassName="size-8 rounded-md" />
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <Skeleton type="text" className="w-32" />
-                <Skeleton type="text" className="w-20" />
+          <div className="surface-raised flex flex-col overflow-hidden rounded-xl">
+            {Array.from({ length: 3 }, (_, index) => (
+              <div key={index} className="flex gap-3 px-3.5 pt-3">
+                <Skeleton type="avatar" className="w-auto shrink-0" leafClassName="size-8 rounded-md" />
+                <div className="flex min-w-0 flex-1 flex-col gap-2 border-b border-line-subtle pb-3">
+                  <div className="flex items-start gap-2">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                      <Skeleton type="text" className="w-32" />
+                      <Skeleton type="text" className="w-20" />
+                    </div>
+                    <Skeleton type="text" className="w-12 shrink-0" leafClassName="h-5" />
+                  </div>
+                  <Skeleton type="text" className="w-24" leafClassName="h-7" />
+                </div>
               </div>
-              <Skeleton type="text" className="w-12 shrink-0" leafClassName="h-5" />
-            </div>
-          ))}
-        </Panel>
+            ))}
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -453,7 +479,7 @@ export function SetPlanner(props: SetPlannerProps) {
         renderGate()
       ) : (
         // Below 4 × 280px + gaps the board scrolls sideways rather than wrapping or squeezing.
-        <div className="flex items-start gap-3 overflow-x-auto pb-1">
+        <div className="flex items-start gap-4 overflow-x-auto pb-1">
           {PLANNER_COLUMN_IDS.map((id) => (
             <PlannerColumn key={id} id={id} entries={columns[id]} props={props} onOpen={setOpenSlug} />
           ))}

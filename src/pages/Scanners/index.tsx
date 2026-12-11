@@ -53,6 +53,7 @@ import { Button } from '@/components/ui/button';
 import { CARD_GRID_CLASS, CardGridSkeleton } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SegmentedControl } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useAppStore } from '../../stores/useAppStore';
@@ -686,22 +687,18 @@ export function ScannersPage() {
                     placeholder={t('scan.searchSetsOrParts')}
                     onChange={setArbitrageSearch}
                   />
-                  <label className="flex shrink-0 items-center gap-1.5">
-                    <span className="font-mono text-xs text-ink-dim">
-                      {t('card.sort')}
-                    </span>
-                    <Select
-                      className="h-8 w-32"
-                      value={arbitrageSort}
-                      onChange={(event) => setArbitrageSort(event.target.value as ArbitrageSortKey)}
-                    >
-                      {ARBITRAGE_SORT_KEYS.map((key) => (
-                        <option key={key} value={key}>
-                          {t(ARBITRAGE_SORT_LABEL[key])}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
+                  {/* A sort picks one mode from a fixed few: a segmented control, not a chip
+                      row (chips filter and count) and not tabs (nothing switches panels). */}
+                  <SegmentedControl
+                    aria-label={t('card.sort')}
+                    value={arbitrageSort}
+                    onValueChange={setArbitrageSort}
+                    options={ARBITRAGE_SORT_KEYS.map((key) => ({
+                      value: key,
+                      label: t(ARBITRAGE_SORT_LABEL[key]),
+                    }))}
+                    className="shrink-0"
+                  />
                   {scannerStateLoaded ? (
                     <span className="ml-auto font-mono text-2xs text-ink-dim tabular-nums">
                       {t('scan.setsRankedBy', {
@@ -767,22 +764,16 @@ export function ScannersPage() {
                       ))}
                     </Select>
                   </label>
-                  <label className="flex shrink-0 items-center gap-1.5">
-                    <span className="font-mono text-xs text-ink-dim">
-                      {t('card.sort')}
-                    </span>
-                    <Select
-                      className="h-8 w-32"
-                      value={relicSort}
-                      onChange={(event) => setRelicSort(event.target.value as RelicSortKey)}
-                    >
-                      {RELIC_SORT_KEYS.map((key) => (
-                        <option key={key} value={key}>
-                          {t(RELIC_SORT_LABEL[key])}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
+                  <SegmentedControl
+                    aria-label={t('card.sort')}
+                    value={relicSort}
+                    onValueChange={setRelicSort}
+                    options={RELIC_SORT_KEYS.map((key) => ({
+                      value: key,
+                      label: t(RELIC_SORT_LABEL[key]),
+                    }))}
+                    className="shrink-0"
+                  />
                   {/* Hidden, not disabled, when AlecaFrame has no relics for us: there is nothing
                       it could filter by. */}
                   {relicsKnown ? (

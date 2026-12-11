@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Metric } from '@/components/ui/metric';
+import { Metric, MetricGrid } from '@/components/ui/metric';
 import { cn } from '@/lib/utils';
 
 import { FarmThisButton } from '../../components/FarmActions';
@@ -210,10 +210,12 @@ export function ArbitrageCard({
 }) {
   const { t } = useTranslation();
   const figure = arbitrageFigure(entry, sort);
-  // The well shows the three metrics the big figure is not.
-  const others = (['score', 'margin', 'roi', 'liquidity'] as ArbitrageSortKey[]).filter(
-    (key) => key !== sort,
-  );
+  // The well is the grouped label/value rows (restyle step 6): what it costs and what it sells
+  // for, then two of the figures the big one is not. Score is never one of them: it is the
+  // composite of the others, so it only shows as the big figure when it is the sort.
+  const others = (['margin', 'roi', 'liquidity'] as ArbitrageSortKey[])
+    .filter((key) => key !== sort)
+    .slice(0, 2);
 
   return (
     <Card interactive>
@@ -237,21 +239,10 @@ export function ArbitrageCard({
         <CardFigure label={t(ARBITRAGE_SORT_LABEL[sort])} value={figure.value} tone={figure.tone} />
       </div>
 
-      <CardWell>
-        <div className="flex items-center gap-2.5 font-mono tabular-nums">
-          <span className="text-xs text-ink-dim">
-            {t('scan.buyIn')}
-          </span>
-          <span className="text-md font-bold text-ink tabular-nums">{formatPlat(entry.basketEntryCost)}</span>
-          <i className="ti ti-arrow-right text-sm text-ink-faint" aria-hidden="true" />
-          <span className="text-xs text-ink-dim">
-            {t('scan.sellAt')}
-          </span>
-          <span className="text-md font-bold text-ink tabular-nums">
-            {formatPlat(entry.recommendedSetExitPrice)}
-          </span>
-        </div>
-        <div className="grid grid-cols-3 gap-2">
+      <CardWell className="p-0">
+        <MetricGrid variant="rows">
+          <Metric label={t('scan.buyIn')} value={formatPlat(entry.basketEntryCost)} />
+          <Metric label={t('scan.sellAt')} value={formatPlat(entry.recommendedSetExitPrice)} />
           {others.map((key) => {
             const other = arbitrageFigure(entry, key);
             return (
@@ -259,11 +250,11 @@ export function ArbitrageCard({
                 key={key}
                 label={t(ARBITRAGE_SORT_LABEL[key])}
                 value={other.value}
-                tone={other.tone === 'neutral' ? 'neutral' : other.tone}
+                tone={other.tone}
               />
             );
           })}
-        </div>
+        </MetricGrid>
       </CardWell>
 
       <div className="mt-auto flex items-center gap-2 text-xs text-ink-dim">
@@ -283,8 +274,11 @@ export function ArbitrageCard({
         </span>
         <CardRaised className="ml-auto">
           <Button
-            variant="outline"
+            variant="tinted"
+            tone="primary"
+            shape="pill"
             size="sm"
+            className="px-3"
             disabled={missingCount === 0 || watching}
             title={missingCount === 0 ? t('scan.allOwned') : t('scan.addUnownedHint')}
             onClick={onWatchMissing}

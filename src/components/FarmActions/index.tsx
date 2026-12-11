@@ -62,19 +62,24 @@ export function FarmChip({
   label,
   title,
   onClick,
+  className,
 }: {
   label: string;
   title?: string;
   onClick: () => void;
+  /** The dialog's part rows keep it at h-6 (the default); a card row's action sets `h-7`. */
+  className?: string;
 }) {
   return (
     <Button
-      variant="ghost"
+      variant="tinted"
+      tone="amber"
+      shape="pill"
       size="sm"
       static
       onClick={onClick}
       title={title}
-      className="h-6 w-fit rounded-full bg-accent-amber/12 px-2 text-xs font-semibold text-accent-amber hover:bg-accent-amber/20 hover:text-accent-amber"
+      className={cn('h-6 w-fit px-2.5', className)}
     >
       <i className="ti ti-diamond" aria-hidden="true" />
       {label}
