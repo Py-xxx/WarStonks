@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PageContent } from '../../components/PageContent';
 import { PageHeading } from '../../components/PageHeading';
 import { InfoHint } from '../../components/InfoHint';
-import { ItemThumb, ListRow, RowMetric } from '../../components/ListRow';
+import { DetailGroup, ItemThumb, ListRow, RowMetric } from '../../components/ListRow';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -13,26 +13,27 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useProgressiveRows } from '../../hooks/useProgressiveRows';
 import { useTranslation } from '../../i18n';
 import {
-  breakSetLoss,
   buildBuyDucatRows,
-  buildOwnedDucatRows,
-  goodOwnedTotals,
-  setShareEach,
+  buildOwnedDucatGroups,
+  ownedDucatTotals,
   type BuyDucatRow,
   type DucatBand,
-  type OwnedDucatRow,
+  type OwnedDucatGroup,
+  type OwnedDucatLine,
+  type OwnedKeepReason,
   type OwnedValueBasis,
 } from '../../lib/ducats';
 import { getDucatBoard, getSetPlannerStamp, syncOwnedItemsFromAlecaframe } from '../../lib/tauriClient';
 import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
 import { useAppStore } from '../../stores/useAppStore';
-import type { DucatBoard, DucatBoardSet } from '../../types';
+import type { DucatBoard, DucatBoardPart, DucatBoardSet } from '../../types';
 
 /**
  * Ducats: what to hand Baro from your inventory, and what to buy to hand him.
  *
- * One view, two columns, one yardstick (ducats per plat). The page only loads and renders; every
- * number comes from `lib/ducats.ts`, and the reasoning behind each lives there.
+ * One view, two columns, one yardstick (ducats per plat, counting each trade as 3p). Owned is one
+ * row per set. The page only loads and renders; every number comes from `lib/ducats.ts`, and the
+ * reasoning behind each lives there.
  */
 
 /** Survives leaving the page, so coming back shows the last board at once instead of a skeleton. */
@@ -59,6 +60,16 @@ function formatRatio(value: number | null): string {
 
 function formatCount(value: number | null): string {
   return value === null ? '—' : (Math.round(value * 10) / 10).toString();
+}
+
+/** "Braton Prime Receiver" in "Braton Prime Set" → "Receiver". */
+function shortPartName(set: DucatBoardSet, part: DucatBoardPart): string {
+  const base = set.name.replace(/\s+Set$/i, '');
+  return part.name.startsWith(`${base} `) ? part.name.slice(base.length + 1) : part.name;
+}
+
+function setTitle(set: DucatBoardSet): string {
+  return set.name.replace(/\s+Set$/i, '');
 }
 
 function initials(name: string): string {
@@ -131,9 +142,9 @@ export function DucatsPage() {
   const setActivePage = useAppStore((s) => s.setActivePage);
   const { status, board, reload } = useDucatBoard();
 
-  const ownedRows = useMemo(() => (board ? buildOwnedDucatRows(board) : []), [board]);
+  const ownedGroups = useMemo(() => (board ? buildOwnedDucatGroups(board) : []), [board]);
   const buyRows = useMemo(() => (board ? buildBuyDucatRows(board) : []), [board]);
-  const totals = useMemo(() => goodOwnedTotals(ownedRows), [ownedRows]);
+  const totals = useMemo(() => ownedDucatTotals(ownedGroups), [ownedGroups]);
 
   const error =
     status === 'error' ? (
@@ -159,7 +170,7 @@ export function DucatsPage() {
             <PanelTitle variant="heading">{t('ducats.owned')}</PanelTitle>
             {totals.ducats > 0 ? (
               <span className="truncate font-mono text-xs text-ink-dim tabular-nums">
-                {t('ducats.goodTotal', {
+                {t('ducats.ducatTotal', {
                   ducats: totals.ducats.toLocaleString(),
                   plat: totals.plat.toLocaleString(),
                 })}
@@ -170,7 +181,7 @@ export function DucatsPage() {
             {error ??
               (status === 'loading' && !board ? (
                 <RowsSkeleton />
-              ) : ownedRows.length === 0 ? (
+              ) : ownedGroups.length === 0 ? (
                 <EmptyState
                   icon="ti-coin"
                   title={t('ducats.ownedEmpty')}
@@ -181,7 +192,7 @@ export function DucatsPage() {
                   }
                 />
               ) : (
-                <OwnedList rows={ownedRows} />
+                <OwnedList groups={ownedGroups} />
               ))}
           </div>
         </Panel>
@@ -229,85 +240,159 @@ function PriceSource({ live, children }: { live: boolean; children: React.ReactN
   return <span title={live ? t('ducats.livePrice') : t('ducats.historyPrice')}>{children}</span>;
 }
 
-function OwnedList({ rows }: { rows: OwnedDucatRow[] }) {
+function OwnedList({ groups }: { groups: OwnedDucatGroup[] }) {
   const { t } = useTranslation();
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const { visible, hasMore, sentinelRef } = useProgressiveRows(rows, 'owned');
+  const { visible, hasMore, sentinelRef } = useProgressiveRows(groups, 'owned');
 
   return (
     <div className="flex flex-col gap-1.5">
-      {visible.map((row) => (
-        <ListRow
-          key={row.key}
-          expanded={openKey === row.key}
-          onToggle={() => setOpenKey((current) => (current === row.key ? null : row.key))}
-          toggleLabel={t('ducats.toggleRow')}
-          tone={row.band ? BAND_TONE[row.band] : undefined}
-          head={
-            <>
-              <ItemThumb
-                src={resolveWfmAssetUrl(row.part.imagePath, row.part.slug, row.part.name)}
-                fallback={initials(row.part.name)}
-                size="size-8"
-              />
-              <span className="flex min-w-24 flex-1 items-center gap-1.5">
-                <span className="truncate text-xs font-medium text-ink">{row.part.name}</span>
-                <Badge size="sm" tone="neutral">
-                  ×{row.quantity}
-                </Badge>
-                {row.inFullSet ? (
-                  <Badge size="sm" tone="purple">
-                    {t('ducats.inFullSet')}
-                  </Badge>
-                ) : null}
-              </span>
-              <RowMetric label={t('ducats.colDucats')} value={String(row.ducatsEach)} width="w-14" />
-              <PriceSource live={row.part.livePrice}>
-                <RowMetric label={t('ducats.colValue')} value={formatPlat(row.valueEach)} width="w-14" />
-              </PriceSource>
-              <RowMetric label={t('ducats.colRatio')} value={formatRatio(row.ratio)} width="w-16" />
-            </>
+      {visible.map((group) => {
+        // Copies outside the whole-set line, per part: a part kept for a build and its spares
+        // read as one entry.
+        const copies = new Map<string, { part: DucatBoardPart; quantity: number }>();
+        for (const line of group.lines) {
+          if (line.part) {
+            const entry = copies.get(line.part.itemKey) ?? { part: line.part, quantity: 0 };
+            entry.quantity += line.quantity;
+            copies.set(line.part.itemKey, entry);
           }
-        >
-          <OwnedDetail row={row} />
-        </ListRow>
-      ))}
+        }
+        const held = [...copies.values()].map(
+          ({ part, quantity }) => `${shortPartName(group.set, part)}${quantity > 1 ? ` ×${quantity}` : ''}`,
+        );
+        const hasWhole = group.lines.some((line) => line.kind === 'wholeSet');
+        return (
+          <ListRow
+            key={group.key}
+            expanded={openKey === group.key}
+            onToggle={() => setOpenKey((current) => (current === group.key ? null : group.key))}
+            toggleLabel={t('ducats.toggleRow')}
+            tone={group.band ? BAND_TONE[group.band] : undefined}
+            head={
+              <>
+                <ItemThumb
+                  src={resolveWfmAssetUrl(group.set.imagePath, group.set.slug, group.set.name)}
+                  fallback={initials(group.set.name)}
+                  size="size-8"
+                />
+                <span className="flex min-w-24 flex-1 items-center gap-1.5">
+                  <span className="shrink-0 truncate text-xs font-medium text-ink">{setTitle(group.set)}</span>
+                  {group.buildProgress !== null ? (
+                    <Badge size="sm" tone="neutral">
+                      {t('ducats.built', { pct: Math.round(group.buildProgress * 100) })}
+                    </Badge>
+                  ) : null}
+                  <span className="min-w-0 truncate text-xs text-ink-dim">
+                    {hasWhole ? [t('ducats.wholeSet'), ...held].join(' · ') : held.join(' · ')}
+                  </span>
+                </span>
+                <RowMetric
+                  label={t('ducats.colDucats')}
+                  value={group.ratio === null ? '—' : group.ducats.toLocaleString()}
+                  width="w-14"
+                />
+                <RowMetric
+                  label={t('ducats.colValue')}
+                  value={group.ratio === null ? '—' : formatPlat(group.plat)}
+                  width="w-14"
+                />
+                <RowMetric label={t('ducats.colRatio')} value={formatRatio(group.ratio)} width="w-16" />
+              </>
+            }
+          >
+            <OwnedDetail group={group} />
+          </ListRow>
+        );
+      })}
       {hasMore ? <div ref={sentinelRef} className="h-px" /> : null}
     </div>
   );
 }
 
-function OwnedDetail({ row }: { row: OwnedDucatRow }) {
+function OwnedDetail({ group }: { group: OwnedDucatGroup }) {
   const { t } = useTranslation();
-  const readings: Array<{ basis: OwnedValueBasis; label: string; value: number | null }> = [
-    { basis: 'alone', label: t('ducats.basisAlone'), value: row.part.sellPrice },
-    { basis: 'setShare', label: t('ducats.basisSetShare'), value: setShareEach(row.set, row.part) },
-  ];
-  if (row.inFullSet) {
-    readings.push({
-      basis: 'breaksSet',
-      label: t('ducats.basisBreaksSet'),
-      value: breakSetLoss(row.set, row.part),
-    });
-  }
+  const offered = group.lines.filter((line) => line.action === 'ducat');
+  const kept = group.lines.filter((line) => line.action !== 'ducat');
   return (
-    <div className="flex flex-col gap-3">
-      <span className="text-xs text-ink-dim">{row.set.name}</span>
-      <MetricGrid columns={3}>
-        {readings.map((reading) => (
-          <Metric
-            key={reading.basis}
-            label={reading.label}
-            value={formatPlat(reading.value)}
-            className={reading.basis === row.basis ? '' : 'opacity-60'}
-            hint={
-              reading.basis === row.basis ? (
-                <span className="text-ink-soft">· {t('ducats.basisUsed')}</span>
-              ) : null
-            }
-          />
-        ))}
-      </MetricGrid>
+    <>
+      {offered.length > 0 ? (
+        <DetailGroup label={t('ducats.groupDucat')} tone="primary">
+          {offered.map((line) => (
+            <OwnedLine key={line.key} set={group.set} line={line} />
+          ))}
+        </DetailGroup>
+      ) : null}
+      {kept.length > 0 ? (
+        <DetailGroup label={t('ducats.groupKeep')} tone="muted">
+          {kept.map((line) => (
+            <OwnedLine key={line.key} set={group.set} line={line} />
+          ))}
+        </DetailGroup>
+      ) : null}
+    </>
+  );
+}
+
+const KEEP_REASON_KEY = {
+  building: 'ducats.keepBuilding',
+  worthMore: 'ducats.keepWorthMore',
+  sellsAsSet: 'ducats.keepSellsAsSet',
+} as const satisfies Record<OwnedKeepReason, string>;
+
+const BASIS_KEY = {
+  alone: 'ducats.basisAlone',
+  setShare: 'ducats.basisSetShare',
+  wholeSet: 'ducats.basisWholeSet',
+} as const satisfies Record<OwnedValueBasis, string>;
+
+/** One entry in a set's detail: what it is, why it is kept if it is, and its three figures. */
+function OwnedLine({ set, line }: { set: DucatBoardSet; line: OwnedDucatLine }) {
+  const { t } = useTranslation();
+  const name = line.part ? shortPartName(set, line.part) : t('ducats.wholeSet');
+  const live = line.part ? line.part.livePrice : set.livePrice;
+  let reason: string | null = null;
+  if (line.action === 'unpriced') {
+    reason = t('ducats.unpriced');
+  } else if (line.keepReason) {
+    reason = t(KEEP_REASON_KEY[line.keepReason]);
+    if (line.keepReason === 'building' && line.part) {
+      const relics =
+        line.part.relicCopies === null
+          ? t('ducats.relicsUnknown')
+          : t('ducats.relicCopies', { count: formatCount(line.part.relicCopies) });
+      reason = `${reason} · ${relics}`;
+    }
+  }
+  const worthTitle =
+    line.basis === null
+      ? undefined
+      : `${t(BASIS_KEY[line.basis])} · ${live ? t('ducats.livePrice') : t('ducats.historyPrice')}`;
+  // gap-3 and pr-8 put the three figures under the head's Ducats / Worth / Per plat: the head
+  // spaces its metrics by 12px and ends a chevron (32px) short of the row's edge.
+  return (
+    <div className="flex items-center gap-3 pr-8 text-xs">
+      <ItemThumb
+        src={
+          line.part
+            ? resolveWfmAssetUrl(line.part.imagePath, line.part.slug, line.part.name)
+            : resolveWfmAssetUrl(set.imagePath, set.slug, set.name)
+        }
+        fallback={initials(line.part?.name ?? set.name)}
+        size="size-6"
+      />
+      <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <span className="shrink-0 text-ink-soft">
+          {name}
+          {line.quantity > 1 ? ` ×${line.quantity}` : ''}
+        </span>
+        {reason ? <span className="min-w-0 truncate text-ink-faint">{reason}</span> : null}
+      </span>
+      <span className="w-14 shrink-0 text-right font-mono text-ink tabular-nums">{line.ducatsEach}</span>
+      <span className="w-14 shrink-0 text-right font-mono text-ink tabular-nums" title={worthTitle}>
+        {formatPlat(line.valueEach)}
+      </span>
+      <span className="w-16 shrink-0 text-right font-mono text-ink tabular-nums">{formatRatio(line.ratio)}</span>
     </div>
   );
 }
@@ -367,12 +452,18 @@ function BuyList({ rows, sets }: { rows: BuyDucatRow[]; sets: DucatBoardSet[] })
             }
           >
             {row.kind === 'set' && set ? (
-              <SetParts set={set} />
+              <div className="flex flex-col gap-3">
+                <MetricGrid columns={3}>
+                  <Metric label={t('ducats.plainRatio')} value={formatRatio(row.plainRatio)} />
+                </MetricGrid>
+                <SetParts set={set} />
+              </div>
             ) : (
               <div className="flex flex-col gap-3">
                 {set ? <span className="text-xs text-ink-dim">{set.name}</span> : null}
                 <MetricGrid columns={3}>
                   <Metric label={t('ducats.sellsFor')} value={formatPlat(part?.sellPrice ?? null)} />
+                  <Metric label={t('ducats.plainRatio')} value={formatRatio(row.plainRatio)} />
                 </MetricGrid>
               </div>
             )}

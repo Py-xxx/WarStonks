@@ -11,13 +11,17 @@
 //!   honest answer to "how many of these can I actually buy".
 //! - **Owned quantities** from `owned_set_components`, which AlecaFrame keeps in sync when it is
 //!   connected and the manual inventory feeds otherwise.
+//! - **Relic copies**: per part, how many copies the relics you hold are expected to drop
+//!   (count × chance at each refinement), from `owned_relic_inventory_cache` and the catalog's
+//!   relic reward tables. The scoring uses it to decide whether a part you are building a set
+//!   with can be replaced by cracking, or should be kept.
 //!
 //! The scoring (set-aware owned valuation, ducats per plat, colour bands) lives in
 //! `src/lib/ducats.ts`, where it is pure and tested, and where the bands can change without a
 //! Rust rebuild.
 
 use anyhow::Result;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::HashMap;
 use time::format_description::well_known::Rfc3339;
@@ -45,6 +49,9 @@ pub struct DucatBoardPart {
     pub live_price: bool,
     pub trades_per_day: Option<f64>,
     pub owned: i64,
+    /// Copies your relics are expected to drop. `None` when the relic inventory has never been
+    /// synced, so "no relics" and "unknown" stay apart.
+    pub relic_copies: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -156,6 +163,97 @@ fn load_owned(observatory: &Connection) -> Result<HashMap<String, i64>> {
     Ok(owned)
 }
 
+/// Expected copies per reward slug from the relics you hold: for each relic, the count at each
+/// refinement × the reward's chance there. `None` when the relic inventory has never been synced
+/// (no meta row): the board must not read "never synced" as "holds no relics".
+fn load_relic_copies(
+    catalog: &Connection,
+    observatory: &Connection,
+) -> Result<Option<HashMap<String, f64>>> {
+    let synced: Option<String> = observatory
+        .query_row(
+            "SELECT updated_at FROM owned_relic_inventory_meta
+             WHERE cache_key = 'owned_relic_inventory'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if synced.is_none() {
+        return Ok(None);
+    }
+    let mut statement = observatory.prepare(
+        "SELECT relic_tier, relic_code, intact_count, exceptional_count, flawless_count, radiant_count
+         FROM owned_relic_inventory_cache",
+    )?;
+    let relics = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                [
+                    ("intact", row.get::<_, i64>(2)?.max(0)),
+                    ("exceptional", row.get::<_, i64>(3)?.max(0)),
+                    ("flawless", row.get::<_, i64>(4)?.max(0)),
+                    ("radiant", row.get::<_, i64>(5)?.max(0)),
+                ],
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let mut copies = HashMap::<String, f64>::new();
+    for (tier, code, counts) in relics {
+        if counts.iter().all(|(_, count)| *count == 0) {
+            continue;
+        }
+        // Same lookup the relic inventory uses: "Lith A1 Relic" within its tier.
+        let relic_key: Option<String> = catalog
+            .query_row(
+                "SELECT item_key FROM items
+                 WHERE relic_tier = ?1 COLLATE NOCASE AND name_en = ?2 COLLATE NOCASE
+                 LIMIT 1",
+                params![tier.trim(), format!("{} {} Relic", tier.trim(), code.trim())],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(relic_key) = relic_key else {
+            continue;
+        };
+        for (refinement, raw_json) in item_catalog_v2::load_relic_variant_raw_json(catalog, &relic_key)? {
+            let refinement = refinement.trim().to_ascii_lowercase();
+            let held = counts
+                .iter()
+                .find(|(name, _)| *name == refinement)
+                .map(|(_, count)| *count)
+                .unwrap_or(0);
+            if held == 0 {
+                continue;
+            }
+            add_reward_copies(&mut copies, &raw_json, held);
+        }
+    }
+    Ok(Some(copies))
+}
+
+/// Adds `held × chance` for every reward in one relic variant's raw JSON. Chances are percents.
+fn add_reward_copies(copies: &mut HashMap<String, f64>, raw_json: &str, held: i64) {
+    let Ok(payload) = serde_json::from_str::<serde_json::Value>(raw_json) else {
+        return;
+    };
+    let Some(rewards) = payload.get("rewards").and_then(|value| value.as_array()) else {
+        return;
+    };
+    for reward in rewards {
+        let slug = reward
+            .pointer("/item/warframeMarket/urlName")
+            .and_then(|value| value.as_str());
+        let chance = reward.get("chance").and_then(|value| value.as_f64());
+        if let (Some(slug), Some(chance)) = (slug, chance) {
+            *copies.entry(slug.to_string()).or_insert(0.0) +=
+                held as f64 * (chance / 100.0).clamp(0.0, 1.0);
+        }
+    }
+}
+
 /// The first day inside the volume window, as `price_history_daily` spells days.
 fn volume_window_start(now: OffsetDateTime) -> String {
     (now - TimeDuration::days(VOLUME_WINDOW_DAYS)).date().to_string()
@@ -210,6 +308,7 @@ fn build_ducat_board_from(catalog: &Connection, observatory: &Connection) -> Res
     let window_start = volume_window_start(now);
     let window_days = days_in_window(observatory, &window_start)?;
     let owned = load_owned(observatory)?;
+    let relic_copies = load_relic_copies(catalog, observatory)?;
 
     let price_for = |item_key: &str| -> Result<(Option<f64>, Option<f64>, bool, Option<f64>)> {
         let prices = market_observatory::cached_item_prices(observatory, item_key)?;
@@ -231,6 +330,9 @@ fn build_ducat_board_from(catalog: &Connection, observatory: &Connection) -> Res
                 .or_else(|| owned.get(&part.slug))
                 .copied()
                 .unwrap_or(0);
+            let part_relic_copies = relic_copies
+                .as_ref()
+                .map(|copies| copies.get(&part.slug).copied().unwrap_or(0.0));
             parts.push(DucatBoardPart {
                 image_path: item_catalog_v2::item_image_or(
                     &[Some(part.item_key.as_str()), Some(part.slug.as_str())],
@@ -246,6 +348,7 @@ fn build_ducat_board_from(catalog: &Connection, observatory: &Connection) -> Res
                 live_price: live,
                 trades_per_day: volume,
                 owned: owned_quantity,
+                relic_copies: part_relic_copies,
             });
         }
         sets.push(DucatBoardSet {
@@ -336,6 +439,69 @@ mod tests {
             serde_json::to_string(&board).unwrap(),
         )
         .unwrap();
+    }
+
+    fn relic_dbs() -> (Connection, Connection) {
+        let catalog = Connection::open_in_memory().unwrap();
+        catalog
+            .execute_batch(
+                "CREATE TABLE items (item_key TEXT, relic_tier TEXT, name_en TEXT);
+                 CREATE TABLE wfstat_relic_variants (item_key TEXT, refinement TEXT, raw_json TEXT);
+                 INSERT INTO items VALUES ('relic-a1', 'Lith', 'Lith A1 Relic');",
+            )
+            .unwrap();
+        let reward = |chance: f64| {
+            format!(
+                r#"{{"rewards":[{{"chance":{chance},"item":{{"warframeMarket":{{"urlName":"wisp_prime_neuroptics_blueprint"}}}}}}]}}"#
+            )
+        };
+        for (refinement, chance) in [("intact", 25.33), ("radiant", 16.67)] {
+            catalog
+                .execute(
+                    "INSERT INTO wfstat_relic_variants VALUES ('relic-a1', ?1, ?2)",
+                    params![refinement, reward(chance)],
+                )
+                .unwrap();
+        }
+        let observatory = Connection::open_in_memory().unwrap();
+        observatory
+            .execute_batch(
+                "CREATE TABLE owned_relic_inventory_meta (cache_key TEXT, updated_at TEXT);
+                 CREATE TABLE owned_relic_inventory_cache (
+                   relic_tier TEXT, relic_code TEXT, intact_count INTEGER, exceptional_count INTEGER,
+                   flawless_count INTEGER, radiant_count INTEGER, total_count INTEGER
+                 );",
+            )
+            .unwrap();
+        (catalog, observatory)
+    }
+
+    #[test]
+    fn relic_copies_sum_count_times_chance_across_refinements() {
+        let (catalog, observatory) = relic_dbs();
+        observatory
+            .execute_batch(
+                "INSERT INTO owned_relic_inventory_meta VALUES ('owned_relic_inventory', '2026-12-11');
+                 INSERT INTO owned_relic_inventory_cache VALUES ('lith', 'a1', 2, 0, 0, 3, 5);",
+            )
+            .unwrap();
+        let copies = load_relic_copies(&catalog, &observatory).unwrap().unwrap();
+        // 2 × 25.33% + 3 × 16.67% = 1.0067
+        let neuro = copies["wisp_prime_neuroptics_blueprint"];
+        assert!((neuro - 1.0067).abs() < 1e-9, "{neuro}");
+    }
+
+    #[test]
+    fn relic_copies_are_unknown_until_the_relic_inventory_has_synced() {
+        let (catalog, observatory) = relic_dbs();
+        assert!(load_relic_copies(&catalog, &observatory).unwrap().is_none());
+        observatory
+            .execute(
+                "INSERT INTO owned_relic_inventory_meta VALUES ('owned_relic_inventory', '2026-12-11')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(load_relic_copies(&catalog, &observatory).unwrap(), Some(HashMap::new()));
     }
 
     #[test]

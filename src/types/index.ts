@@ -1873,6 +1873,8 @@ export interface DucatBoardPart {
   /** Average closed trades per day over the last week; null before any history has arrived. */
   tradesPerDay: number | null;
   owned: number;
+  /** Copies your relics are expected to drop; null when the relic inventory has never synced. */
+  relicCopies: number | null;
 }
 
 export interface DucatBoardSet {
