@@ -42,23 +42,15 @@ import setCompletionImportExample from '../../assets/set-completion-import-examp
 import { OpportunitiesOverview } from './Overview';
 import { ManualInventory } from './ManualInventory';
 import { SetPlanner } from './SetPlanner';
+import { ownedRelicHintsByDrop } from '../../lib/setCards';
+import { buildFarmParts, sortFarmParts, type FarmPart, type FarmPartSort } from '../../lib/farmParts';
 import {
   PLANNER_SUMMARY_THRESHOLD,
-  type PlannerOwnedRelicHint,
   type PlannerSetEntry,
   type SetPlannerGate,
 } from './setPlannerModel';
 import { FarmNow, type FarmNowSuggestion } from './FarmNow';
-import {
-  formatChance,
-  formatPlat,
-  type FarmNowGate,
-  type FarmNowRelicRow,
-  type FarmNowSetCompletionDrop,
-  type FarmNowSetCompletionRow,
-  type RefinementGuidance,
-  type RefinementMetric,
-} from './farmNowModel';
+import type { FarmNowGate } from './farmNowModel';
 import {
   clearWatchlistAddFeedbackTimeouts,
   markWatchlistAddFeedback,
@@ -71,19 +63,11 @@ import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { useItemQueryMatcher } from '../../hooks/useItemSearch';
 import { tActive, useTranslation } from '../../i18n';
 import { buildFarmingRelic, parseRelicTierCode } from '../../lib/farmingSession';
-import {
-  REFINEMENT_KEYS,
-  computeDropOdds,
-  type ChanceProfile,
-  type RelicOddsInput,
-} from '../../lib/relicDropOdds';
 import type {
   ArbitrageScannerComponentEntry,
   ArbitrageScannerResponse,
   ArbitrageScannerSetEntry,
   ArbitrageScannerState,
-  OwnedRelicEntry,
-  RelicRefinementChanceProfile,
   SetCompletionOwnedItem,
   TradeSellOrder,
   WfmAutocompleteItem,
@@ -98,7 +82,6 @@ type OppTab =
   | 'prime-parts'
   | 'mods'
   | 'arcanes';
-type FarmNowTab = 'part-profit' | 'set-completion';
 
 /** A set counts as "meaningfully underway" for the summary strip when it's at least half owned
  *  by part count, OR the parts already owned are worth at least half the set's total part value
@@ -355,100 +338,6 @@ function resolveScreenshotImportRow(
     reviewReasons,
     blockedReasons,
     sortWeight: reviewReasons.length ? 0 : 1,
-  };
-}
-
-function chanceForRefinement(
-  chanceProfile: RelicRefinementChanceProfile,
-  refinementKey: string,
-): number | null {
-  switch (refinementKey) {
-    case 'exceptional':
-      return chanceProfile.exceptional;
-    case 'flawless':
-      return chanceProfile.flawless;
-    case 'radiant':
-      return chanceProfile.radiant;
-    default:
-      return chanceProfile.intact;
-  }
-}
-
-function buildRefinementOrder(): { key: string; label: string }[] {
-  return [
-    { key: 'intact', label: tActive('refine.intact') },
-    { key: 'exceptional', label: tActive('refine.exceptional') },
-    { key: 'flawless', label: tActive('refine.flawless') },
-    { key: 'radiant', label: tActive('refine.radiant') },
-  ];
-}
-
-/**
- * Turns a per-refinement metric (plat-per-run for profit, % chance at a needed part for set
- * completion) into a recommendation: which refinement to run, and whether refining beyond Intact
- * is actually worth it.
- */
-function buildRefinementGuidance(
-  metrics: RefinementMetric[],
-  unit: 'plat' | 'pct',
-  subject = tActive('opp.chanceAtNeededPart'),
-): RefinementGuidance {
-  const best = metrics
-    .filter((metric) => metric.value !== null)
-    .reduce<RefinementMetric | null>(
-      (acc, metric) => (acc === null || (metric.value ?? 0) > (acc.value ?? 0) ? metric : acc),
-      null,
-    );
-  const intactValue = metrics.find((metric) => metric.key === 'intact')?.value ?? null;
-
-  let hint = tActive('opp.runAnyRefinement');
-  if (best) {
-    if (best.key === 'intact' || intactValue === null) {
-      hint =
-        unit === 'plat'
-          ? tActive('opp.intactFineLittle')
-          : tActive('opp.intactChanceAt', { chance: formatChance(best.value), subject });
-    } else {
-      const delta = (best.value ?? 0) - intactValue;
-      const worthRefining =
-        unit === 'plat' ? delta >= 5 && (best.value ?? 0) >= intactValue * 1.15 : delta >= 5;
-      if (worthRefining) {
-        hint =
-          unit === 'plat'
-            ? tActive('opp.refineToBestPlat', { label: best.label, delta: Math.round(delta) })
-            : tActive('opp.refineToBestPct', {
-                label: best.label,
-                best: formatChance(best.value),
-                intact: formatChance(intactValue),
-                subject,
-              });
-      } else {
-        hint = tActive('opp.intactFineBarely');
-      }
-    }
-  }
-
-  // If the user owns none of the recommended refinement but does own another, surface it —
-  // running what you already have often beats farming/refining fresh copies.
-  let ownedNote: RefinementGuidance['ownedNote'] = null;
-  if (best && (best.owned ?? 0) === 0) {
-    const fallback = metrics
-      .filter((metric) => metric.owned > 0 && metric.value !== null)
-      .reduce<RefinementMetric | null>(
-        (acc, metric) => (acc === null || (metric.value ?? 0) > (acc.value ?? 0) ? metric : acc),
-        null,
-      );
-    if (fallback) {
-      ownedNote = { count: fallback.owned, label: fallback.label };
-    }
-  }
-
-  return {
-    metrics,
-    bestKey: best?.key ?? 'intact',
-    bestLabel: best?.label ?? tActive('refine.intact'),
-    hint,
-    ownedNote,
   };
 }
 
@@ -900,37 +789,9 @@ export function OpportunitiesPage({
   const requestOpportunitiesTab = useAppStore((state) => state.requestOpportunitiesTab);
   const requestTradeListing = useAppStore((state) => state.requestTradeListing);
   const startFarmingSession = useAppStore((state) => state.startFarmingSession);
-  const startFarmingForItem = useAppStore((state) => state.startFarmingForItem);
   const activeFarmingRelicSlug = useAppStore(
     (state) => state.farmingSession?.cycle[state.farmingSession.activeIndex]?.relicSlug ?? null,
   );
-
-  /**
-   * Starts a session from a relic the user picked out of a list. The whole *currently displayed*
-   * list becomes the cycle, in its current order — snapshotted now, so changing filters or sort
-   * afterwards can't reorder what they're stepping through.
-   */
-  const beginFarmingRelic = (
-    row: FarmNowRelicRow | FarmNowSetCompletionRow,
-    visibleRows: Array<FarmNowRelicRow | FarmNowSetCompletionRow>,
-  ) => {
-    const ownedByKey = new Map(ownedRelics.map((relic) => [`${relic.tier}:${relic.code}`, relic]));
-    const cycle = visibleRows.map((candidate) => {
-      const parsed = parseRelicTierCode(candidate.relic.name);
-      return buildFarmingRelic(
-        candidate.relic,
-        parsed ? ownedByKey.get(`${parsed.tier}:${parsed.code}`) : undefined,
-        parsed?.tier ?? '',
-        parsed?.code ?? '',
-        { fallbackRefinement: candidate.guidance.bestKey },
-      );
-    });
-    const activeIndex = Math.max(
-      0,
-      visibleRows.findIndex((candidate) => candidate.relic.slug === row.relic.slug),
-    );
-    startFarmingSession({ cycle, activeIndex, targetDropSlug: null, targetDropName: null });
-  };
 
   // AlecaFrame replaces the manual inventory rather than supplementing it: when it's the
   // source, hand-edits would be silently overwritten at the next session boundary, so the
@@ -985,9 +846,8 @@ export function OpportunitiesPage({
     }
   }, [requestedOpportunitiesTab, requestedFarmNowSearch, mode, clearRequestedOpportunitiesTab]);
   const [farmNowSuggestOpen, setFarmNowSuggestOpen] = useState(false);
-  const [farmNowTab, setFarmNowTab] = useState<FarmNowTab>('part-profit');
-  const [farmNowEra, setFarmNowEra] = useState<string>('all');
-  const [farmNowSort, setFarmNowSort] = useState<string>('default');
+  // Sort is a filter on the cards, not a sub-view, so local state is the right home for it.
+  const [farmNowSort, setFarmNowSort] = useState<FarmPartSort>('closest');
   const [farmNowScan, setFarmNowScan] = useState<ArbitrageScannerResponse | null>(
     () => farmCache?.latestScan ?? null,
   );
@@ -996,7 +856,6 @@ export function OpportunitiesPage({
   );
   const [farmNowLoading, setFarmNowLoading] = useState(false);
   const [farmNowError, setFarmNowError] = useState<string | null>(null);
-  const [expandedFarmRelicKey, setExpandedFarmRelicKey] = useState<string | null>(null);
   const [scannerResponse, setScannerResponse] = useState<ArbitrageScannerResponse | null>(
     () => plannerCache?.scannerResponse ?? null,
   );
@@ -1037,7 +896,6 @@ export function OpportunitiesPage({
   const ownedRelicsUpdatedAt = useAppStore((state) => state.ownedRelicsUpdatedAt);
   const loadOwnedRelicsCache = useAppStore((state) => state.loadOwnedRelicsCache);
   const refreshOwnedRelics = useAppStore((state) => state.refreshOwnedRelics);
-  const [expandedSetSlug, setExpandedSetSlug] = useState<string | null>(null);
   const [componentQuery, setComponentQuery] = useState('');
   const [savingSlug, setSavingSlug] = useState<string | null>(null);
   const [plannerTargetInputs, setPlannerTargetInputs] = useState<Record<string, string>>({});
@@ -1493,497 +1351,105 @@ export function OpportunitiesPage({
     };
   }, [plannerEntries]);
 
-  const plannerOwnedRelicHints = useMemo(() => {
-    const byDropKey = new Map<string, PlannerOwnedRelicHint[]>();
-
-    for (const relic of ownedRelics) {
-      if ((relic.counts?.total ?? 0) <= 0) {
-        continue;
-      }
-
-      const hint: PlannerOwnedRelicHint = {
-        key: `${relic.tier}:${relic.code}`,
-        label: `${relic.tier} ${relic.code}`,
-        fullName: relic.name,
-        totalCount: relic.counts.total,
-      };
-
-      for (const drop of relic.drops) {
-        const keys = [
-          drop.itemKey !== null ? `item:${drop.itemKey}` : null,
-          drop.slug ? `slug:${drop.slug}` : null,
-        ].filter((value): value is string => Boolean(value));
-
-        for (const key of keys) {
-          const existing = byDropKey.get(key) ?? [];
-          if (!existing.some((entry) => entry.key === hint.key)) {
-            existing.push(hint);
-            byDropKey.set(key, existing);
-          }
-        }
-      }
-    }
-
-    for (const hints of byDropKey.values()) {
-      hints.sort((left, right) => {
-        if (right.totalCount !== left.totalCount) {
-          return right.totalCount - left.totalCount;
-        }
-        return left.label.localeCompare(right.label);
-      });
-    }
-
-    return byDropKey;
-  }, [ownedRelics]);
-
-  const farmNowRelics = useMemo<FarmNowRelicRow[]>(() => {
-    const relics = farmNowScan?.relicRoiResults ?? [];
-    const ownedMap = new Map<string, OwnedRelicEntry>();
-    for (const relic of ownedRelics) {
-      ownedMap.set(`${relic.tier}:${relic.code}`, relic);
-    }
-    const rows: FarmNowRelicRow[] = [];
-
-    for (const relic of relics) {
-      const parsed = parseRelicTierCode(relic.name);
-      const ownedEntry = parsed ? ownedMap.get(`${parsed.tier}:${parsed.code}`) : undefined;
-      if (!ownedEntry || (ownedEntry.counts.total ?? 0) <= 0) {
-        continue; // one row per OWNED relic
-      }
-
-      // Expected plat per run at each refinement (chance × exit summed over drops).
-      const metrics: RefinementMetric[] = buildRefinementOrder().map((refinement) => {
-        let value: number | null = null;
-        for (const drop of relic.drops) {
-          const chance = chanceForRefinement(drop.chanceProfile, refinement.key);
-          const exit = drop.recommendedExitPrice;
-          if (chance !== null && exit !== null) {
-            value = (value ?? 0) + (chance / 100) * exit;
-          }
-        }
-        const owned = ownedEntry.counts[refinement.key as keyof OwnedRelicEntry['counts']] ?? 0;
-        return {
-          key: refinement.key,
-          label: refinement.label,
-          value: value === null ? null : Math.round(value),
-          owned,
-        };
-      });
-      const guidance = buildRefinementGuidance(metrics, 'plat');
-
-      // Drop breakdown at the recommended refinement.
-      let bestDropSlug: string | null = null;
-      let bestValue = -1;
-      const drops = relic.drops.map((drop) => {
-        const chance = chanceForRefinement(drop.chanceProfile, guidance.bestKey);
-        const exitPrice = drop.recommendedExitPrice;
-        const expectedValue =
-          chance !== null && exitPrice !== null ? (chance / 100) * exitPrice : null;
-        if (expectedValue !== null && expectedValue > bestValue) {
-          bestValue = expectedValue;
-          bestDropSlug = drop.slug;
-        }
-        return { drop, chance, expectedValue };
-      });
-
-      const expectedProfit =
-        metrics.find((metric) => metric.key === guidance.bestKey)?.value ?? null;
-
-      rows.push({
-        relic,
-        tier: parsed?.tier ?? '',
-        ownedCount: ownedEntry.counts.total ?? 0,
-        expectedProfit,
-        platPerHour: expectedProfit !== null ? expectedProfit * 12 : null,
-        guidance,
-        bestDropSlug,
-        drops,
-      });
-    }
-
-    return rows;
-  }, [ownedRelics, farmNowScan]);
-
-  // Search (relic name + drops) + era filter + sort — shared controls for the part-profit list.
-  const displayedFarmNowRelics = useMemo(() => {
-    const query = farmNowSearch.trim();
-    let rows = farmNowRelics;
-    if (query) {
-      rows = rows.filter(
-        (row) =>
-          matchesItem(query, row.relic) ||
-          row.drops.some((entry) => matchesItem(query, entry.drop)),
-      );
-      // Item-targeted mode: when the query matches a DROP (and not the relic's own name),
-      // re-aim the refinement suggestion at that item — best refinement = highest chance of
-      // pulling the searched part, not best overall plat per run. Searching a relic name
-      // keeps the normal plat-per-run guidance.
-      rows = rows.map((row) => {
-        if (matchesItem(query, row.relic)) {
-          return row;
-        }
-        const matchedDrops = row.drops.filter((entry) => matchesItem(query, entry.drop));
-        if (matchedDrops.length === 0) {
-          return row;
-        }
-        const metrics: RefinementMetric[] = buildRefinementOrder().map((refinement) => {
-          let value: number | null = null;
-          for (const entry of matchedDrops) {
-            const chance = chanceForRefinement(entry.drop.chanceProfile, refinement.key);
-            if (chance !== null) {
-              value = (value ?? 0) + chance;
-            }
-          }
-          const owned =
-            row.guidance.metrics.find((metric) => metric.key === refinement.key)?.owned ?? 0;
-          return {
-            key: refinement.key,
-            label: refinement.label,
-            value: value === null ? null : Math.round(value * 10) / 10,
-            owned,
-          };
-        });
-        const targetName = localizeName(matchedDrops[0].drop);
-        const guidance = buildRefinementGuidance(metrics, 'pct', `“${targetName}”`);
-        let bestDropSlug = row.bestDropSlug;
-        let bestChance = -1;
-        for (const entry of matchedDrops) {
-          const chance = chanceForRefinement(entry.drop.chanceProfile, guidance.bestKey);
-          if (chance !== null && chance > bestChance) {
-            bestChance = chance;
-            bestDropSlug = entry.drop.slug;
-          }
-        }
-        return { ...row, guidance, bestDropSlug, targetedDropName: targetName };
-      });
-    }
-    if (farmNowEra !== 'all') {
-      rows = rows.filter((row) => row.tier === farmNowEra);
-    }
-    const sorted = [...rows];
-    sorted.sort((left, right) => {
-      if (farmNowSort === 'owned' && right.ownedCount !== left.ownedCount) {
-        return right.ownedCount - left.ownedCount;
-      }
-      // Default: best plat-per-hour first.
-      const leftValue = left.platPerHour ?? Number.NEGATIVE_INFINITY;
-      const rightValue = right.platPerHour ?? Number.NEGATIVE_INFINITY;
-      if (rightValue !== leftValue) {
-        return rightValue - leftValue;
-      }
-      return left.relic.name.localeCompare(right.relic.name);
-    });
-    return sorted;
-  }, [farmNowRelics, farmNowSearch, farmNowEra, farmNowSort, localizeName, matchesItem]);
+  // One rule for "which of your relics drop this part" (`lib/setCards`), shared with the set
+  // dialog Scanners opens, so the two Farm chips can never disagree.
+  const plannerOwnedRelicHints = useMemo(() => ownedRelicHintsByDrop(ownedRelics), [ownedRelics]);
 
   /**
-   * "Farm this item" odds: when the search targets a specific DROP, work out the real chance of
-   * pulling it from the relics you actually hold, at the refinements you hold them in. Scanner
-   * chances are percentages, so they're normalized to 0..1 for the odds math.
+   * What to farm: one entry per part missing from a set you have started, joined to the relics
+   * you hold that drop it (`lib/farmParts`). Built from the relic scan the page already loads.
    */
-  const farmNowDropOdds = useMemo(() => {
+  const farmParts = useMemo(
+    () => buildFarmParts(plannerEntries, farmNowScan?.relicRoiResults ?? [], ownedRelics),
+    [plannerEntries, farmNowScan, ownedRelics],
+  );
+
+  // Search over the part, the set it finishes and the relics that drop it; then the chosen sort.
+  // Parts no relic of yours drops go to their own section, in the same order.
+  const displayedFarmParts = useMemo(() => {
     const query = farmNowSearch.trim();
-    if (!query) {
-      return null;
-    }
-
-    const ownedByKey = new Map<string, OwnedRelicEntry>();
-    for (const relic of ownedRelics) {
-      ownedByKey.set(`${relic.tier}:${relic.code}`, relic);
-    }
-
-    const inputs: RelicOddsInput[] = [];
-    let targetName: string | null = null;
-    let targetSlug: string | null = null;
-    let bestExitPrice: number | null = null;
-
-    for (const row of farmNowRelics) {
-      // Only drops matching the query — a relic-name match isn't item targeting.
-      const matched = row.drops.filter((entry) => matchesItem(query, entry.drop));
-      if (matched.length === 0) {
-        continue;
-      }
-      const parsed = parseRelicTierCode(row.relic.name);
-      const owned = parsed ? ownedByKey.get(`${parsed.tier}:${parsed.code}`) : undefined;
-      if (!owned) {
-        continue;
-      }
-
-      // Combine the per-refinement chance across every matching drop in this relic.
-      const chances: ChanceProfile = {};
-      for (const refinement of REFINEMENT_KEYS) {
-        let total = 0;
-        for (const entry of matched) {
-          const chance = chanceForRefinement(entry.drop.chanceProfile, refinement);
-          if (chance !== null) {
-            total += chance / 100;
-          }
-        }
-        chances[refinement] = total;
-      }
-
-      if (!targetName) {
-        targetName = localizeName(matched[0].drop);
-        targetSlug = matched[0].drop.slug;
-      }
-      for (const entry of matched) {
-        if (entry.drop.recommendedExitPrice !== null) {
-          bestExitPrice = Math.max(bestExitPrice ?? 0, entry.drop.recommendedExitPrice);
-        }
-      }
-
-      inputs.push({
-        label: `${parsed?.tier ?? ''} ${parsed?.code ?? row.relic.name}`.trim(),
-        chances,
-        counts: {
-          intact: owned.counts.intact ?? 0,
-          exceptional: owned.counts.exceptional ?? 0,
-          flawless: owned.counts.flawless ?? 0,
-          radiant: owned.counts.radiant ?? 0,
-        },
-      });
-    }
-
-    if (!targetName || inputs.length === 0) {
-      return null;
-    }
-    const summary = computeDropOdds(inputs);
-    if (summary.totalRelics === 0) {
-      return null;
-    }
-    return { targetName, targetSlug: targetSlug ?? '', exitPrice: bestExitPrice, ...summary };
-  }, [farmNowSearch, farmNowRelics, ownedRelics, localizeName, matchesItem]);
+    const rows = query
+      ? farmParts.filter(
+          (part) =>
+            matchesItem(query, part.component) ||
+            matchesItem(query, { name: part.set.name, slug: part.set.slug }) ||
+            part.relics.some((line) => matchesItem(query, line.relic)),
+        )
+      : farmParts;
+    const sorted = sortFarmParts(rows, farmNowSort);
+    return {
+      withRelics: sorted.filter((part) => part.relics.length > 0),
+      buyOnly: sortFarmParts(
+        rows.filter((part) => part.relics.length === 0),
+        // "Best odds" means nothing without relics: those rows keep the closest-first order.
+        farmNowSort === 'odds' ? 'closest' : farmNowSort,
+      ),
+    };
+  }, [farmParts, farmNowSearch, farmNowSort, matchesItem]);
 
   /**
-   * Autofill source for the farm-now search: every relic name plus every drop it can yield, so a
-   * user can find "Bronco Prime Barrel" without knowing which relic carries it. Built from the
-   * same scan the list renders from, so suggestions can never point at rows that don't exist.
+   * Autofill for the search: the parts you are missing and the relics that drop them, parts
+   * first (searching for a part you need is the common case). Built from the same list the cards
+   * render, so a suggestion can never point at a card that does not exist.
    */
   const farmNowSuggestions = useMemo<FarmNowSuggestion[]>(() => {
     const query = farmNowSearch.trim();
     if (query.length < 2) {
       return [];
     }
-    const relics = new Map<string, { label: string; kind: 'relic'; detail: string }>();
-    const drops = new Map<string, { label: string; kind: 'drop'; detail: string }>();
-
-    for (const row of farmNowRelics) {
-      const relicName = localizeName(row.relic);
-      if (matchesItem(query, row.relic) && !relics.has(relicName)) {
-        relics.set(relicName, {
-          label: relicName,
-          kind: 'relic',
-          detail: t('opp.ownedTimes', { n: row.ownedCount }),
-        });
-      }
-      for (const entry of row.drops) {
-        const dropName = localizeName(entry.drop);
-        if (!matchesItem(query, entry.drop) || drops.has(dropName)) {
-          continue;
-        }
-        drops.set(dropName, {
-          label: dropName,
+    const parts = new Map<string, FarmNowSuggestion>();
+    const relics = new Map<string, FarmNowSuggestion>();
+    for (const part of farmParts) {
+      const partName = localizeName(part.component);
+      if (matchesItem(query, part.component) && !parts.has(partName)) {
+        parts.set(partName, {
+          label: partName,
           kind: 'drop',
-          detail: entry.drop.recommendedExitPrice != null
-            ? formatPlat(entry.drop.recommendedExitPrice)
-            : '',
+          detail: localizeName({ name: part.set.name, slug: part.set.slug }),
         });
       }
-    }
-
-    // Drops first: searching for a part you need is the common case.
-    return [...drops.values(), ...relics.values()].slice(0, 8);
-  }, [farmNowSearch, farmNowRelics, localizeName, t, matchesItem]);
-
-  const farmNowMissingComponents = useMemo(() => {
-    const byKey = new Map<
-      string,
-      {
-        missingQuantity: number;
-        // Per set this component is missing from, the set's completion progress.
-        sets: Map<string, { name: string; owned: number; total: number }>;
-      }
-    >();
-
-    for (const planner of plannerEntries) {
-      const progress = {
-        name: planner.entry.name,
-        owned: planner.ownedComponentCount,
-        total: planner.totalComponentCount,
-      };
-      for (const component of planner.components) {
-        if (component.missingQuantity <= 0) {
-          continue;
-        }
-
-        const keys = [
-          component.component.itemKey !== null ? `item:${component.component.itemKey}` : null,
-          component.component.slug ? `slug:${component.component.slug}` : null,
-        ].filter((value): value is string => Boolean(value));
-
-        for (const key of keys) {
-          const current = byKey.get(key) ?? {
-            missingQuantity: 0,
-            sets: new Map<string, { name: string; owned: number; total: number }>(),
-          };
-          current.missingQuantity += component.missingQuantity;
-          current.sets.set(planner.entry.name, progress);
-          byKey.set(key, current);
+      for (const line of part.relics) {
+        if (matchesItem(query, line.relic) && !relics.has(line.label)) {
+          relics.set(line.label, {
+            label: line.label,
+            kind: 'relic',
+            detail: t('opp.ownedTimes', { n: line.count }),
+          });
         }
       }
     }
+    return [...parts.values(), ...relics.values()].slice(0, 8);
+  }, [farmNowSearch, farmParts, localizeName, t, matchesItem]);
 
-    return byKey;
-  }, [plannerEntries]);
-
-  const farmNowSetCompletionRelics = useMemo<FarmNowSetCompletionRow[]>(() => {
-    const relics = farmNowScan?.relicRoiResults ?? [];
-    const ownedMap = new Map<string, OwnedRelicEntry>();
-    for (const relic of ownedRelics) {
-      ownedMap.set(`${relic.tier}:${relic.code}`, relic);
-    }
-
-    const ratio = (progress: { owned: number; total: number }) =>
-      progress.total > 0 ? progress.owned / progress.total : 0;
-
-    const rows: FarmNowSetCompletionRow[] = [];
-
-    for (const relic of relics) {
-      const parsedRelic = parseRelicTierCode(relic.name);
-      const ownedEntry = parsedRelic
-        ? ownedMap.get(`${parsedRelic.tier}:${parsedRelic.code}`)
-        : undefined;
-      const ownedCount = ownedEntry?.counts.total ?? 0;
-      if (!ownedCount) {
-        continue;
-      }
-      const coveredSetNames = new Set<string>();
-      let rowBestProgress: { owned: number; total: number; name: string } | null = null;
-      let completionScore = 0;
-
-      const drops = relic.drops.map<FarmNowSetCompletionDrop>((drop) => {
-        const neededMatch =
-          (drop.itemKey !== null ? farmNowMissingComponents.get(`item:${drop.itemKey}`) : undefined) ??
-          farmNowMissingComponents.get(`slug:${drop.slug}`);
-        const setNames = neededMatch ? [...neededMatch.sets.keys()].sort() : [];
-        for (const setName of setNames) {
-          coveredSetNames.add(setName);
-        }
-
-        // The closest-to-complete set this drop helps — that's what we prioritise.
-        let dropBest: { owned: number; total: number } | null = null;
-        if (neededMatch) {
-          for (const setProgress of neededMatch.sets.values()) {
-            if (dropBest === null || ratio(setProgress) > ratio(dropBest)) {
-              dropBest = { owned: setProgress.owned, total: setProgress.total };
-            }
-            if (rowBestProgress === null || ratio(setProgress) > ratio(rowBestProgress)) {
-              rowBestProgress = {
-                owned: setProgress.owned,
-                total: setProgress.total,
-                name: setProgress.name,
-              };
-            }
-          }
-          completionScore += dropBest ? ratio(dropBest) : 0;
-        }
-
-        return {
-          drop,
-          isNeeded: Boolean(neededMatch),
-          missingQuantity: neededMatch?.missingQuantity ?? 0,
-          coveredSetCount: setNames.length,
-          setNames,
-          bestSetProgress: dropBest,
-        };
+  /**
+   * Farm on a part card: a session cycling the relics you hold that drop **this part**, best
+   * chance first, each at the refinement you hold that gives the best chance of it. It used to
+   * cycle the whole visible relic list.
+   */
+  const beginFarmingPart = (part: FarmPart) => {
+    const cycle = part.relics.map((line) => {
+      const parsed = parseRelicTierCode(line.relic.name);
+      return buildFarmingRelic(line.relic, line.owned, parsed?.tier ?? '', parsed?.code ?? '', {
+        targetDropSlug:
+          line.relic.drops.find(
+            (drop) =>
+              drop.slug === part.component.slug ||
+              (part.component.itemKey !== null && drop.itemKey === part.component.itemKey),
+          )?.slug ?? part.component.slug,
+        fallbackRefinement: line.refinement,
       });
-
-      const neededDrops = drops.filter((drop) => drop.isNeeded);
-      if (!neededDrops.length) {
-        continue;
-      }
-
-      // Refinement guidance: chance your single reward is one of the NEEDED parts, per refinement.
-      const metrics: RefinementMetric[] = buildRefinementOrder().map((refinement) => {
-        let chanceSum: number | null = null;
-        for (const needed of neededDrops) {
-          const chance = chanceForRefinement(needed.drop.chanceProfile, refinement.key);
-          if (chance !== null) {
-            chanceSum = (chanceSum ?? 0) + chance;
-          }
-        }
-        const owned = ownedEntry?.counts[refinement.key as keyof OwnedRelicEntry['counts']] ?? 0;
-        return { key: refinement.key, label: refinement.label, value: chanceSum, owned };
-      });
-      const guidance = buildRefinementGuidance(metrics, 'pct');
-
-      rows.push({
-        relic,
-        tier: parsedRelic?.tier ?? '',
-        ownedCount,
-        neededDropCount: neededDrops.length,
-        totalMissingQuantity: neededDrops.reduce((sum, drop) => sum + drop.missingQuantity, 0),
-        coveredSetCount: coveredSetNames.size,
-        coveredSetNames: [...coveredSetNames].sort(),
-        completionScore,
-        bestSetProgress: rowBestProgress,
-        guidance,
-        drops,
-      });
-    }
-
-    return rows;
-  }, [farmNowScan, ownedRelics, farmNowMissingComponents]);
-
-  const displayedFarmNowSetCompletionRelics = useMemo(() => {
-    const query = farmNowSearch.trim();
-    let rows = farmNowSetCompletionRelics;
-    if (query) {
-      rows = rows.filter(
-        (row) =>
-          matchesItem(query, row.relic) ||
-          row.drops.some((entry) => matchesItem(query, entry.drop)),
-      );
-    }
-    if (farmNowEra !== 'all') {
-      rows = rows.filter((row) => row.tier === farmNowEra);
-    }
-    const sorted = [...rows];
-    sorted.sort((left, right) => {
-      if (farmNowSort === 'coverage' && right.coveredSetCount !== left.coveredSetCount) {
-        return right.coveredSetCount - left.coveredSetCount;
-      }
-      if (farmNowSort === 'owned' && right.ownedCount !== left.ownedCount) {
-        return right.ownedCount - left.ownedCount;
-      }
-      // Default: completion priority — relics that finish near-complete sets first.
-      if (right.completionScore !== left.completionScore) {
-        return right.completionScore - left.completionScore;
-      }
-      if (right.coveredSetCount !== left.coveredSetCount) {
-        return right.coveredSetCount - left.coveredSetCount;
-      }
-      return left.relic.name.localeCompare(right.relic.name);
     });
-    return sorted;
-  }, [farmNowSetCompletionRelics, farmNowSearch, farmNowEra, farmNowSort, matchesItem]);
-
-  const farmNowSetCompletionSetCount = useMemo(
-    () => plannerEntries.filter((planner) => planner.components.some((component) => component.missingQuantity > 0))
-      .length,
-    [plannerEntries],
-  );
-  const farmNowSetCompletionMissingCount = useMemo(() => {
-    const slugs = new Set<string>();
-    for (const planner of plannerEntries) {
-      for (const component of planner.components) {
-        if (component.missingQuantity > 0) {
-          slugs.add(component.component.slug);
-        }
-      }
+    if (cycle.length === 0) {
+      return;
     }
-    return slugs.size;
-  }, [plannerEntries]);
+    startFarmingSession({
+      cycle,
+      activeIndex: 0,
+      targetDropSlug: part.component.slug,
+      targetDropName: part.component.name,
+    });
+  };
+
   const ownedRelicTotal = useMemo(
     () =>
       ownedRelics.reduce((sum, relic) => sum + (relic.counts?.total ?? 0), 0),
@@ -2456,6 +1922,21 @@ export function OpportunitiesPage({
     );
   };
 
+  /** A planner card's Watch: every missing part, through the single-part path so the shortfall
+   *  and target rules stay in one place; one `set:<slug>` key drives the card's feedback. */
+  const handleWatchMissingSet = (planner: PlannerSetEntry) => {
+    for (const state of planner.components) {
+      if (state.missingQuantity > 0) {
+        handleAddMissingComponentToWatchlist(state.component, planner.entry.slug, state.missingQuantity);
+      }
+    }
+    markWatchlistAddFeedback(
+      `set:${planner.entry.slug}`,
+      setWatchlistAddFeedback,
+      watchlistAddFeedbackTimeoutsRef,
+    );
+  };
+
   const noScanAvailable =
     !loading && !(scannerResponse?.results?.length) && historyCompletionCatalog.length === 0;
 
@@ -2484,8 +1965,8 @@ export function OpportunitiesPage({
     if (ownedRelicsError) return { kind: 'relicsError', message: ownedRelicsError };
     if (ownedRelicsCacheLoaded && !ownedRelicsUpdatedAt) return { kind: 'needsRelicLoad' };
     if (ownedRelics.length === 0) return { kind: 'noOwnedRelics' };
-    // Set completion joins the planner inventory; part profit does not need it.
-    if (farmNowTab === 'set-completion' && ownedItems.length === 0) return { kind: 'noInventory' };
+    // Every card is a part missing from a set you started, so the inventory always applies now.
+    if (ownedItems.length === 0) return { kind: 'noInventory' };
     return { kind: 'ready' };
   }, [
     farmNowLoading,
@@ -2495,7 +1976,6 @@ export function OpportunitiesPage({
     ownedRelicsCacheLoaded,
     ownedRelicsUpdatedAt,
     ownedRelics.length,
-    farmNowTab,
     ownedItems.length,
   ]);
 
@@ -2509,11 +1989,8 @@ export function OpportunitiesPage({
             gate={setPlannerGate}
             errorMessage={errorMessage}
             entries={plannerEntries}
-            expandedSlug={expandedSetSlug}
-            onToggle={(slug) =>
-              setExpandedSetSlug((current) => (current === slug ? null : slug))
-            }
             summary={plannerPositiveSummary}
+            pricedAt={scannerResponse?.computedAt || scannerResponse?.scanFinishedAt || null}
             targetInputs={plannerTargetInputs}
             ownedRelicHints={plannerOwnedRelicHints}
             recentlyAddedKeys={watchlistAddFeedback}
@@ -2521,6 +1998,7 @@ export function OpportunitiesPage({
             onAddToWatchlist={(component, setSlug, missingQuantity) =>
               handleAddMissingComponentToWatchlist(component, setSlug, missingQuantity)
             }
+            onWatchMissingSet={handleWatchMissingSet}
             // Jump to What to farm now with this part searched, so the odds panel immediately
             // shows what your relics give you for it.
             onFarmComponent={(component) => requestOpportunitiesTab('farm-now', component.name)}
@@ -2567,46 +2045,28 @@ export function OpportunitiesPage({
           <AlecaframeInventoryPanel tab="relics" />
         ) : activeTab === 'farm-now' ? (
           <FarmNow
-            mode={farmNowTab}
-            onModeChange={(next) => {
-              setFarmNowTab(next);
-              // Sort options differ per mode, so a sort carried across leaves the control
-              // showing an order the list is not using (`coverage` has no meaning for part
-              // profit and silently fell through to the default).
-              setFarmNowSort('default');
-            }}
             search={farmNowSearch}
             onSearchChange={setFarmNowSearch}
             suggestions={farmNowSuggestions}
             suggestOpen={farmNowSuggestOpen}
             onSuggestOpenChange={setFarmNowSuggestOpen}
-            era={farmNowEra}
-            onEraChange={setFarmNowEra}
             sort={farmNowSort}
             onSortChange={setFarmNowSort}
             ownedRelicTotal={ownedRelicTotal}
-            setsInProgress={farmNowSetCompletionSetCount}
-            missingComponentCount={farmNowSetCompletionMissingCount}
-            relicsWorthRunning={farmNowRelics.length}
-            bestRunProfit={farmNowRelics[0]?.expectedProfit ?? null}
             lastScan={farmNowLastScan}
             relicsRefreshing={ownedRelicsRefreshing}
             onRunScan={() => setActivePage('scanners')}
-            dropOdds={farmNowDropOdds}
-            onFarmItem={(slug, name) => void startFarmingForItem(slug, name)}
             gate={farmNowGate}
             errorMessage={farmNowError}
-            partRows={displayedFarmNowRelics}
-            setRows={displayedFarmNowSetCompletionRelics}
-            expandedKey={expandedFarmRelicKey}
-            onToggleExpanded={(key) =>
-              setExpandedFarmRelicKey((current) => (current === key ? null : key))
-            }
+            parts={displayedFarmParts.withRelics}
+            buyOnly={displayedFarmParts.buyOnly}
+            missingTotal={farmParts.length}
             activeFarmingRelicSlug={activeFarmingRelicSlug}
-            onFarmPartRelic={(row) => beginFarmingRelic(row, displayedFarmNowRelics)}
-            onFarmSetRelic={(row) =>
-              beginFarmingRelic(row, displayedFarmNowSetCompletionRelics)
+            onFarmPart={beginFarmingPart}
+            onWatchPart={(part) =>
+              handleAddMissingComponentToWatchlist(part.component, part.set.slug, part.missingQuantity)
             }
+            isWatching={(part) => Boolean(watchlistAddFeedback[`${part.set.slug}:${part.component.slug}`])}
             onOpenScanners={() => setActivePage('scanners')}
             onRetryRelics={() => void refreshOwnedRelics(true)}
             onOpenOwnedRelics={() => setActiveTab('owned-relics')}

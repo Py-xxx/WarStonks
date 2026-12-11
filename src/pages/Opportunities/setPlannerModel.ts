@@ -34,12 +34,6 @@ export type PlannerSetEntry = {
   components: PlannerComponentState[];
 };
 
-export type PlannerOwnedRelicHint = {
-  key: string;
-  label: string;
-  fullName: string;
-  totalCount: number;
-};
 /** A set counts as "meaningfully underway" for the summary line when it's at least half owned by
  *  part count, OR the parts already owned are worth at least half the set's total part value (so
  *  owning one expensive part of a cheap-remainder set still qualifies). */

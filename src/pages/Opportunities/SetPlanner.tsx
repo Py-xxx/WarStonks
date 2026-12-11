@@ -1,59 +1,46 @@
+import { useState } from 'react';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardFigure, CardRaised, CardTarget } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Input } from '@/components/ui/input';
-import { Metric, MetricGrid } from '@/components/ui/metric';
-import { Panel, PanelHeader, PanelTitle } from '@/components/ui/panel';
+import { Panel } from '@/components/ui/panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Stat } from '@/components/ui/stat';
+import { cn } from '@/lib/utils';
 
-import { DetailGroup, ItemThumb, ListRow, RowMetric } from '../../components/ListRow';
-import { ItemName } from '../../components/ItemName';
-import { useProgressiveRows } from '../../hooks/useProgressiveRows';
+import { FarmChip } from '../../components/FarmActions';
+import { ItemThumb } from '../../components/ListRow';
+import { SetDetailDialog } from '../../components/SetDetailDialog';
 import { useTranslation } from '../../i18n';
+import type { TranslationKey } from '../../i18n/en';
 import type { SetSellState } from '../../lib/existingListing';
-import { tConfidence } from '../../lib/healthLabels';
-import { confidenceTone } from '../../lib/opportunityView';
+import {
+  PLANNER_COLUMN_IDS,
+  buildPlannerColumns,
+  relicHintsFor,
+  type OwnedRelicHint,
+  type PlannerColumnId,
+  type SetPartState,
+} from '../../lib/setCards';
 import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
 import type { ArbitrageScannerComponentEntry } from '../../types';
 import { formatPlat } from './farmNowModel';
-import type {
-  PlannerComponentState,
-  PlannerOwnedRelicHint,
-  PlannerSetEntry,
-  SetPlannerGate,
-} from './setPlannerModel';
+import type { PlannerSetEntry, SetPlannerGate } from './setPlannerModel';
 
 /**
- * Inventory → Set Completion Planner: the sets you are part-way through, what finishing each one
- * costs, and what it is worth when you do.
+ * Inventory → Set Completion Planner (design pass 2026-12, "P2, four columns").
  *
- * **This is a migration, not a redesign.** Every behaviour is the one that shipped; what changes is
- * that the page is built from the primitives and from the row furniture What To Farm Now
- * established (`components/ListRow`), so the three list pages in this part of the app read as one
- * product rather than three. The accordion is kept deliberately.
+ * The headline `Stat` strip, then a board: Complete · 75–99% · 50–74% · Under 50%, bucketed on part
+ * count. Four independent columns rather than one grid, because their heights differ. Each set is
+ * a compact `Card` whose name opens `SetDetailDialog`, which replaced the old accordion body: one
+ * dialog answers "what am I short of, and how do I get it" for Scanners and the planner alike.
  */
-
-/** `confidenceTone`'s vocabulary mapped onto `Metric`'s. Muted stays neutral-dim rather than
- *  becoming red — see `lib/opportunityView`. */
-const CONFIDENCE_METRIC_TONE = {
-  green: 'green',
-  amber: 'amber',
-  muted: 'neutral',
-} as const;
-
-const PROGRESS_TONE: Record<string, string> = {
-  complete: 'bg-accent-green',
-  high: 'bg-accent-blue',
-  low: 'bg-accent-amber',
-};
 
 export type SetPlannerProps = {
   gate: SetPlannerGate;
   errorMessage: string | null;
   entries: PlannerSetEntry[];
-  expandedSlug: string | null;
-  onToggle: (slug: string) => void;
 
   summary: {
     profitableSetCount: number;
@@ -62,8 +49,10 @@ export type SetPlannerProps = {
     expectedProfit: number;
   };
 
+  /** When the prices behind these sets were computed (provenance, in the dialog). */
+  pricedAt: string | null;
   targetInputs: Record<string, string>;
-  ownedRelicHints: Map<string, PlannerOwnedRelicHint[]>;
+  ownedRelicHints: Map<string, OwnedRelicHint[]>;
   recentlyAddedKeys: Record<string, boolean>;
   onTargetChange: (component: ArbitrageScannerComponentEntry, value: string, setSlug: string) => void;
   onAddToWatchlist: (
@@ -71,6 +60,8 @@ export type SetPlannerProps = {
     setSlug: string,
     missingQuantity: number,
   ) => void;
+  /** A card's Watch: every missing part at its default target, with one `set:<slug>` feedback. */
+  onWatchMissingSet: (planner: PlannerSetEntry) => void;
   onFarmComponent: (component: ArbitrageScannerComponentEntry) => void;
   onSellSet: (planner: PlannerSetEntry) => void;
   /** `null` while the user's orders are still loading. */
@@ -83,202 +74,35 @@ export type SetPlannerProps = {
   localizeName: (item: { name: string; slug?: string | null }) => string;
 };
 
-/** Set-completion progress. Plots `ownedPartsCount / totalPartsNeeded` — a real value, and the one
- *  the row is sorted and judged on. */
-function ProgressBar({ pct, tone }: { pct: number; tone: string }) {
-  return (
-    <span className="h-1 w-24 shrink-0 overflow-hidden rounded-full bg-bg-base" aria-hidden="true">
-      <span
-        className={`block h-full rounded-full ${PROGRESS_TONE[tone] ?? PROGRESS_TONE.low}`}
-        style={{ width: `${pct}%` }}
-      />
-    </span>
-  );
+const COLUMN_TITLE: Record<PlannerColumnId, TranslationKey> = {
+  complete: 'plan.complete',
+  high: 'plan.col75',
+  mid: 'plan.col50',
+  low: 'plan.under50',
+};
+
+/** Tone dot: green is "done, sell it"; blue is progress; the long tail recedes. */
+const COLUMN_DOT: Record<PlannerColumnId, string> = {
+  complete: 'bg-accent-green',
+  high: 'bg-accent-blue',
+  mid: 'bg-accent-blue',
+  low: 'bg-ink-faint',
+};
+
+/** Under 50% is the long tail: its top few, then `Show N more`. */
+const LOW_COLUMN_PREVIEW = 4;
+
+/** Column ground: one step below the cards (`bg-surface` under `bg-elevated`). The ~280px floor is
+ *  what makes the board scroll sideways instead of squeezing names on a narrow window. */
+const COLUMN_CLASS = 'min-w-[280px] flex-1 basis-0 gap-2 bg-bg-surface p-1';
+
+function signedPlat(value: number | null): string {
+  if (value === null) return '—';
+  return `${value >= 0 ? '+' : ''}${formatPlat(value)}`;
 }
 
-/** Row-shaped placeholders, matching the collapsed row's height and columns. */
-function RowsSkeleton() {
-  return (
-    <div className="flex flex-col gap-2">
-      {Array.from({ length: 4 }, (_, index) => (
-        <div
-          key={index}
-          className="flex items-center gap-3 rounded-lg border border-line bg-bg-elevated px-3 py-2.5"
-        >
-          <Skeleton type="avatar" className="w-auto shrink-0" leafClassName="size-9 rounded-md" />
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <Skeleton type="text" className="w-44" />
-            <Skeleton type="text" className="w-32" />
-          </div>
-          <Skeleton type="text" className="w-16 shrink-0" />
-          <Skeleton type="text" className="w-16 shrink-0" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** A component you still need: what it costs, how many you hold, and the two ways to get it. */
-function MissingComponentRow({
-  componentState,
-  target,
-  relicHints,
-  added,
-  onTargetChange,
-  onAddToWatchlist,
-  onFarmComponent,
-}: {
-  componentState: PlannerComponentState;
-  target: string;
-  relicHints: PlannerOwnedRelicHint[];
-  added: boolean;
-  onTargetChange: (value: string) => void;
-  onAddToWatchlist: () => void;
-  onFarmComponent: () => void;
-}) {
-  const { t } = useTranslation();
-  const { component } = componentState;
-  const ownedRelicCount = relicHints.reduce((sum, hint) => sum + hint.totalCount, 0);
-
-  return (
-    <div className="flex flex-wrap items-center gap-2.5 rounded-sm border border-line-subtle bg-bg-panel px-2 py-1.5">
-      <ItemThumb
-        src={resolveWfmAssetUrl(component.imagePath, component.slug)}
-        fallback={component.name.slice(0, 1)}
-        size="size-7"
-      />
-
-      <div className="flex min-w-40 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[11px] font-medium text-ink">
-            <ItemName
-              name={component.name}
-              slug={component.slug}
-              wfmId={component.itemKey ?? undefined}
-              imagePath={component.imagePath}
-            />
-          </span>
-          {component.quantityInSet > 1 ? (
-            <span className="shrink-0 rounded bg-accent-amber/15 px-1 py-px font-mono text-[9px] font-semibold text-accent-amber tabular-nums">
-              {t('opp.needQty', { n: component.quantityInSet })}
-            </span>
-          ) : null}
-        </span>
-
-        {relicHints.length > 0 ? (
-          <span className="flex min-w-0">
-            {/* You may not need to buy this at all — this is the "or farm it" answer, and it
-                carries you to the odds for the relics you actually hold. */}
-            <Button
-              variant="ghost"
-              size="sm"
-              static
-              onClick={onFarmComponent}
-              title={t('opp.farmThisItemHint', { item: component.name })}
-              className="-ml-1.5 h-5 rounded px-1.5 font-mono text-[10px] text-accent-amber tabular-nums hover:bg-accent-amber/15"
-            >
-              <i className="ti ti-diamond" aria-hidden="true" />
-              {t('opp.relicsOwnedShort', { n: ownedRelicCount })}
-            </Button>
-          </span>
-        ) : null}
-      </div>
-
-      {/* The two numbers this row exists to deliver, as real figures rather than clauses in a
-          10px run-on sentence. Ported from Scanners → Arbitrage, where the entry zone has always
-          been a `Metric`; the Planner is the same decision and was whispering it. */}
-      <MetricGrid columns={2} className="shrink-0 gap-x-5">
-        <Metric
-          label={t('opp.buyZone')}
-          value={`${formatPlat(component.recommendedEntryLow)} – ${formatPlat(component.recommendedEntryHigh)}`}
-        />
-        {/* Owned is a shortfall, not a tick — 1/3 and 3/3 are different decisions, and a tick
-            would collapse them. The held count carries the colour; the requirement stays faint so
-            the eye lands on what you have. */}
-        <Metric
-          label={t('opp.owned')}
-          value={
-            <>
-              <span
-                className={componentState.coveredQuantity > 0 ? 'text-accent-green' : 'text-ink-faint'}
-              >
-                {componentState.coveredQuantity}
-              </span>
-              <span className="text-ink-faint">/{component.quantityInSet}</span>
-            </>
-          }
-        />
-      </MetricGrid>
-
-      <label className="flex shrink-0 items-center gap-1.5">
-        <span className="font-mono text-[9px] tracking-[0.06em] text-ink-faint uppercase">
-          {t('wl.target')}
-        </span>
-        <Input
-          type="number"
-          min={1}
-          step={1}
-          className="h-7 w-16 text-right tabular-nums"
-          value={target}
-          onChange={(event) => onTargetChange(event.target.value)}
-          aria-label={t('wl.targetPriceFor', { item: component.name })}
-        />
-      </label>
-
-      {added ? (
-        <span className="flex shrink-0 items-center gap-1 font-mono text-[10px] font-semibold text-accent-green">
-          <i className="ti ti-check" aria-hidden="true" />
-          {t('wl.addedToWatchlist')}
-        </span>
-      ) : (
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!target.trim() || !component.itemKey}
-          onClick={onAddToWatchlist}
-          className="h-7 shrink-0 border-line text-[11px]"
-        >
-          <i className="ti ti-plus" aria-hidden="true" />
-          {t('wl.addToWatchlist')}
-        </Button>
-      )}
-    </div>
-  );
-}
-
-function OwnedComponentRow({
-  componentState,
-}: {
-  componentState: PlannerComponentState;
-}) {
-  const { t } = useTranslation();
-  const { component } = componentState;
-  return (
-    <div className="flex items-center gap-2.5 rounded-sm border border-line-subtle bg-bg-panel px-2 py-1.5">
-      <ItemThumb
-        src={resolveWfmAssetUrl(component.imagePath, component.slug)}
-        fallback={component.name.slice(0, 1)}
-        size="size-7"
-      />
-      <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink">
-        <ItemName
-          name={component.name}
-          slug={component.slug}
-          wfmId={component.itemKey ?? undefined}
-          imagePath={component.imagePath}
-        />
-      </span>
-      {component.quantityInSet > 1 ? (
-        <span className="shrink-0 rounded bg-bg-elevated px-1 py-px font-mono text-[9px] font-semibold text-ink-dim tabular-nums">
-          {t('opp.needQty', { n: component.quantityInSet })}
-        </span>
-      ) : null}
-      <span className="flex shrink-0 items-center gap-1 font-mono text-[11px] font-semibold text-accent-green tabular-nums">
-        <i className="ti ti-check" aria-hidden="true" />
-        {componentState.coveredQuantity} / {component.quantityInSet}
-      </span>
-    </div>
-  );
+function isCompleteSet(planner: PlannerSetEntry): boolean {
+  return planner.totalPartsNeeded > 0 && planner.ownedPartsCount >= planner.totalPartsNeeded;
 }
 
 const SELL_BUTTON_CLASS =
@@ -337,160 +161,215 @@ function SetSellAction({ planner, props }: { planner: PlannerSetEntry; props: Se
   );
 }
 
-function SetRow({
+function PlannerCard({
   planner,
-  expanded,
-  onToggle,
   props,
+  onOpen,
 }: {
   planner: PlannerSetEntry;
-  expanded: boolean;
-  onToggle: () => void;
   props: SetPlannerProps;
+  onOpen: () => void;
 }) {
   const { t } = useTranslation();
-  const isComplete =
-    planner.totalPartsNeeded > 0 && planner.ownedPartsCount >= planner.totalPartsNeeded;
-  const progressPct = planner.totalPartsNeeded
+  const complete = isCompleteSet(planner);
+  const pct = planner.totalPartsNeeded
     ? Math.round((planner.ownedPartsCount / planner.totalPartsNeeded) * 100)
     : 0;
-  const progressTone = isComplete ? 'complete' : progressPct >= 50 ? 'high' : 'low';
-
-  const missing = planner.components.filter((component) => component.missingQuantity > 0);
-  const owned = planner.components.filter((component) => component.missingQuantity === 0);
+  const missing = planner.components.filter((state) => state.missingQuantity > 0);
+  // Farm shows only when a relic you hold drops something you are missing: that is the "you may
+  // not need to buy this" answer, and it carries you to the odds for exactly that part.
+  const farmable = missing.find((state) => relicHintsFor(props.ownedRelicHints, state.component).length > 0);
+  const watching = Boolean(props.recentlyAddedKeys[`set:${planner.entry.slug}`]);
+  const profitNegative = planner.completionProfit !== null && planner.completionProfit < 0;
 
   return (
-    <ListRow
-      expanded={expanded}
-      onToggle={onToggle}
-      toggleLabel={expanded ? t('opp.collapseSet') : t('opp.expandSet')}
-      tone={isComplete ? 'green' : undefined}
-      head={
-        <>
-          <ItemThumb
-            src={resolveWfmAssetUrl(planner.entry.imagePath, planner.entry.slug)}
-            fallback={planner.entry.name.slice(0, 2)}
-            size="size-9"
-          />
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="truncate text-xs font-semibold text-ink">
-              {props.localizeName(planner.entry)}
-            </span>
-            <span className="flex items-center gap-2">
-              <ProgressBar pct={progressPct} tone={progressTone} />
-              {/* How much of the set you hold is the fact this row is sorted and judged on, so it
-                  is read at 11px with the held count in full ink — not 10px faint beside the bar. */}
-              <span className="font-mono text-[11px] font-normal text-ink-dim tabular-nums">
-                <span className="font-semibold text-ink">{planner.ownedPartsCount}</span>
-                {t('opp.partsOwnedTail', { total: planner.totalPartsNeeded })}
-              </span>
-            </span>
-          </span>
-          <RowMetric label={t('opp.investment')} value={formatPlat(planner.remainingInvestment)} />
-          <RowMetric
-            label={t('opp.profit')}
-            value={`${planner.completionProfit !== null && planner.completionProfit >= 0 ? '+' : ''}${formatPlat(planner.completionProfit)}`}
-            tone={
-              planner.completionProfit !== null && planner.completionProfit < 0
-                ? 'negative'
-                : 'positive'
-            }
-          />
-        </>
-      }
-      aside={
-        isComplete ? (
-          // A finished set's status IS its next action, so the pill becomes the button rather
-          // than sitting beside one.
-          <SetSellAction planner={planner} props={props} />
-        ) : (
-          <span className="rounded-md border border-line bg-bg-base px-2 py-1 font-mono text-xs font-semibold text-ink-soft tabular-nums">
-            {planner.completionRoiPct === null
-              ? '—'
-              : t('opp.roiValue', { value: Math.round(planner.completionRoiPct) })}
-          </span>
-        )
-      }
+    <Card
+      interactive
+      className={cn(
+        'gap-2.5 p-3',
+        complete ? 'border-accent-green/45 hover:border-accent-green/60' : null,
+      )}
     >
-      {/* Three facts that decide whether the set is worth finishing, so they get the metric
-          treatment rather than being a 10px run-on line with `<strong>` doing the work.
-          Confidence keeps its tone — green/amber/muted, never red: low confidence is uncertainty,
-          not a loss (`lib/opportunityView`). */}
-      <MetricGrid columns={3}>
-        <Metric
-          label={t('mkt.exit')}
-          value={formatPlat(planner.entry.recommendedSetExitPrice)}
+      <div className="flex items-center gap-2.5">
+        <ItemThumb
+          src={resolveWfmAssetUrl(planner.entry.imagePath, planner.entry.slug)}
+          fallback={planner.entry.name.slice(0, 2)}
+          size="size-8"
         />
-        <Metric
-          label={t('opp.liquidity')}
-          value={`${Math.round(planner.entry.liquidityScore)}%`}
-        />
-        <Metric
-          label={t('opp.confidence')}
-          value={tConfidence(t, planner.entry.confidenceSummary)}
-          tone={CONFIDENCE_METRIC_TONE[confidenceTone(planner.entry.confidenceSummary.level)]}
-        />
-      </MetricGrid>
-
-      {missing.length > 0 ? (
-        <DetailGroup label={t('opp.missingToBuy', { n: missing.length })} tone="primary">
-          {missing.map((componentState) => {
-            const key = `${planner.entry.slug}:${componentState.component.slug}`;
-            const hints =
-              (componentState.component.itemKey !== null
-                ? props.ownedRelicHints.get(`item:${componentState.component.itemKey}`)
-                : undefined) ??
-              props.ownedRelicHints.get(`slug:${componentState.component.slug}`) ??
-              [];
-            return (
-              <MissingComponentRow
-                key={key}
-                componentState={componentState}
-                target={
-                  props.targetInputs[key] ?? props.defaultTargetFor(componentState.component)
-                }
-                relicHints={hints}
-                added={Boolean(props.recentlyAddedKeys[key])}
-                onTargetChange={(value) =>
-                  props.onTargetChange(componentState.component, value, planner.entry.slug)
-                }
-                onAddToWatchlist={() =>
-                  props.onAddToWatchlist(
-                    componentState.component,
-                    planner.entry.slug,
-                    componentState.missingQuantity,
-                  )
-                }
-                onFarmComponent={() => props.onFarmComponent(componentState.component)}
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h3 className="min-w-0 text-[13px] leading-tight">
+            <CardTarget onClick={onOpen}>{props.localizeName(planner.entry)}</CardTarget>
+          </h3>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] text-ink-dim tabular-nums">
+            {/* Plots `ownedPartsCount / totalPartsNeeded`: the value the column is bucketed on. */}
+            <span className="h-[3px] w-14 shrink-0 overflow-hidden rounded-full bg-bg-base" aria-hidden="true">
+              <span
+                className={cn('block h-full rounded-full', complete ? 'bg-accent-green' : 'bg-accent-blue')}
+                style={{ width: `${pct}%` }}
               />
-            );
-          })}
-        </DetailGroup>
-      ) : null}
+            </span>
+            <span className="shrink-0">
+              <span className="font-bold text-ink">{planner.ownedPartsCount}</span>/
+              {planner.totalPartsNeeded}
+            </span>
+            {complete ? null : (
+              <span>
+                · {t('plan.valuePct', { pct: Math.round(planner.ownedValueRatio * 100) })}
+              </span>
+            )}
+          </span>
+        </div>
+        <CardFigure
+          label={t('opp.profit')}
+          value={signedPlat(planner.completionProfit)}
+          tone={profitNegative ? 'red' : 'green'}
+          size="md"
+        />
+      </div>
 
-      {owned.length > 0 ? (
-        <DetailGroup label={t('opp.ownedCount', { n: owned.length })} tone="muted">
-          {owned.map((componentState) => (
-            <OwnedComponentRow
-              key={`${planner.entry.slug}:${componentState.component.slug}`}
-              componentState={componentState}
-            />
-          ))}
-        </DetailGroup>
+      <div className="flex min-h-6 items-center gap-2">
+        <span className="min-w-0 flex-1 font-mono text-[11px] text-ink-dim tabular-nums">
+          {complete
+            ? t('card.sellsAt', { n: Math.round(planner.entry.recommendedSetExitPrice ?? 0) })
+            : `${t('card.toFinish', { n: Math.round(planner.remainingInvestment ?? 0) })}${
+                planner.completionRoiPct === null ? '' : ` · ${Math.round(planner.completionRoiPct)}%`
+              }`}
+        </span>
+        <CardRaised className="flex shrink-0 items-center gap-1.5">
+          {complete ? (
+            <SetSellAction planner={planner} props={props} />
+          ) : (
+            <>
+              {farmable ? (
+                <FarmChip
+                  label={t('home.actFarm')}
+                  title={t('opp.farmThisItemHint', { item: farmable.component.name })}
+                  onClick={() => props.onFarmComponent(farmable.component)}
+                />
+              ) : null}
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7"
+                disabled={watching}
+                title={t('scan.addUnownedHint')}
+                onClick={() => props.onWatchMissingSet(planner)}
+              >
+                {watching ? (
+                  <>
+                    <i className="ti ti-check" aria-hidden="true" />
+                    {t('card.watching')}
+                  </>
+                ) : (
+                  t('card.watch')
+                )}
+              </Button>
+            </>
+          )}
+        </CardRaised>
+      </div>
+    </Card>
+  );
+}
+
+function PlannerColumn({
+  id,
+  entries,
+  props,
+  onOpen,
+}: {
+  id: PlannerColumnId;
+  entries: PlannerSetEntry[];
+  props: SetPlannerProps;
+  onOpen: (slug: string) => void;
+}) {
+  const { t } = useTranslation();
+  // Local, not navigation: it only reveals more of the same column.
+  const [expanded, setExpanded] = useState(false);
+  const limited = id === 'low' && !expanded && entries.length > LOW_COLUMN_PREVIEW;
+  const visible = limited ? entries.slice(0, LOW_COLUMN_PREVIEW) : entries;
+  const total = entries.reduce((sum, entry) => sum + (entry.completionProfit ?? 0), 0);
+
+  return (
+    <Panel className={COLUMN_CLASS} aria-label={t(COLUMN_TITLE[id])}>
+      <header className="flex items-baseline gap-2 px-2.5 pt-2 pb-1">
+        <span className={cn('size-2 shrink-0 self-center rounded-full', COLUMN_DOT[id])} aria-hidden="true" />
+        <h2 className="text-[13px] font-semibold text-ink">{t(COLUMN_TITLE[id])}</h2>
+        <span className="font-mono text-[11px] text-ink-dim tabular-nums">{entries.length}</span>
+        {entries.length > 0 ? (
+          <span
+            className={cn(
+              'ml-auto font-mono text-[11px] tabular-nums',
+              total < 0 ? 'text-accent-red' : 'text-accent-green',
+            )}
+          >
+            {signedPlat(total)}
+          </span>
+        ) : null}
+      </header>
+      {visible.length === 0 ? (
+        <p className="px-2.5 pb-2 text-[11px] text-ink-faint">{t('plan.emptyColumn')}</p>
+      ) : (
+        visible.map((planner) => (
+          <PlannerCard
+            key={planner.entry.slug}
+            planner={planner}
+            props={props}
+            onOpen={() => onOpen(planner.entry.slug)}
+          />
+        ))
+      )}
+      {limited ? (
+        <Button variant="ghost" size="sm" className="text-ink-dim" onClick={() => setExpanded(true)}>
+          {t('card.showMore', { n: entries.length - LOW_COLUMN_PREVIEW })}
+        </Button>
       ) : null}
-    </ListRow>
+    </Panel>
+  );
+}
+
+/** The board's shape while the first load is out: four column grounds, card-height placeholders. */
+function BoardSkeleton() {
+  return (
+    <div className="flex items-start gap-3 overflow-x-auto" aria-hidden="true">
+      {PLANNER_COLUMN_IDS.map((id) => (
+        <Panel key={id} className={COLUMN_CLASS}>
+          <div className="px-2.5 pt-2 pb-1">
+            <Skeleton type="text" className="w-24" />
+          </div>
+          {Array.from({ length: 3 }, (_, index) => (
+            <div
+              key={index}
+              className="flex items-center gap-2.5 rounded-lg border border-line-strong bg-bg-elevated p-3 shadow-card"
+            >
+              <Skeleton type="avatar" className="w-auto shrink-0" leafClassName="size-8 rounded-md" />
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <Skeleton type="text" className="w-32" />
+                <Skeleton type="text" className="w-20" />
+              </div>
+              <Skeleton type="text" className="w-12 shrink-0" leafClassName="h-5" />
+            </div>
+          ))}
+        </Panel>
+      ))}
+    </div>
   );
 }
 
 export function SetPlanner(props: SetPlannerProps) {
   const { t } = useTranslation();
   const { gate, summary } = props;
-  const setRows = useProgressiveRows(props.entries, 'sets', 30);
+  /** The set whose dialog is open. A dialog over the board, not a sub-view. */
+  const [openSlug, setOpenSlug] = useState<string | null>(null);
+  const columns = buildPlannerColumns(props.entries);
+  const openPlanner = openSlug
+    ? (props.entries.find((planner) => planner.entry.slug === openSlug) ?? null)
+    : null;
 
   const renderGate = () => {
     switch (gate.kind) {
       case 'loading':
-        return <RowsSkeleton />;
+        return <BoardSkeleton />;
       case 'noScan':
         return (
           <EmptyState
@@ -518,6 +397,14 @@ export function SetPlanner(props: SetPlannerProps) {
   };
 
   const hasSummary = summary.profitableSetCount > 0;
+  const targetKey = (part: SetPartState) =>
+    `${openPlanner?.entry.slug ?? ''}:${part.component.slug}`;
+  const watchParts = (parts: SetPartState[]) => {
+    if (!openPlanner) return;
+    for (const part of parts) {
+      props.onAddToWatchlist(part.component, openPlanner.entry.slug, part.missing);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -525,7 +412,7 @@ export function SetPlanner(props: SetPlannerProps) {
           close to, what finishing costs, and what it returns — so they get `Stat`'s typographic
           jump rather than a line of meta text.
           Rendered for the whole `ready` state, zeros included: a strip that appears only once the
-          numbers turn positive moves the list under the user's cursor the moment a scan lands. */}
+          numbers turn positive moves the board under the user's cursor the moment a scan lands. */}
       {gate.kind === 'ready' ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat
@@ -556,36 +443,57 @@ export function SetPlanner(props: SetPlannerProps) {
         </div>
       ) : null}
 
-      <Panel className="gap-0">
-        <PanelHeader>
-          <PanelTitle variant="heading">{t('opp.setCompletionPlanner')}</PanelTitle>
-        </PanelHeader>
+      {props.errorMessage ? (
+        <p role="alert" className="rounded-md border border-accent-red/25 bg-accent-red/8 px-2.5 py-2 text-[11px] text-accent-red">
+          {props.errorMessage}
+        </p>
+      ) : null}
 
-        {props.errorMessage ? (
-          <div className="border-b border-line bg-accent-red/[0.06] px-3 py-2 text-[11px] text-accent-red">
-            {props.errorMessage}
-          </div>
-        ) : null}
-
-        <div className="p-3">
-          {gate.kind !== 'ready' ? (
-            renderGate()
-          ) : (
-            <div className="flex flex-col gap-2">
-              {setRows.visible.map((planner) => (
-                <SetRow
-                  key={planner.entry.slug}
-                  planner={planner}
-                  expanded={props.expandedSlug === planner.entry.slug}
-                  onToggle={() => props.onToggle(planner.entry.slug)}
-                  props={props}
-                />
-              ))}
-              {setRows.hasMore ? <div ref={setRows.sentinelRef} className="h-px" /> : null}
-            </div>
-          )}
+      {gate.kind !== 'ready' ? (
+        renderGate()
+      ) : (
+        // Below 4 × 280px + gaps the board scrolls sideways rather than wrapping or squeezing.
+        <div className="flex items-start gap-3 overflow-x-auto pb-1">
+          {PLANNER_COLUMN_IDS.map((id) => (
+            <PlannerColumn key={id} id={id} entries={columns[id]} props={props} onOpen={setOpenSlug} />
+          ))}
         </div>
-      </Panel>
+      )}
+
+      <SetDetailDialog
+        entry={openPlanner?.entry ?? null}
+        onClose={() => setOpenSlug(null)}
+        ownedQuantity={(slug) =>
+          openPlanner?.components.find((state) => state.component.slug === slug)?.ownedQuantity ?? 0
+        }
+        figures={
+          openPlanner
+            ? {
+                costLabel: t('set.costToFinish'),
+                cost: openPlanner.remainingInvestment,
+                profitLabel: t('opp.profit'),
+                profit: openPlanner.completionProfit,
+                roi: openPlanner.completionRoiPct,
+              }
+            : null
+        }
+        pricedAt={props.pricedAt}
+        targetFor={(part) => props.targetInputs[targetKey(part)] ?? props.defaultTargetFor(part.component)}
+        onTargetChange={(part, value) => {
+          if (openPlanner) props.onTargetChange(part.component, value, openPlanner.entry.slug);
+        }}
+        onWatch={(part) => watchParts([part])}
+        isWatching={(part) => Boolean(props.recentlyAddedKeys[targetKey(part)])}
+        onWatchAll={watchParts}
+        onWatchMissing={watchParts}
+        relicHints={props.ownedRelicHints}
+        onFarm={(part) => props.onFarmComponent(part.component)}
+        sellControl={
+          openPlanner && isCompleteSet(openPlanner) ? (
+            <SetSellAction planner={openPlanner} props={props} />
+          ) : undefined
+        }
+      />
     </div>
   );
 }

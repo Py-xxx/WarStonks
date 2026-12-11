@@ -49,6 +49,9 @@
   --color-bg-surface: #13161e;
   --color-bg-panel: #171b24;
   --color-bg-elevated: #1a1e2a;
+  /* The ground of a card under the pointer (`Card interactive`). A shift of surface, not a tint
+     laid over it, so nested wells keep their own darker ground. */
+  --color-bg-elevated-hover: #1d2230;
   /* Overlays only — tooltips, popovers, menus, dialogs. Still lighter than every in-page surface,
      because an overlay has to read as ABOVE the page rather than as another region of it:
      `bg-elevated` sits at 1.04:1 against `bg-panel`, so a tooltip drawn on it was invisible as a
@@ -80,6 +83,9 @@
   --color-line-subtle: #1c1f2b;
   --color-line: #242836;
   --color-line-strong: #2e3344;
+  /* A card's frame under the pointer: one step above `line-strong`, so a card you can open
+     answers the hover without the colour shift reading as a state (green/amber frames are). */
+  --color-line-hover: #3a4056;
 
   /* Text. */
   --color-ink: #e8eaf0;
@@ -154,6 +160,9 @@
   --shadow-ring: 0 0 0 1px rgb(255 255 255 / 0.08);
   --shadow-ring-hover: 0 0 0 1px rgb(255 255 255 / 0.13);
   --shadow-float: 0 8px 24px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.08);
+  /* A card's top inner highlight: a 1px lit edge that makes a card read as an object sitting on
+     the page rather than a region drawn on it. Inset, so it costs no layout and no elevation. */
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 
 /* ── Base layer ───────────────────────────────────────────────────────────────

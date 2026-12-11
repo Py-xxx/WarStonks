@@ -1,5 +1,7 @@
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
 import { useTranslation } from '../../i18n';
 import type { TranslationKey } from '../../i18n/en';
@@ -61,11 +63,13 @@ export const TONE_CLASS: Record<OpportunityTone, string> = {
  * the left edge alone, and it was right.
  */
 export const CARD_TONE_CLASS: Record<OpportunityTone, string> = {
-  red: 'border-l-accent-red',
-  green: 'border-l-accent-green',
-  amber: 'border-l-accent-amber',
-  purple: 'border-l-accent-purple',
-  blue: 'border-l-accent-blue',
+  // Repeated under `hover:` because `Card interactive` recolours the whole frame on hover, and the
+  // edge is the one part of the frame that must not change.
+  red: 'border-l-accent-red hover:border-l-accent-red',
+  green: 'border-l-accent-green hover:border-l-accent-green',
+  amber: 'border-l-accent-amber hover:border-l-accent-amber',
+  purple: 'border-l-accent-purple hover:border-l-accent-purple',
+  blue: 'border-l-accent-blue hover:border-l-accent-blue',
 };
 
 /** Ported from `.opp-conf-*`, and pinned against it by `opportunityView.test.ts`. */
@@ -277,7 +281,39 @@ export function OpportunityValue({
   );
 }
 
-/** The confidence label: plain coloured uppercase text, never a pill (`.opp-conf`). */
+/**
+ * Confidence as plain coloured uppercase text, never a pill (`.opp-conf`): green / amber / muted by
+ * level. The one treatment for confidence on a card — `OpportunityConfidence` renders an
+ * `Opportunity` through it, and Scanners, the Set planner and the set dialog render a
+ * `MarketConfidenceSummary` through it (`level` + its translated label).
+ */
+export function ConfidenceText({
+  level,
+  text,
+  title,
+  className,
+}: {
+  /** `high` / `medium` / `low` (any case). */
+  level: string;
+  text: string;
+  title?: string;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        'shrink-0 font-mono text-[9px] font-semibold tracking-[0.06em] uppercase',
+        CONFIDENCE_CLASS[confidenceTone(level)],
+        className,
+      )}
+      title={title}
+    >
+      {text}
+    </span>
+  );
+}
+
+/** The confidence label of an `Opportunity`. */
 export function OpportunityConfidence({
   opportunity,
   compact = false,
@@ -288,17 +324,14 @@ export function OpportunityConfidence({
   const { t } = useTranslation();
   const label = tHealth(t, opportunity.confidenceLabel);
   return (
-    <span
-      className={`shrink-0 font-mono text-[9px] font-semibold tracking-[0.06em] uppercase ${
-        CONFIDENCE_CLASS[confidenceTone(opportunity.confidenceLabel)]
-      }`}
+    <ConfidenceText
+      level={opportunity.confidenceLabel}
       title={t('opp.confidenceWithColon', { label })}
-    >
-      {/* The row spends one word on this where the card spends a full `MEDIUM CONFIDENCE`
-          footer — the label alone still separates a play worth acting on from one worth
-          opening first, which is all a single line has room to say. */}
-      {compact ? label : t('opp.confidenceSuffix', { label })}
-    </span>
+      // The row spends one word on this where the card spends a full `MEDIUM CONFIDENCE`
+      // footer — the label alone still separates a play worth acting on from one worth opening
+      // first, which is all a single line has room to say.
+      text={compact ? label : t('opp.confidenceSuffix', { label })}
+    />
   );
 }
 
@@ -363,23 +396,25 @@ export function OpportunityCard({
     : null;
 
   return (
-    <article
-      className={[
-        // A real card, not a stripe in a list. `line-strong` because `line`/`line-subtle` sit at
-        // ~1.1:1 against the panel ground — invisible in practice, which made it impossible to
-        // tell which buttons belonged to which play.
-        'flex h-full flex-col gap-3 rounded-lg border border-l-[3px] bg-bg-elevated p-3.5',
-        'transition-[border-color,box-shadow] duration-150 ease-out',
+    <Card
+      interactive
+      className={cn(
+        // The frame is `Card`'s — `line-strong`, because `line`/`line-subtle` sit at ~1.1:1
+        // against the panel ground and an object without a visible frame lends its buttons to
+        // its neighbour. What is this card's own: the 3px tone edge.
+        'h-full border-l-[3px]',
         CARD_TONE_CLASS[tone],
         // Accepted and expiring override the frame colour, the way the shipped board did — both
         // are states of the whole card, not of one field in it.
         pinned
-          ? 'border-accent-green/60 ring-1 ring-accent-green/25'
+          ? 'border-accent-green/60 ring-1 ring-accent-green/25 hover:border-accent-green/60'
           : urgent
-            ? 'border-accent-amber/55 ring-1 ring-accent-amber/20'
-            : 'border-line-strong hover:border-ink-faint hover:shadow-float',
-        className ?? '',
-      ].join(' ')}
+            ? 'border-accent-amber/55 ring-1 ring-accent-amber/20 hover:border-accent-amber/55'
+            : null,
+        // The tone edge is set after the frame colour so a state recolour keeps it.
+        pinned || urgent ? CARD_TONE_CLASS[tone] : null,
+        className,
+      )}
     >
       <div className="flex items-start gap-3">
         {/* Real item art, at a size where you can actually recognise the item. This is a
@@ -477,6 +512,6 @@ export function OpportunityCard({
           </Button>
         ) : null}
       </div>
-    </article>
+    </Card>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { CARD_GRID_CLASS } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Panel, PanelHeader, PanelTitle } from '@/components/ui/panel';
@@ -17,14 +18,14 @@ import { useAppStore } from '../../stores/useAppStore';
 const REFRESH_INTERVAL_MS = 30_000;
 
 /**
- * The board is a grid of cards, as it shipped: `repeat(auto-fill, minmax(320px, 1fr))`.
+ * The board is a grid of cards, as it shipped. The grid itself is `CARD_GRID_CLASS` (now shared
+ * with Scanners, the Set planner and What to farm); the board adds its own padding.
  *
  * A stacked list reads more densely, but a play is a self-contained decision with its own reasons
  * and its own buttons — the grid is what makes each one a unit you can take in at a glance, and it
- * uses the width a desktop window actually has. 320px is the floor at which a title, a value and
- * two action chips still fit on their own lines.
+ * uses the width a desktop window actually has.
  */
-const GRID_CLASS = 'grid gap-3 p-3 grid-cols-[repeat(auto-fill,minmax(320px,1fr))]';
+const GRID_CLASS = `${CARD_GRID_CLASS} p-3`;
 
 // Intent-based filters (not strictly category — "Farm" is any play with a farm action).
 const BOARD_FILTERS: { id: string; match: (opp: Opportunity) => boolean }[] = [
@@ -45,7 +46,7 @@ function BoardSkeleton() {
       {Array.from({ length: 4 }, (_, index) => (
         <div
           key={index}
-          className="flex flex-col gap-3 rounded-lg border border-l-[3px] border-line-strong bg-bg-elevated p-3.5"
+          className="flex flex-col gap-3 rounded-lg border border-l-[3px] border-line-strong bg-bg-elevated p-3.5 shadow-card"
         >
           <div className="flex items-start gap-3">
             <Skeleton type="avatar" className="w-auto shrink-0" leafClassName="size-12 rounded-md" />

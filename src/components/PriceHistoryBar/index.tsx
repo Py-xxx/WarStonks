@@ -13,10 +13,12 @@ import type { PriceHistoryStatus } from '../../types';
  * reached. It is also the only place relics.run is credited in the UI, which matters: the data
  * is theirs, republished, and attribution should not live only in a source comment.
  *
- * Deliberately one line. This is ambient context, not a feature — the number worth reading at a
- * glance is how many items are priced.
+ * Ambient context, not a feature — the number worth reading at a glance is how many items are
+ * priced. It was a full-width strip above the scanner; the design pass (2026-12) moved it into the
+ * Popover on Scanners' freshness stamp, with its Refresh, because four stacked strips above the
+ * results were a large part of why the page read as one flat surface.
  */
-export function PriceHistoryBar() {
+export function PriceHistoryFacts() {
   const { t } = useTranslation();
   const [status, setStatus] = useState<PriceHistoryStatus | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -56,11 +58,22 @@ export function PriceHistoryBar() {
   const pending = status.itemCount === 0;
 
   return (
-    <div className="flex flex-wrap items-baseline gap-2.5 rounded-md border border-line bg-bg-panel px-3 py-1.5">
-      <span className="text-[11px] font-medium text-ink">
-        {pending
-          ? t('ph.pending')
-          : t('ph.coverage', { items: status.itemCount.toLocaleString() })}
+    <div className="flex flex-col gap-1.5">
+      <span className="flex items-center gap-2">
+        <span className="text-xs font-medium text-ink">
+          {pending
+            ? t('ph.pending')
+            : t('ph.coverage', { items: status.itemCount.toLocaleString() })}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-6 px-2 text-[11px]"
+          onClick={() => void handleRefresh()}
+          disabled={refreshing}
+        >
+          {refreshing ? t('common.refreshing') : t('common.refresh')}
+        </Button>
       </span>
 
       {/* One freshness fact, not three. This read "33 days · to 2026-08-19 · checked 6h ago" —
@@ -83,20 +96,10 @@ export function PriceHistoryBar() {
       ) : null}
 
       {/* The data is relics.run's, republished. Crediting it here rather than only in a code
-          comment is the point of having this bar at all. */}
+          comment is the point of having this block at all. */}
       <span className="text-[10px] text-ink-faint" title={t('ph.sourceHelp')}>
         {t('ph.source')}
       </span>
-
-      <Button
-        variant="ghost"
-        size="sm"
-        className="ml-auto h-6 px-2 text-[11px]"
-        onClick={() => void handleRefresh()}
-        disabled={refreshing}
-      >
-        {refreshing ? t('common.refreshing') : t('common.refresh')}
-      </Button>
     </div>
   );
 }

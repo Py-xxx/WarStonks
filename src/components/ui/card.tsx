@@ -1,0 +1,187 @@
+/**
+ * Card — the frame of an object you can act on: a set, a relic, a part, a play.
+ *
+ * **Extracted from `OpportunityCard`'s frame**, not written beside it: that card had the app's one
+ * good object frame (`line-strong` border, its own `bg-elevated` ground, `rounded-lg`) and four
+ * more surfaces were about to want it — Scanners, the Set planner and What to farm (design pass
+ * 2026-12, `.claude/design/design-pass-2026-12-cards.md`). `OpportunityCard` now composes this and
+ * keeps only what is its own: the 3px tone edge and the accepted/expiring frame states.
+ *
+ * What it adds over the shipped frame:
+ * - `--shadow-card`, a 1px inner top highlight. The pages read as "very flat" because every surface
+ *   was one shade with one 1px line; the lit edge is what makes a card an object on the page.
+ * - `interactive`: a hover that shifts the frame (`line-hover`) and the ground (`bg-elevated-hover`)
+ *   with named transitions — never `transition: all`, these cards sit on polled pages.
+ * - `isolate`, so the `z-(--z-raised)` that lifts a card's own buttons above its stretched target
+ *   stays inside the card and never competes with a neighbour or an overlay.
+ *
+ * **Whole-card target.** A card that opens a detail view cannot be one `<button>`: it holds buttons
+ * of its own (Watch, Farm, Sell now), and an interactive element cannot nest in another — the same
+ * reason `ListRow` keeps its `aside` outside the toggle. So the *title* is the button
+ * (`CardTarget`), and its `::after` is stretched over the whole card; secondary actions sit above it
+ * in `CardRaised`. The focus ring is drawn on the stretched area, so keyboard focus outlines the
+ * card, not the title text.
+ *
+ * Colours and surfaces are tokens only. A token/primitive restyle follows this pass and has to reach
+ * every card through this file.
+ */
+import { Button } from '@/components/ui/button';
+import { PanelWell } from '@/components/ui/panel';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
+
+/**
+ * The card grid: `repeat(auto-fill, minmax(320px, 1fr))`, gap 12 — the shipped `.opp-list`.
+ *
+ * Moved here from `OpportunityBoard` (its `GRID_CLASS`) when Scanners, the Set planner and What to
+ * farm became its second, third and fourth users. 320px is the floor at which a title, a figure and
+ * two action buttons still fit; `min(320px, 100%)` stops a narrow window overflowing instead.
+ * No padding: the container that places the grid owns its own spacing.
+ */
+const CARD_GRID_CLASS = 'grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(320px,100%),1fr))]';
+
+function Card({
+  className,
+  interactive = false,
+  ...props
+}: React.ComponentProps<'article'> & {
+  /** Hover feedback. Set it when the card opens something (`CardTarget`) or is a unit you act on. */
+  interactive?: boolean;
+}) {
+  return (
+    <article
+      data-slot="card"
+      className={cn(
+        'relative isolate flex min-w-0 flex-col gap-3 rounded-lg border border-line-strong',
+        'bg-bg-elevated p-3.5 shadow-card',
+        'transition-[border-color,background-color,box-shadow] duration-150 ease-out',
+        interactive && 'hover:border-line-hover hover:bg-bg-elevated-hover',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/**
+ * The card's title as its whole-card button. Renders the title text; `::after` covers the card.
+ *
+ * The card must be `relative` (it is) and nothing between them positioned, or the stretch stops at
+ * that ancestor. Text-overflow truncation still works: the button is `block` and `truncate`.
+ */
+function CardTarget({ className, ...props }: React.ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="ghost"
+      static
+      data-slot="card-target"
+      className={cn(
+        'block h-auto max-w-full min-w-0 truncate rounded-none border-0 p-0 text-left',
+        'font-semibold text-ink hover:bg-transparent hover:text-ink',
+        // The ring moves to the stretched area: focus outlines the card, not the title text.
+        'focus-visible:border-transparent focus-visible:ring-0',
+        "after:absolute after:inset-0 after:rounded-lg after:content-['']",
+        'focus-visible:after:ring-2 focus-visible:after:ring-ring/60',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/** Lifts a card's own controls above the stretched `CardTarget`, so they take their own clicks. */
+function CardRaised({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <div data-slot="card-raised" className={cn('relative z-(--z-raised)', className)} {...props} />
+  );
+}
+
+/**
+ * The figure a card is ranked or judged on, top-right: a mono micro-label over a big mono value.
+ * `lg` (24px) where the figure IS the ranking (Scanners), `md` (18px) on denser cards.
+ */
+function CardFigure({
+  label,
+  value,
+  tone = 'neutral',
+  size = 'lg',
+  className,
+}: {
+  label: string;
+  value: React.ReactNode;
+  tone?: 'neutral' | 'green' | 'red';
+  size?: 'lg' | 'md';
+  className?: string;
+}) {
+  return (
+    <span className={cn('flex shrink-0 flex-col items-end gap-0.5 text-right', className)}>
+      <span className="font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">{label}</span>
+      <span
+        className={cn(
+          'font-mono leading-none font-bold tabular-nums',
+          size === 'lg' ? 'text-2xl' : 'text-lg',
+          tone === 'green' ? 'text-accent-green' : tone === 'red' ? 'text-accent-red' : 'text-ink',
+        )}
+      >
+        {value}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * A card's recessed figures: `PanelWell` with card padding. Radii are treated as independent here
+ * (card `rounded-lg` at 14px padding, well `rounded-sm`), per the concentric rule's ~24px caveat
+ * and the design pass's note.
+ */
+function CardWell({ className, ...props }: React.ComponentProps<'div'>) {
+  return <PanelWell className={cn('flex flex-col gap-2.5 px-3 py-2.5', className)} {...props} />;
+}
+
+/**
+ * Card-shaped placeholders in the card grid. Same box model as a `Card` with a header line, a well
+ * and a footer, so nothing reflows when the cards land.
+ *
+ * **Gate it like `BoardSkeleton`:** only while a surface has never had data. A refresh over cards
+ * the user is reading must never swap them for this.
+ */
+function CardGridSkeleton({
+  count = 6,
+  rank = false,
+  className,
+}: {
+  count?: number;
+  /** Reserve the rank chip's slot (Scanners). */
+  rank?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn(CARD_GRID_CLASS, className)} aria-hidden="true">
+      {Array.from({ length: count }, (_, index) => (
+        <div
+          key={index}
+          className="flex flex-col gap-3 rounded-lg border border-line-strong bg-bg-elevated p-3.5 shadow-card"
+        >
+          <div className="flex items-start gap-2.5">
+            {rank ? (
+              <Skeleton type="chip" className="w-auto shrink-0" leafClassName="h-5.5 w-8 rounded-sm" />
+            ) : null}
+            <Skeleton type="avatar" className="w-auto shrink-0" leafClassName="size-10 rounded-md" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <Skeleton type="text" className="w-40" />
+              <Skeleton type="text" className="w-24" />
+            </div>
+            <Skeleton type="text" className="w-14 shrink-0" leafClassName="h-6" />
+          </div>
+          <Skeleton type="text" className="w-full" leafClassName="h-16 rounded-sm" />
+          <div className="flex items-center justify-between">
+            <Skeleton type="text" className="w-24" />
+            <Skeleton type="button" className="w-auto" leafClassName="h-7 w-20" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export { Card, CardTarget, CardRaised, CardFigure, CardWell, CardGridSkeleton, CARD_GRID_CLASS };

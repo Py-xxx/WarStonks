@@ -47,6 +47,7 @@ export function VoidTraderPanel() {
   const loading = useAppStore((state) => state.worldStateVoidTraderLoading);
   const error = useAppStore((state) => state.worldStateVoidTraderError);
   const refreshWorldStateVoidTrader = useAppStore((state) => state.refreshWorldStateVoidTrader);
+  const setActivePage = useAppStore((state) => state.setActivePage);
   const voidTraderPrices = useAppStore((state) => state.voidTraderPrices);
   const voidTraderPricesLoading = useAppStore((state) => state.voidTraderPricesLoading);
   const watchlist = useAppStore((state) => state.watchlist);
@@ -137,10 +138,24 @@ export function VoidTraderPanel() {
       ) : null}
 
       {voidTrader && isActive ? (
-        <span className="px-1 text-[11px] text-ink-dim">
-          {voidTrader.character}
-          {voidTrader.location ? ` · ${voidTrader.location}` : ''}
-        </span>
+        <div className="flex items-center justify-between gap-2 px-1">
+          <span className="min-w-0 truncate text-[11px] text-ink-dim">
+            {voidTrader.character}
+            {voidTrader.location ? ` · ${voidTrader.location}` : ''}
+          </span>
+          {/* Only while Baro is in a relay: that is the one window where turning parts into
+              ducats is worth doing, so the Ducats page is the natural next stop. Same ghost
+              link as Home's panel headers. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setActivePage('ducats')}
+            className="shrink-0 px-1.5 text-[11px]"
+          >
+            {t('evt.openDucats')}
+            <i className="ti ti-chevron-right" aria-hidden="true" />
+          </Button>
+        </div>
       ) : null}
 
       {voidTrader && isActive && inventoryGroups.length > 0 ? (
