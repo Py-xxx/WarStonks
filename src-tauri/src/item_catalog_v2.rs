@@ -3535,6 +3535,21 @@ pub fn get_never_override_icon_slugs(app: tauri::AppHandle) -> Result<Vec<String
         .map_err(|error| error.to_string())
 }
 
+/// Ducats per item slug, for every item that has a ducat value (prime parts and a few sets).
+/// What to farm's "Most ducats" sort reads it; one small local query, no market data.
+#[tauri::command]
+pub fn get_part_ducats(app: tauri::AppHandle) -> Result<HashMap<String, i64>, String> {
+    let connection = open_catalog_v2_readonly(&app).map_err(|error| error.to_string())?;
+    let mut statement = connection
+        .prepare("SELECT slug, ducats FROM items WHERE ducats > 0")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+        .map_err(|error| error.to_string())?;
+    rows.collect::<rusqlite::Result<HashMap<_, _>>>()
+        .map_err(|error| error.to_string())
+}
+
 /// Opens the v2 catalog read-only. Shared by every read-side caller outside this module
 /// (`commands/mod.rs`, `market_observatory.rs`, `trades.rs`) instead of each hand-rolling the
 /// same `OpenFlags` — mirrors the old catalog's single `open_catalog_database` helper.

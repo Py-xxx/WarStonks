@@ -180,6 +180,14 @@ export async function getNeverOverrideIconSlugs(): Promise<string[]> {
   return invoke<string[]>('get_never_override_icon_slugs');
 }
 
+/** Ducats per item slug, from the local item catalog (What to farm's "Most ducats" sort). */
+export async function getPartDucats(): Promise<Record<string, number>> {
+  if (!isTauriRuntime()) {
+    return {};
+  }
+  return invoke<Record<string, number>>('get_part_ducats');
+}
+
 export async function getAppSettings(): Promise<AppSettings> {
   return invoke<AppSettings>('get_app_settings');
 }

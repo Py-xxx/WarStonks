@@ -25,6 +25,7 @@ import {
   getSetCompletionOwnedItemPrices,
   setSetCompletionOwnedItemQuantity,
   getSetPlannerStamp,
+  getPartDucats,
   syncOwnedItemsFromAlecaframe,
 } from '../../lib/tauriClient';
 import {
@@ -96,6 +97,19 @@ type PlannerCatalogItem = {
   name: string;
   imagePath: string | null;
 };
+
+/** Ducats per part slug, read once per session: the catalog only changes on a catalog refresh. */
+let partDucatsRequest: Promise<ReadonlyMap<string, number>> | null = null;
+function loadPartDucats(): Promise<ReadonlyMap<string, number>> {
+  partDucatsRequest ??= getPartDucats()
+    .then((record) => new Map(Object.entries(record)))
+    .catch((error) => {
+      partDucatsRequest = null;
+      throw error;
+    });
+  return partDucatsRequest;
+}
+const NO_DUCATS: ReadonlyMap<string, number> = new Map();
 
 function isLikelyPrimeComponentItem(item: WfmAutocompleteItem): boolean {
   const normalizedName = item.name.trim().toLowerCase();
@@ -848,6 +862,18 @@ export function OpportunitiesPage({
   const [farmNowSuggestOpen, setFarmNowSuggestOpen] = useState(false);
   // Sort is a filter on the cards, not a sub-view, so local state is the right home for it.
   const [farmNowSort, setFarmNowSort] = useState<FarmPartSort>('closest');
+  const [partDucats, setPartDucats] = useState<ReadonlyMap<string, number>>(NO_DUCATS);
+  useEffect(() => {
+    let live = true;
+    loadPartDucats()
+      .then((map) => {
+        if (live) setPartDucats(map);
+      })
+      .catch((error) => console.error('[farm] failed to load part ducats', error));
+    return () => {
+      live = false;
+    };
+  }, []);
   const [farmNowScan, setFarmNowScan] = useState<ArbitrageScannerResponse | null>(
     () => farmCache?.latestScan ?? null,
   );
@@ -1360,8 +1386,8 @@ export function OpportunitiesPage({
    * you hold that drop it (`lib/farmParts`). Built from the relic scan the page already loads.
    */
   const farmParts = useMemo(
-    () => buildFarmParts(plannerEntries, farmNowScan?.relicRoiResults ?? [], ownedRelics),
-    [plannerEntries, farmNowScan, ownedRelics],
+    () => buildFarmParts(plannerEntries, farmNowScan?.relicRoiResults ?? [], ownedRelics, partDucats),
+    [plannerEntries, farmNowScan, ownedRelics, partDucats],
   );
 
   // Search over the part, the set it finishes and the relics that drop it; then the chosen sort.
@@ -1381,8 +1407,11 @@ export function OpportunitiesPage({
       withRelics: sorted.filter((part) => part.relics.length > 0),
       buyOnly: sortFarmParts(
         rows.filter((part) => part.relics.length === 0),
-        // "Best odds" means nothing without relics: those rows keep the closest-first order.
-        farmNowSort === 'odds' ? 'closest' : farmNowSort,
+        // Odds and the per-run sorts mean nothing without relics: those rows keep the
+        // closest-first order.
+        farmNowSort === 'odds' || farmNowSort === 'plat' || farmNowSort === 'ducats'
+          ? 'closest'
+          : farmNowSort,
       ),
     };
   }, [farmParts, farmNowSearch, farmNowSort, matchesItem]);

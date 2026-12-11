@@ -72,7 +72,38 @@ const SORT_LABEL: Record<FarmPartSort, TranslationKey> = {
   closest: 'farm.sortClosest',
   odds: 'farm.sortOdds',
   profit: 'farm.sortProfit',
+  plat: 'farm.sortPlat',
+  ducats: 'farm.sortDucats',
 };
+
+/** The card's big figure follows the sort where the sort has a figure of its own; otherwise it
+ *  is the set's profit, which is what finishing the set is for. */
+function cardFigure(
+  part: FarmPart,
+  sort: FarmPartSort,
+  t: ReturnType<typeof useTranslation>['t'],
+): { label: string; value: string; tone: 'neutral' | 'green' | 'red' } {
+  if (sort === 'ducats') {
+    return {
+      label: t('farm.ducatsPerRun'),
+      value: part.ducatsPerRun === null ? '—' : part.ducatsPerRun.toFixed(1),
+      tone: 'neutral',
+    };
+  }
+  if (sort === 'plat') {
+    return {
+      label: t('farm.platPerRun'),
+      // One decimal: a run is often worth under 1p, which whole platinum would show as 0p.
+      value: part.platPerRun === null ? '—' : `${part.platPerRun.toFixed(1)}p`,
+      tone: 'green',
+    };
+  }
+  return {
+    label: t('farm.setProfit'),
+    value: signedPlat(part.set.profit),
+    tone: part.set.profit !== null && part.set.profit < 0 ? 'red' : 'green',
+  };
+}
 
 const REFINEMENT_LABEL: Record<string, TranslationKey> = {
   intact: 'refine.intact',
@@ -114,6 +145,7 @@ function SetLine({ part, localizeName }: { part: FarmPart; localizeName: (item: 
 
 function FarmPartCard({
   part,
+  sort,
   farming,
   watching,
   onFarm,
@@ -121,6 +153,7 @@ function FarmPartCard({
   localizeName,
 }: {
   part: FarmPart;
+  sort: FarmPartSort;
   farming: boolean;
   watching: boolean;
   onFarm: () => void;
@@ -129,6 +162,7 @@ function FarmPartCard({
 }) {
   const { t } = useTranslation();
   const { component } = part;
+  const figure = cardFigure(part, sort, t);
   return (
     <Card>
       <div className="flex items-start gap-2.5">
@@ -143,12 +177,7 @@ function FarmPartCard({
           </h3>
           <SetLine part={part} localizeName={localizeName} />
         </div>
-        <CardFigure
-          label={t('farm.setProfit')}
-          value={signedPlat(part.set.profit)}
-          tone={part.set.profit !== null && part.set.profit < 0 ? 'red' : 'green'}
-          size="md"
-        />
+        <CardFigure label={figure.label} value={figure.value} tone={figure.tone} size="md" />
       </div>
 
       <CardWell className="gap-1.5">
@@ -347,6 +376,7 @@ export function FarmNow(props: FarmNowProps) {
                 <FarmPartCard
                   key={part.component.slug}
                   part={part}
+                  sort={props.sort}
                   farming={part.relics.some((line) => line.relic.slug === props.activeFarmingRelicSlug)}
                   watching={props.isWatching(part)}
                   onFarm={() => props.onFarmPart(part)}

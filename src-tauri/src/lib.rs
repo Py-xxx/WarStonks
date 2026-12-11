@@ -145,6 +145,7 @@ pub fn run() {
             commands::initialize_app_catalog,
             item_catalog_v2::lookup_item_v2,
             item_catalog_v2::get_never_override_icon_slugs,
+            item_catalog_v2::get_part_ducats,
             commands::get_wfm_autocomplete_items,
             commands::get_language_pack_status,
             commands::populate_language_item_names,

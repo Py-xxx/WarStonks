@@ -132,3 +132,36 @@ test('sorts: closest by set progress, odds descending with unknown last, profit 
   assert.deepEqual(sortFarmParts(parts, 'odds').map((p) => p.component.slug), ['c', 'a', 'b']);
   assert.deepEqual(sortFarmParts(parts, 'profit').map((p) => p.component.slug), ['a', 'c', 'b']);
 });
+
+test('plat and ducats per run are your best relic chance times the part sell price and its ducats', () => {
+  const a = { ...component('a'), currentStatsPrice: 10 } as ArbitrageScannerComponentEntry;
+  const b = { ...component('b'), currentStatsPrice: 40 } as ArbitrageScannerComponentEntry;
+  const c = component('c');
+  const sellsFor = (entry: RelicRoiDropEntry, price: number) =>
+    ({ ...entry, recommendedExitPrice: price }) as RelicRoiDropEntry;
+  const parts = buildFarmParts(
+    [plannerSet('s1', 1, 4, 10, [a, b, c])],
+    [
+      // a: 50% at 10p (the drop's exit price beats the scanner price) → 5p a run.
+      relic('Lith A1', [sellsFor(drop('a', null, [50, 50, 50, 50]), 10)]),
+      // b: 10% with no exit price on the drop → falls back to the scanner's 40p → 4p a run.
+      relic('Lith B1', [drop('b', null, [10, 10, 10, 10])]),
+    ],
+    [owned('Lith', 'A1', { intact: 1 }), owned('Lith', 'B1', { intact: 1 })],
+    new Map([['a', 15], ['b', 100]]),
+  );
+  const bySlug = new Map(parts.map((part) => [part.component.slug, part]));
+  assert.equal(bySlug.get('a')?.platPerRun, 5);
+  assert.equal(bySlug.get('b')?.platPerRun, 4);
+  // a: 50% × 15 ducats = 7.5 a run; b: 10% × 100 ducats = 10 a run. b has the fewer plat but
+  // the more ducats per run, so the two sorts disagree.
+  assert.equal(bySlug.get('a')?.ducatsPerRun, 7.5);
+  assert.equal(bySlug.get('b')?.ducatsPerRun, 10);
+  // No relic you hold drops c: nothing to run, so nothing per run and no catalog ducats.
+  assert.equal(bySlug.get('c')?.platPerRun, null);
+  assert.equal(bySlug.get('c')?.ducatsPerRun, null);
+  assert.equal(bySlug.get('c')?.ducats, null);
+
+  assert.deepEqual(sortFarmParts(parts, 'plat').map((p) => p.component.slug), ['a', 'b', 'c']);
+  assert.deepEqual(sortFarmParts(parts, 'ducats').map((p) => p.component.slug), ['b', 'a', 'c']);
+});

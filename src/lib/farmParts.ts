@@ -52,10 +52,16 @@ export interface FarmPart {
   atLeastOne: number | null;
   /** Runs at the best refinement to reach `ODDS_TARGET`. */
   runsForTarget: number | null;
+  /** Ducats the part trades for at Baro; `null` when the catalog has none. */
+  ducats: number | null;
+  /** Expected platinum from one run of your best relic for it: chance × the part's sell price. */
+  platPerRun: number | null;
+  /** Expected ducats from the same run: chance × `ducats`. */
+  ducatsPerRun: number | null;
 }
 
-export type FarmPartSort = 'closest' | 'odds' | 'profit';
-export const FARM_PART_SORTS: FarmPartSort[] = ['closest', 'odds', 'profit'];
+export type FarmPartSort = 'closest' | 'odds' | 'profit' | 'plat' | 'ducats';
+export const FARM_PART_SORTS: FarmPartSort[] = ['closest', 'odds', 'profit', 'plat', 'ducats'];
 
 function dropKeys(item: { itemKey: string | null; slug: string | null }): string[] {
   return [
@@ -96,10 +102,23 @@ function closerSet(left: FarmPart['set'], right: FarmPart['set']): boolean {
   return (left.profit ?? Number.NEGATIVE_INFINITY) > (right.profit ?? Number.NEGATIVE_INFINITY);
 }
 
+/** What one copy of the part sells for: the relic scan's exit price, else the scanner's. */
+function partSellPrice(drop: RelicRoiDropEntry | undefined, component: ArbitrageScannerComponentEntry) {
+  return (
+    drop?.recommendedExitPrice ??
+    drop?.currentStatsPrice ??
+    component.currentStatsPrice ??
+    component.recommendedEntryPrice ??
+    null
+  );
+}
+
 export function buildFarmParts(
   plannerSets: FarmPlannerSet[],
   relics: RelicRoiEntry[],
   ownedRelics: OwnedRelicEntry[],
+  /** Ducats per part slug, from the item catalog. */
+  ducatsBySlug: ReadonlyMap<string, number> = new Map(),
 ): FarmPart[] {
   // 1. Missing parts, one per component slug, speaking for the closest set that lacks it.
   const parts = new Map<string, FarmPart>();
@@ -122,6 +141,9 @@ export function buildFarmParts(
           relics: [],
           atLeastOne: null,
           runsForTarget: null,
+          ducats: ducatsBySlug.get(state.component.slug) ?? null,
+          platPerRun: null,
+          ducatsPerRun: null,
         });
       } else {
         existing.missingQuantity += state.missingQuantity;
@@ -188,6 +210,17 @@ export function buildFarmParts(
     );
     part.atLeastOne = summary.totalRelics > 0 ? summary.atLeastOne : null;
     part.runsForTarget = summary.runsForTargetOdds;
+
+    // Your best relic for it, at the refinement you hold: the run you would actually do.
+    const best = part.relics[0];
+    const bestDrop = best.relic.drops.find((candidate) =>
+      dropKeys(candidate).some((key) => dropKeys(part.component).includes(key)),
+    );
+    const price = partSellPrice(bestDrop, part.component);
+    const perRun = (value: number | null) =>
+      value === null ? null : Math.round((best.chance / 100) * value * 10) / 10;
+    part.platPerRun = perRun(price);
+    part.ducatsPerRun = perRun(part.ducats);
   }
 
   return [...parts.values()];
@@ -204,6 +237,8 @@ export function sortFarmParts(parts: FarmPart[], sort: FarmPartSort): FarmPart[]
     let primary = 0;
     if (sort === 'odds') primary = nullsLast(right.atLeastOne) - nullsLast(left.atLeastOne);
     if (sort === 'profit') primary = nullsLast(right.set.profit) - nullsLast(left.set.profit);
+    if (sort === 'plat') primary = nullsLast(right.platPerRun) - nullsLast(left.platPerRun);
+    if (sort === 'ducats') primary = nullsLast(right.ducatsPerRun) - nullsLast(left.ducatsPerRun);
     // `-Infinity - -Infinity` is NaN: treat two unknowns as a tie.
     if (Number.isNaN(primary)) primary = 0;
     const fallback = closest(left, right);
