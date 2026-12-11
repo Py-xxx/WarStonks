@@ -352,7 +352,7 @@ function CumulativeProfitChart({ summary }: { summary: PortfolioPnlSummary }) {
                       y={y + 3}
                       fill="var(--color-ink-faint)"
                       fontSize="9"
-                      fontFamily="JetBrains Mono"
+                      className="font-mono"
                     >
                       {formatAxisPlatinumValue(guide)}
                     </text>
@@ -416,7 +416,7 @@ function CumulativeProfitChart({ summary }: { summary: PortfolioPnlSummary }) {
                         textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}
                         fill="var(--color-ink-faint)"
                         fontSize="9"
-                        fontFamily="JetBrains Mono"
+                        className="font-mono"
                       >
                         {new Date(label.bucketAt).toLocaleDateString(intlLocaleCode(language), {
                           day: '2-digit',
@@ -503,7 +503,7 @@ function ProfitPerTradeChart({ summary }: { summary: PortfolioPnlSummary }) {
                       y={y + 3}
                       fill="var(--color-ink-faint)"
                       fontSize="9"
-                      fontFamily="JetBrains Mono"
+                      className="font-mono"
                     >
                       {formatAxisPlatinumValue(guide)}
                     </text>
@@ -559,7 +559,7 @@ function ProfitPerTradeChart({ summary }: { summary: PortfolioPnlSummary }) {
                         pointerEvents="none"
                         fill="var(--color-ink-faint)"
                         fontSize="9"
-                        fontFamily="JetBrains Mono"
+                        className="font-mono"
                       >
                         {new Date(point.closedAt).toLocaleDateString(intlLocaleCode(language), {
                           day: '2-digit',
