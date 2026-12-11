@@ -14,6 +14,9 @@
  *
  * The chevron is a sibling span rather than a background-image, so it inherits the disabled and
  * focus colours instead of being a fixed-colour asset.
+ *
+ * Restyle 2026-12: a select is a CONTROL, not a field — `fill` ground (like a secondary button),
+ * `line-strong` frame, 13px medium, 32px tall.
  */
 import { cn } from '@/lib/utils';
 
@@ -27,9 +30,9 @@ function Select({
       <select
         data-slot="select"
         className={cn(
-          'h-7 w-full min-w-0 appearance-none rounded-md border border-line-strong',
-          'bg-bg-base py-0 pr-7 pl-2 font-sans text-[11px] text-ink',
-          'transition-[border-color,box-shadow] duration-150 ease-out',
+          'h-8 w-full min-w-0 appearance-none rounded-md border border-line-strong',
+          'bg-fill py-0 pr-7 pl-2.5 font-sans text-sm font-medium text-ink hover:bg-fill-hover',
+          'transition-[border-color,box-shadow,background-color] duration-150 ease-out',
           'outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30',
           'disabled:cursor-not-allowed disabled:opacity-50',
           className,
@@ -39,7 +42,7 @@ function Select({
         {children}
       </select>
       <i
-        className="ti ti-chevron-down pointer-events-none absolute right-2 text-[12px] text-ink-dim"
+        className="ti ti-chevron-down pointer-events-none absolute right-2.5 text-xs text-ink-dim"
         aria-hidden="true"
       />
     </span>

@@ -14,28 +14,56 @@
  * proportional figures. Numeric inputs must opt in — `<Input className="tabular-nums" />` —
  * which is the one place the skill's "when in doubt, apply it" rule is inverted, because the
  * component cannot know what it holds.
+ *
+ * Restyle 2026-12 (`.claude/design/restyle-direction.md` §3): a text field is RECESSED — `bg-well`
+ * inside a `line-strong` frame, 13px, placeholder in `ink-dim`. **`variant="search"`** is the
+ * top bar's field: a `fill` pill with no frame and a leading search glyph. `className` styles the
+ * `<input>`; `wrapperClassName` sizes the search variant's wrapper.
  */
 import { Input as InputPrimitive } from '@base-ui/react/input';
 
 import { cn } from '@/lib/utils';
 
-function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
-  return (
+function Input({
+  className,
+  wrapperClassName,
+  type,
+  variant = 'default',
+  ...props
+}: React.ComponentProps<'input'> & {
+  variant?: 'default' | 'search';
+  /** Search variant only: classes for the wrapper that holds the glyph and the field. */
+  wrapperClassName?: string;
+}) {
+  const field = (
     <InputPrimitive
       type={type}
       data-slot="input"
+      data-variant={variant}
       className={cn(
-        'h-8 w-full min-w-0 appearance-none rounded-md border border-line-strong',
-        'bg-bg-base px-2 font-sans text-xs text-ink',
-        'placeholder:text-ink-faint',
-        'transition-[border-color,box-shadow] duration-150 ease-out',
+        'h-8 w-full min-w-0 appearance-none rounded-md border font-sans text-sm text-ink',
+        'placeholder:text-ink-dim',
+        'transition-[border-color,box-shadow,background-color] duration-150 ease-out',
         'outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30',
         'disabled:cursor-not-allowed disabled:opacity-50',
         'aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20',
+        variant === 'search'
+          ? 'border-transparent bg-fill pr-2.5 pl-8 hover:bg-fill-hover'
+          : 'border-line-strong bg-well px-2.5',
         className,
       )}
       {...props}
     />
+  );
+  if (variant !== 'search') return field;
+  return (
+    <span className={cn('relative flex min-w-0 items-center', wrapperClassName)}>
+      <i
+        className="ti ti-search pointer-events-none absolute left-2.5 text-sm text-ink-dim"
+        aria-hidden="true"
+      />
+      {field}
+    </span>
   );
 }
 

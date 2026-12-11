@@ -13,8 +13,10 @@
  * behind other panels before it was portalled out.
  *
  * Surface matches `popover.tsx` and `tooltip.tsx`: `bg-overlay`, a `white/12` border and
- * `shadow-float`, because an overlay must read as *above* the page and `bg-elevated` sits at
- * 1.04:1 against a panel.
+ * `shadow-float`, because an overlay must read as *above* the page, not as another region of it.
+ *
+ * Restyle 2026-12: popup `rounded-lg` (14) at `p-1`, rows `rounded-md` (10), 13px, highlighted on
+ * `fill-hover`. `primary` rows are violet (action), not blue. The label is 12px Inter, not mono.
  */
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu';
 
@@ -36,8 +38,8 @@ function ContextMenuContent({ className, ...props }: ContextMenuPrimitive.Popup.
           data-slot="context-menu-content"
           data-ws-overlay=""
           className={cn(
-            'min-w-44 origin-(--transform-origin) rounded-md border border-white/12',
-            'bg-bg-overlay p-1 text-xs text-ink shadow-float outline-none',
+            'min-w-44 origin-(--transform-origin) rounded-lg border border-white/12',
+            'bg-bg-overlay p-1 text-sm text-ink shadow-float outline-none',
             className,
           )}
           {...props}
@@ -61,12 +63,12 @@ function ContextMenuItem({
     <ContextMenuPrimitive.Item
       data-slot="context-menu-item"
       className={cn(
-        'flex w-full cursor-pointer items-center rounded-sm px-2 py-1.5 text-xs outline-none select-none',
+        'flex w-full cursor-pointer items-center rounded-md px-2.5 py-1.5 text-sm outline-none select-none',
         'transition-colors duration-150 ease-out',
-        'data-highlighted:bg-bg-elevated',
+        'data-highlighted:bg-fill-hover',
         'data-disabled:pointer-events-none data-disabled:opacity-50',
         variant === 'primary'
-          ? 'text-accent-blue data-highlighted:bg-accent-blue/12 data-highlighted:text-accent-blue'
+          ? 'text-accent-primary-soft data-highlighted:bg-primary/16 data-highlighted:text-accent-primary-soft'
           : 'text-ink-soft data-highlighted:text-ink',
         className,
       )}
@@ -81,7 +83,7 @@ function ContextMenuLabel({ className, ...props }: React.ComponentProps<'div'>) 
     <div
       data-slot="context-menu-label"
       className={cn(
-        'px-2 py-1.5 font-mono text-[10px] tracking-[0.04em] text-ink-dim tabular-nums',
+        'px-2.5 py-1.5 text-xs text-ink-dim tabular-nums',
         className,
       )}
       {...props}
@@ -94,7 +96,7 @@ function ContextMenuSeparator({ className, ...props }: React.ComponentProps<'div
     <div
       data-slot="context-menu-separator"
       role="separator"
-      className={cn('my-1 h-px bg-line', className)}
+      className={cn('mx-1.5 my-1 h-px bg-line', className)}
       {...props}
     />
   );

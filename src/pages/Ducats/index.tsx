@@ -256,7 +256,7 @@ function OwnedList({ rows }: { rows: OwnedDucatRow[] }) {
                   ×{row.quantity}
                 </Badge>
                 {row.inFullSet ? (
-                  <Badge size="sm" tone="purple" uppercase>
+                  <Badge size="sm" tone="purple">
                     {t('ducats.inFullSet')}
                   </Badge>
                 ) : null}
@@ -352,7 +352,7 @@ function BuyList({ rows, sets }: { rows: BuyDucatRow[]; sets: DucatBoardSet[] })
                 <span className="flex min-w-24 flex-1 items-center gap-1.5">
                   <span className="truncate text-xs font-medium text-ink">{row.name}</span>
                   {row.kind === 'set' ? (
-                    <Badge size="sm" tone="purple" uppercase>
+                    <Badge size="sm" tone="purple">
                       {t('ducats.setBadge')}
                     </Badge>
                   ) : null}

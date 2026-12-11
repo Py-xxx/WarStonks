@@ -340,7 +340,7 @@ function BoardSkeleton() {
           {Array.from({ length: 3 }, (_, index) => (
             <div
               key={index}
-              className="flex items-center gap-2.5 rounded-lg border border-line-strong bg-bg-elevated p-3 shadow-card"
+              className="surface-raised flex items-center gap-2.5 rounded-xl p-3"
             >
               <Skeleton type="avatar" className="w-auto shrink-0" leafClassName="size-8 rounded-md" />
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">

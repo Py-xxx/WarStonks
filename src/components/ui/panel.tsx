@@ -8,9 +8,12 @@
  * skill inverts shadcn's "shadows over borders" for exactly this surface. `PanelHeader` keeps a
  * bottom border rather than floating on elevation.
  *
- * Radii are concentric by construction: the panel is `rounded-lg` (8px) with `p-3` (12px), so a
- * control sitting directly inside it should be `rounded-sm` (4px) — outer = inner + padding
- * does not hold above ~24px padding, which is why the panel padding stays modest.
+ * Restyle 2026-12 (`.claude/design/restyle-direction.md` §3): a panel is now a RAISED object —
+ * `surface-raised` (sheen, `line-strong` frame, `shadow-raised`) at `rounded-xl` (16). Borders still
+ * separate rows and cells inside it; the shadow is the object's elevation, not a divider. The header
+ * lost its bottom border (space separates it), `PanelTitle` lost the mono uppercase micro-label and
+ * gained a `section` variant, and `PanelWell` is a recessed `bg-well` held at `p-1.5`
+ * (16 = 10 + 6, concentric).
  */
 import { cn } from '@/lib/utils';
 
@@ -19,7 +22,7 @@ function Panel({ className, ...props }: React.ComponentProps<'section'>) {
     <section
       data-slot="panel"
       className={cn(
-        'flex min-w-0 flex-col rounded-lg border border-line bg-bg-panel',
+        'surface-raised flex min-w-0 flex-col rounded-xl',
         className,
       )}
       {...props}
@@ -32,7 +35,7 @@ function PanelHeader({ className, ...props }: React.ComponentProps<'header'>) {
     <header
       data-slot="panel-header"
       className={cn(
-        'flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3',
+        'flex min-h-11 shrink-0 items-center justify-between gap-2 px-4 pt-3',
         className,
       )}
       {...props}
@@ -41,15 +44,16 @@ function PanelHeader({ className, ...props }: React.ComponentProps<'header'>) {
 }
 
 /**
- * Two treatments, because a panel title does two different jobs.
+ * Three treatments, because a title does three different jobs.
  *
- * `label` (default) — JetBrains Mono 12/600/.06em uppercase, the app's panel-label signature from
- * `.card-label`. Right when the title is a small marker over content that speaks for itself.
+ * `label` (default) — 12/500 `ink-dim`, sentence case. A small marker over content that speaks
+ * for itself. (Before the restyle this was the mono uppercase micro-label; that look is retired.)
  *
- * `heading` — Inter 14/600 in full ink. Use it when the title is the panel's ONLY heading, which
- * is most of the analysis panels. The mono micro-label reads as a caption there, not a heading.
- * Deliberately larger than tooltip/body text (12px) so the hierarchy is visible rather than a
- * 1px difference nobody can see.
+ * `heading` — 14/600 in full ink. Use it when the title is the panel's ONLY heading, which is most
+ * of the analysis panels.
+ *
+ * `section` — 17/600, tight tracking. A heading that sits OUTSIDE an object: a planner column, a
+ * page section. Not for a title inside a panel.
  *
  * This is a prop rather than a className each caller repeats — the same override string had
  * already been copy-pasted into two files, which is how a third variant starts.
@@ -61,16 +65,18 @@ function PanelTitle({
   className,
   variant = 'label',
   ...props
-}: React.ComponentProps<'h2'> & { variant?: 'label' | 'heading' }) {
+}: React.ComponentProps<'h2'> & { variant?: 'label' | 'heading' | 'section' }) {
   return (
     <h2
       data-slot="panel-title"
       data-variant={variant}
       className={cn(
-        'truncate',
+        'truncate font-sans tracking-normal normal-case',
         variant === 'heading'
-          ? 'font-sans text-sm font-semibold tracking-normal text-ink normal-case'
-          : 'font-mono text-xs font-semibold tracking-[0.06em] text-ink-soft uppercase',
+          ? 'text-base font-semibold text-ink'
+          : variant === 'section'
+            ? 'text-lg font-semibold tracking-tight text-ink'
+            : 'text-xs font-medium text-ink-dim',
         className,
       )}
       {...props}
@@ -79,7 +85,7 @@ function PanelTitle({
 }
 
 function PanelBody({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div data-slot="panel-body" className={cn('min-w-0 flex-1 p-3', className)} {...props} />;
+  return <div data-slot="panel-body" className={cn('min-w-0 flex-1 p-4', className)} {...props} />;
 }
 
 /**
@@ -94,14 +100,15 @@ function PanelBody({ className, ...props }: React.ComponentProps<'div'>) {
  * sense of frame-versus-content. Recessing the content gives the header something to be a header
  * *of*, and it separates by surface rather than by adding yet another border.
  *
- * Radii are concentric by construction: `Panel` is `rounded-lg` (8px) and holds the well at
- * `p-1` (4px), so the well is `rounded-sm` (4px) — outer = inner + padding.
+ * Restyle 2026-12: the ground is `bg-well` (black/.3, so it darkens whatever object holds it by
+ * the same step) with an inset `shadow-well`. Radii are concentric: `Panel` is `rounded-xl` (16)
+ * and holds the well at `p-1.5` (6), so the well is `rounded-md` (10) — outer = inner + padding.
  */
 function PanelWell({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="panel-well"
-      className={cn('min-w-0 overflow-hidden rounded-sm bg-bg-base', className)}
+      className={cn('min-w-0 overflow-hidden rounded-md bg-well shadow-well', className)}
       {...props}
     />
   );
@@ -111,7 +118,7 @@ function PanelFooter({ className, ...props }: React.ComponentProps<'footer'>) {
   return (
     <footer
       data-slot="panel-footer"
-      className={cn('flex shrink-0 items-center gap-2 border-t border-line px-3 py-2', className)}
+      className={cn('flex shrink-0 items-center gap-2 border-t border-line-subtle px-4 py-2', className)}
       {...props}
     />
   );

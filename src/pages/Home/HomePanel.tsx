@@ -33,8 +33,8 @@ export function HomePanel({
   children: React.ReactNode;
 }) {
   return (
-    <Panel className="gap-1 p-1">
-      <PanelHeader className="gap-2.5 border-b-0 px-2">
+    <Panel className="gap-1.5 p-1.5">
+      <PanelHeader className="min-h-10 gap-2.5 px-2.5 pt-0">
         <i className={`size-[5px] shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
         <PanelTitle>{title}</PanelTitle>
         {typeof count === 'number' ? (

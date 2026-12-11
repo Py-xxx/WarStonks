@@ -16,8 +16,10 @@
  *   on Home used to sit between 9px and 18px, which is why the page had no focal point.
  * - Colours are our tokens, so accents keep their meaning: green profit, red loss, amber warning.
  *
- * The label stays mono 9px/.07em from the original `.info-card`, so a `Stat` still reads as part
- * of the same family as an un-migrated page's stat during the transition.
+ * Restyle 2026-12 (`.claude/design/restyle-direction.md` §3): now the board's stat TILE — a raised
+ * object (`surface-raised rounded-lg`), label above in 13px `ink-dim` sentence case, value 22/600
+ * tabular. `size="hero"` keeps a page's one focal figure at 30px. The medallion is optional and sits
+ * on a neutral `fill`; a tone tints the icon and the value only, never the tile.
  */
 import { cn } from '@/lib/utils';
 
@@ -30,11 +32,11 @@ const VALUE_CLASS: Record<StatTone, string> = {
   muted: 'text-ink-dim',
 };
 
-const MEDALLION_CLASS: Record<StatTone, string> = {
-  neutral: 'bg-accent-blue/12 text-accent-blue',
-  positive: 'bg-accent-green/12 text-accent-green',
-  negative: 'bg-accent-red/12 text-accent-red',
-  muted: 'bg-bg-elevated text-ink-faint',
+const ICON_CLASS: Record<StatTone, string> = {
+  neutral: 'text-ink-soft',
+  positive: 'text-accent-green',
+  negative: 'text-accent-red',
+  muted: 'text-ink-faint',
 };
 
 function Stat({
@@ -42,6 +44,7 @@ function Stat({
   value,
   icon,
   tone = 'neutral',
+  size = 'default',
   className,
   ...props
 }: Omit<React.ComponentProps<'div'>, 'children'> & {
@@ -50,12 +53,14 @@ function Stat({
   /** Tabler glyph name, e.g. `ti-target`. Icons are 16px — one of the three token sizes. */
   icon?: string;
   tone?: StatTone;
+  /** `hero` — the ONE figure a page exists to deliver, at 30px. Everything else is a 22px tile. */
+  size?: 'default' | 'hero';
 }) {
   return (
     <div
       data-slot="stat"
       className={cn(
-        'flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-bg-panel p-3',
+        'surface-raised flex min-w-0 flex-col gap-1.5 rounded-lg px-3.5 py-2.5',
         className,
       )}
       {...props}
@@ -64,23 +69,21 @@ function Stat({
         {icon ? (
           <span
             className={cn(
-              'grid size-7 shrink-0 place-items-center rounded-md text-base',
-              MEDALLION_CLASS[tone],
+              'grid size-6 shrink-0 place-items-center rounded-md bg-fill text-base',
+              ICON_CLASS[tone],
             )}
             aria-hidden="true"
           >
             <i className={`ti ${icon}`} />
           </span>
         ) : null}
-        <span className="truncate font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
-          {label}
-        </span>
+        <span className="truncate text-sm text-ink-dim">{label}</span>
       </div>
-      {/* `tabular-nums` even though this is mono: these counts re-derive on every poll, and the
-          rule is to apply it wherever a number can change rather than reason about the face. */}
+      {/* `tabular-nums`: these counts re-derive on every poll. */}
       <span
         className={cn(
-          'font-mono text-3xl leading-none font-bold tracking-tight tabular-nums',
+          'font-semibold tracking-tight tabular-nums',
+          size === 'hero' ? 'text-3xl' : 'text-xl',
           VALUE_CLASS[tone],
         )}
       >

@@ -12,6 +12,9 @@
  *   yet; swapping good values for grey boxes on every poll makes the app feel broken.
  * - Pulse, never shimmer. A travelling gradient across a dense page is noise and repaints a
  *   large area. The pulse is neutralised by the global `prefers-reduced-motion` block.
+ *
+ * Restyle 2026-12: leaves are `bg-fill` (white/.06). The old `line-strong/60` became near-invisible
+ * once lines turned to low-alpha white. Radii follow the new scale (7 / 10 / full).
  */
 import * as React from 'react';
 
@@ -100,7 +103,7 @@ function renderNode(
         <span
           key={key}
           className={cn(
-            `block ${SKELETON_PULSE} bg-line-strong/60`,
+            `block ${SKELETON_PULSE} bg-fill`,
             PRIMITIVES[node.name as PrimitiveName],
             leafClassName,
           )}
@@ -116,7 +119,7 @@ function renderNode(
       out.push(
         <span
           key={key}
-          className={cn(`block ${SKELETON_PULSE} bg-line-strong/60`, PRIMITIVES.text, leafClassName)}
+          className={cn(`block ${SKELETON_PULSE} bg-fill`, PRIMITIVES.text, leafClassName)}
         />,
       );
       continue;

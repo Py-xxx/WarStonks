@@ -54,7 +54,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       data-ws-overlay=""
-      className={cn('fixed inset-0 z-(--z-overlay) bg-black/80', className)}
+      className={cn('fixed inset-0 z-(--z-overlay) bg-black/70', className)}
       {...props}
     />
   );
@@ -74,8 +74,8 @@ function DialogContent({
         data-ws-overlay=""
         className={cn(
           'fixed top-1/2 left-1/2 z-(--z-modal) flex max-h-[85vh] w-full max-w-lg -translate-x-1/2',
-          '-translate-y-1/2 flex-col gap-3 overflow-hidden rounded-xl border border-white/12',
-          'bg-bg-overlay p-4 text-ink shadow-float outline-none',
+          '-translate-y-1/2 flex-col gap-4 overflow-hidden rounded-xl border border-white/12',
+          'bg-bg-overlay p-5 text-ink shadow-float outline-none',
           className,
         )}
         {...props}
@@ -85,7 +85,7 @@ function DialogContent({
           <DialogPrimitive.Close
             data-slot="dialog-close"
             aria-label="Close"
-            render={<Button variant="ghost" size="icon-sm" className="absolute top-3 right-3" />}
+            render={<Button variant="ghost" size="icon-sm" className="absolute top-4 right-4" />}
           >
             <i className="ti ti-x" aria-hidden="true" />
           </DialogPrimitive.Close>
@@ -121,7 +121,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn('truncate font-sans text-sm font-semibold text-ink', className)}
+      className={cn('truncate font-sans text-lg font-semibold tracking-tight text-ink', className)}
       {...props}
     />
   );
@@ -131,7 +131,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn('text-[11px] text-ink-dim', className)}
+      className={cn('text-sm text-ink-dim', className)}
       {...props}
     />
   );

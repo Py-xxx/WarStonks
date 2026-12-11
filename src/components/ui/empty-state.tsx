@@ -14,11 +14,13 @@
  * absence the user should fix, but "No plays right now" means the board is clear and you are
  * caught up — the same treatment for both tells the user nothing. `positive` says done;
  * `neutral` says empty.
+ *
+ * Restyle 2026-12: title 13/500, detail 12px `ink-dim` (was 11px), neutral medallion on `fill`.
  */
 import { cn } from '@/lib/utils';
 
 const TONE_CLASS = {
-  neutral: 'bg-bg-elevated text-ink-faint',
+  neutral: 'bg-fill text-ink-dim',
   positive: 'bg-accent-green/12 text-accent-green',
 } as const;
 
@@ -51,8 +53,8 @@ function EmptyState({
       >
         <i className={`ti ${icon}`} />
       </span>
-      <span className="text-xs font-medium text-ink-soft">{title}</span>
-      {detail ? <span className="text-[11px] text-ink-dim">{detail}</span> : null}
+      <span className="text-sm font-medium text-ink-soft">{title}</span>
+      {detail ? <span className="text-xs text-pretty text-ink-dim">{detail}</span> : null}
       {action ? <span className="mt-1">{action}</span> : null}
     </div>
   );

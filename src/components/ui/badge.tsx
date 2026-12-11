@@ -14,24 +14,29 @@
  *
  * `tabular-nums` is unconditional: badges routinely hold a figure (`8p`, `3/6`, a count) and it
  * costs nothing on the ones that don't.
+ *
+ * Restyle 2026-12 (`.claude/design/restyle-direction.md` §3): Inter 11/600 (the type floor), a
+ * full pill at 18px, tint `/12`. Tones gain `primary`; `purple` is its old name. `sm` is the same
+ * 11px at 16px tall (9px is retired). The `uppercase` prop is gone: labels are sentence case.
  */
 import { cn } from '@/lib/utils';
 
-/** The accents keep their meaning here: green profit, red loss, amber warning, purple sets. */
+/** The accents keep their meaning here: green profit, red loss, amber warning, blue information,
+ *  primary (violet) a selection or a kind of thing, never a judgement. */
 const TONE_CLASS = {
-  green: 'bg-accent-green/15 text-accent-green',
-  amber: 'bg-accent-amber/15 text-accent-amber',
-  red: 'bg-accent-red/15 text-accent-red',
-  blue: 'bg-accent-blue/15 text-accent-blue',
-  purple: 'bg-accent-purple/15 text-accent-purple',
-  neutral: 'bg-bg-elevated text-ink-dim',
+  green: 'bg-accent-green/12 text-accent-green',
+  amber: 'bg-accent-amber/12 text-accent-amber',
+  red: 'bg-accent-red/12 text-accent-red',
+  blue: 'bg-accent-blue/12 text-accent-blue',
+  primary: 'bg-primary/12 text-accent-primary-soft',
+  purple: 'bg-primary/12 text-accent-primary-soft',
+  neutral: 'bg-fill text-ink-dim',
 } as const;
 
-/** `sm` is for a badge sitting inside a row title beside an item name, where the 10px version
- *  competes with the name itself. */
+/** `sm` is for a badge sitting inside a row title beside an item name. Same 11px, less height. */
 const SIZE_CLASS = {
-  default: 'px-1.5 py-0.5 text-[10px]',
-  sm: 'px-1 py-px text-[9px]',
+  default: 'h-[18px] px-[7px]',
+  sm: 'h-4 px-1.5',
 } as const;
 
 export type BadgeTone = keyof typeof TONE_CLASS;
@@ -39,23 +44,20 @@ export type BadgeTone = keyof typeof TONE_CLASS;
 function Badge({
   tone = 'neutral',
   size = 'default',
-  uppercase = false,
   className,
   ...props
 }: React.ComponentProps<'span'> & {
   tone?: BadgeTone;
   size?: keyof typeof SIZE_CLASS;
-  /** Adds the letter-spacing with it — uppercase without tracking sets too tight at 9px. */
-  uppercase?: boolean;
 }) {
   return (
     <span
       data-slot="badge"
       className={cn(
-        'shrink-0 rounded font-mono font-semibold whitespace-nowrap tabular-nums',
+        'inline-flex shrink-0 items-center rounded-full font-sans text-2xs font-semibold',
+        'whitespace-nowrap tabular-nums',
         SIZE_CLASS[size],
         TONE_CLASS[tone],
-        uppercase && 'tracking-[0.04em] uppercase',
         className,
       )}
       {...props}

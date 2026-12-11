@@ -12,6 +12,9 @@
  * - Fixed `w-72` dropped — the sidebar flyout sizes to its content, and a 288px panel next to a
  *   collapsed 56px rail is absurd.
  *
+ * Restyle 2026-12: `rounded-lg` (14) at `p-1`, so a menu row inside is `rounded-md` (10) —
+ * concentric; 13px text.
+ *
  * `PopoverTrigger` accepts Base UI's `openOnHover`, which is how the collapsed sidebar's nav
  * flyout works without us writing any hover/timeout logic of our own.
  */
@@ -56,8 +59,8 @@ function PopoverContent({
           data-slot="popover-content"
           data-ws-overlay=""
           className={cn(
-            'min-w-40 origin-(--transform-origin) rounded-md border border-white/12',
-            'bg-bg-overlay p-1 text-xs text-ink shadow-float outline-none',
+            'min-w-40 origin-(--transform-origin) rounded-lg border border-white/12',
+            'bg-bg-overlay p-1 text-sm text-ink shadow-float outline-none',
             className,
           )}
           {...props}

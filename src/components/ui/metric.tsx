@@ -16,6 +16,11 @@
  *
  * Density is unaffected — this holds exactly the same facts in the same space. It removes
  * ornament, not information.
+ *
+ * Restyle 2026-12 (`.claude/design/restyle-direction.md` §3): the label is 12px sentence case in
+ * Inter (was mono 9px uppercase), the value 14/600 tabular. `MetricGrid` gained `variant="rows"`:
+ * the grouped key/value layout of the board's card wells — two columns of label-left/value-right
+ * rows, 36px tall, `line-subtle` between rows. The gap-separated grid stays as `strip` (default).
  */
 import { cn } from '@/lib/utils';
 
@@ -45,13 +50,13 @@ function Metric({
 }) {
   return (
     <div data-slot="metric" className={cn('flex min-w-0 flex-col gap-1', className)} {...props}>
-      <span className="flex min-w-0 items-center gap-1 font-mono text-[9px] tracking-[0.07em] text-ink-dim uppercase">
+      <span className="flex min-w-0 items-center gap-1 text-xs text-ink-dim">
         <span className="truncate">{label}</span>
         {hint}
       </span>
-      {/* `tabular-nums` unconditionally: these are polled figures, and the rule is to apply it
-          wherever a number can change rather than reason about which face it lands in. */}
-      <span className={cn('font-mono text-sm font-bold tabular-nums', TONE_CLASS[tone])}>
+      {/* `tabular-nums` unconditionally: these are polled figures, and since mono is gone it is
+          the only thing keeping a column of them from jittering on every poll. */}
+      <span className={cn('shrink-0 text-base font-semibold tabular-nums', TONE_CLASS[tone])}>
         {value}
       </span>
     </div>
@@ -59,14 +64,38 @@ function Metric({
 }
 
 /**
- * A row of metrics. `gap-x-6` is the point — it is what replaces the borders, and it is
- * deliberately wider than the old 10px grid gap.
+ * A set of metrics.
+ *
+ * `strip` (default) — a row of label-over-value metrics. `gap-x-6` is the point: it is what
+ * replaces the borders, and it is deliberately wider than the old 10px grid gap.
+ *
+ * `rows` — two columns of label-left/value-right rows, 36px tall, a `line-subtle` divider between
+ * rows and none under the last row of each column. Row-major, so the last two children are the
+ * last row of each column whether the count is odd or even. Meant for a card's well: put it in
+ * a `PanelWell`/`CardWell` with no padding of its own. `columns` is ignored.
  */
 function MetricGrid({
   className,
   columns = 2,
+  variant = 'strip',
   ...props
-}: React.ComponentProps<'div'> & { columns?: 2 | 3 | 4 | 5 }) {
+}: React.ComponentProps<'div'> & { columns?: 2 | 3 | 4 | 5; variant?: 'strip' | 'rows' }) {
+  if (variant === 'rows') {
+    return (
+      <div
+        data-slot="metric-grid"
+        data-variant="rows"
+        className={cn(
+          'grid grid-cols-2 gap-x-6 px-3',
+          '[&>[data-slot=metric]]:h-9 [&>[data-slot=metric]]:flex-row [&>[data-slot=metric]]:items-center',
+          '[&>[data-slot=metric]]:justify-between [&>[data-slot=metric]]:gap-3',
+          '[&>*]:border-b [&>*]:border-line-subtle [&>*:nth-last-child(-n+2)]:border-b-0',
+          className,
+        )}
+        {...props}
+      />
+    );
+  }
   // Always 2 up on narrow widths — five metrics side by side at 400px is unreadable, and a
   // metric that wraps mid-label is worse than one on its own row.
   const columnClass =

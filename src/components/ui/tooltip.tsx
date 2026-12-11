@@ -65,7 +65,8 @@ function TooltipContent({
           data-slot="tooltip-content"
           data-ws-overlay=""
           className={cn(
-            'max-w-xs origin-(--transform-origin) rounded-md border border-white/12',
+            // Restyle 2026-12: `rounded-sm` (7), the small-overlay radius.
+            'max-w-xs origin-(--transform-origin) rounded-sm border border-white/12',
             'bg-bg-overlay px-2.5 py-1.5 text-xs text-ink shadow-float',
             'text-pretty',
             className,

@@ -185,9 +185,6 @@
   --shadow-thumb: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.5);  /* segmented thumb */
   --shadow-float: 0 12px 32px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.1);
   --shadow-window: 0 1px 3px rgb(0 0 0 / 0.6);
-  /* Pre-restyle: a card's inset top highlight. Retired when `Card` moves to `surface-raised`;
-     kept only until its last callers do. */
-  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 
 /* ── Surface utilities ────────────────────────────────────────────────────────
@@ -195,11 +192,19 @@
    ──────────────────────────────────────────────────────────────────────────── */
 
 /* A raised object: sheen from top to bottom, frame, lift. Card, Panel, stat tiles, grouped
-   lists. Test a new object on both `bg-surface` and `bg-base`: the frame no longer works alone. */
-@utility surface-raised {
-  background: linear-gradient(180deg, var(--color-bg-elevated), var(--color-bg-panel));
-  border: 1px solid var(--color-line-strong);
-  box-shadow: var(--shadow-raised);
+   lists. Test a new object on both `bg-surface` and `bg-base`: the frame no longer works alone.
+
+   In `@layer components`, NOT an `@utility`: Tailwind emits custom utilities after its own, so
+   this one's `border`/`background` shorthands beat every `border-l-accent-*` tone edge and
+   `bg-*` override written beside it on the same element. As a component class, any utility wins.
+   To drop the sheen for a flat ground, pair the override with `bg-none` (`bg-none bg-bg-surface`). */
+@layer components {
+  .surface-raised {
+    background-color: var(--color-bg-panel);
+    background-image: linear-gradient(180deg, var(--color-bg-elevated), var(--color-bg-panel));
+    border: 1px solid var(--color-line-strong);
+    box-shadow: var(--shadow-raised);
+  }
 }
 
 /* A filled control's highlight, over any tone: `bg-primary sheen`, `bg-accent-green sheen`. */
