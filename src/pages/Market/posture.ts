@@ -1,13 +1,12 @@
 /**
- * Trade posture, and the tone helpers behind it.
+ * Tone helpers shared by `index.tsx` and `DashboardPanels`.
  *
- * Extracted from `index.tsx` so `DashboardPanels` can use them: the posture is now rendered inside
- * Quick View rather than as its own panel, and index.tsx imports Quick View, so the dependency had
- * to be broken rather than reversed.
+ * This file used to hold the trade posture (`buildAnalysisHeroState`) too. The layout pass
+ * (2026-12, `.claude/design/layout-pass-2026-12.md` §3) folded the posture's three vetoes into the
+ * Rust action card, which is now the one verdict, and deleted the posture.
  */
 import { confidenceTone } from '../../lib/healthLabels';
-import type { TranslateFn } from '../../i18n';
-import type { ItemAnalysisResponse, MarketConfidenceSummary } from '../../types';
+import type { MarketConfidenceSummary } from '../../types';
 
 export type PanelTone = 'neutral' | 'blue' | 'green' | 'amber' | 'red';
 
@@ -30,19 +29,12 @@ export function ratioToUnitInterval(value: number | null | undefined): number {
   return clampNumber(value / (value + 1), 0, 1);
 }
 
-export function slopeToUnitInterval(value: number | null | undefined): number {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return 0.5;
-  }
-  return clampNumber(0.5 + value * 4, 0, 1);
-}
-
 export function getRiskTone(riskLevel: string | null | undefined): PanelTone {
   const normalized = riskLevel?.toLowerCase() ?? '';
   if (normalized.includes('high') || normalized.includes('critical')) {
     return 'red';
   }
-  if (normalized.includes('medium') || normalized.includes('elevated')) {
+  if (normalized.includes('medium') || normalized.includes('moderate') || normalized.includes('elevated')) {
     return 'amber';
   }
   if (normalized.includes('low')) {
@@ -53,10 +45,12 @@ export function getRiskTone(riskLevel: string | null | undefined): PanelTone {
 
 export function getTrendTone(direction: string | null | undefined): PanelTone {
   const normalized = direction?.toLowerCase() ?? '';
-  if (normalized.includes('up') || normalized.includes('bull')) {
+  // The backend's directions are "Rising" / "Falling" / "Flat" (`market_observatory.rs`); those
+  // two fell through to blue before the layout pass.
+  if (normalized.includes('up') || normalized.includes('ris') || normalized.includes('bull')) {
     return 'green';
   }
-  if (normalized.includes('down') || normalized.includes('bear')) {
+  if (normalized.includes('down') || normalized.includes('fall') || normalized.includes('bear')) {
     return 'red';
   }
   if (normalized.includes('flat') || normalized.includes('side')) {
@@ -67,63 +61,4 @@ export function getTrendTone(direction: string | null | undefined): PanelTone {
 
 export function getConfidenceTone(confidence: MarketConfidenceSummary | null | undefined): PanelTone {
   return confidenceTone(confidence);
-}
-
-export function buildAnalysisHeroState(analysis: ItemAnalysisResponse | null, t: TranslateFn) {
-  const netMargin = analysis?.headline.netMargin ?? null;
-  const liquidityScore = analysis?.headline.liquidityScore ?? null;
-  const riskLevel = analysis?.manipulationRisk.riskLevel ?? null;
-  const riskTone = getRiskTone(riskLevel);
-  const trendTone = getTrendTone(analysis?.trend.direction);
-  const confidence = analysis?.trend.confidence ?? null;
-  const headlineConfidence = analysis?.headline.confidenceSummary ?? null;
-  const confidenceNote = headlineConfidence?.reasons.length
-    ? ` ${headlineConfidence.reasons.join(', ')}.`
-    : '';
-
-  if (netMargin === null || liquidityScore === null) {
-    return {
-      label: t('mkt.hero.buildingReadout'),
-      tone: 'blue' as PanelTone,
-      note: t('mkt.hero.note.building'),
-    };
-  }
-
-  if (riskTone === 'red') {
-    return {
-      label: t('mkt.hero.highCaution'),
-      tone: 'red' as PanelTone,
-      note: `${t('mkt.hero.note.highCaution')}${confidenceNote}`,
-    };
-  }
-
-  if (headlineConfidence?.level === 'low') {
-    return {
-      label: t('mkt.hero.cautiousRead'),
-      tone: 'amber' as PanelTone,
-      note: `${t('mkt.hero.note.cautiousRead')}${confidenceNote}`,
-    };
-  }
-
-  if (netMargin > 0 && liquidityScore >= 60 && trendTone === 'green') {
-    return {
-      label: t('mkt.hero.buyBias'),
-      tone: 'green' as PanelTone,
-      note: `${t('mkt.hero.note.buyBias', { liq: Math.round(liquidityScore), conf: Math.round(confidence ?? 0) })}${confidenceNote}`,
-    };
-  }
-
-  if (netMargin > 0 && liquidityScore >= 42) {
-    return {
-      label: t('mkt.hero.selective'),
-      tone: 'blue' as PanelTone,
-      note: `${t('mkt.hero.note.selective')}${confidenceNote}`,
-    };
-  }
-
-  return {
-    label: t('mkt.hero.wait'),
-    tone: 'amber' as PanelTone,
-    note: `${t('mkt.hero.note.wait')}${confidenceNote}`,
-  };
 }

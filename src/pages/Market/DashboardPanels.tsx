@@ -1,18 +1,16 @@
 /**
- * Quick View and Analysis Preview, moved here from Home's Overview tab.
+ * Overview's live panels: Sellers and Price 24h + signals.
  *
- * Both panels are driven by a search (`openItemInQuickView`) and both defer to this page's own
- * analysis, so they belong beside it rather than occupying half of a dashboard while empty.
- * Home is now an action board; global search and ⌘K route here.
- *
- * Lifted as-is on purpose — this move is about location, not behaviour. Restyling happens when
- * Market itself is migrated.
+ * These were Quick View, moved here from Home's Overview tab. The layout pass (2026-12,
+ * `.claude/design/layout-pass-2026-12.md` §1) split it: the posture box became the decision
+ * strip (`DecisionStrip.tsx`), the seller list and the chart became the two panels below it.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Panel, PanelHeader } from '@/components/ui/panel';
+import { Panel, PanelHeader, PanelTitle, PanelWell } from '@/components/ui/panel';
+import { Metric, MetricGrid } from '@/components/ui/metric';
 import {
   Dialog,
   DialogContent,
@@ -27,47 +25,11 @@ import { useTranslation } from '../../i18n';
 import type { TranslationKey } from '../../i18n/en';
 import { tHealth } from '../../lib/healthLabels';
 import { useAppStore } from '../../stores/useAppStore';
-import { buildAnalysisHeroState, getRiskTone, toUnitInterval } from './posture';
-import { MarketStatus, SignalMeter } from './parts';
+import { getRiskTone, getTrendTone } from './posture';
+import { MarketStatus } from './parts';
 import type { WfmTopSellOrder } from '../../types';
 
 const COPY_RESET_DELAY_MS = 1800;
-
-/** The posture's tone as a ring on Quick View's own frame. The posture is stated inside this
- *  panel, so the colour belongs to the surface that states it. */
-const POSTURE_RING: Record<string, string> = {
-  green: 'ring-1 ring-inset ring-accent-green/25',
-  amber: 'ring-1 ring-inset ring-accent-amber/25',
-  red: 'ring-1 ring-inset ring-accent-red/25',
-  blue: 'ring-1 ring-inset ring-accent-blue/25',
-  neutral: 'ring-1 ring-inset ring-white/10',
-};
-
-const POSTURE_TEXT: Record<string, string> = {
-  green: 'text-accent-green',
-  amber: 'text-accent-amber',
-  red: 'text-accent-red',
-  blue: 'text-accent-blue',
-  neutral: 'text-ink',
-};
-
-const MICRO_LABEL =
-  'font-mono text-xs text-ink-dim';
-
-/**
- * Quick View's loading state. It was a **spinner on a scrim over the whole panel** — the exact
- * thing interface-polish rule 5 forbids when the content's shape is known, and it is known here:
- * a trend chart over five seller rows. `AnalyticsPanel` learned this in an earlier pass; this
- * panel kept the spinner because nobody came back to it.
- */
-function QuickViewSkeleton() {
-  return (
-    <div className="flex flex-col gap-3">
-      <Skeleton type="image" leafClassName="h-14" />
-      <Skeleton type="table-row@5" leafClassName="h-9" />
-    </div>
-  );
-}
 
 const TREND_CHART_WIDTH = 300;
 const TREND_CHART_HEIGHT = 56;
@@ -242,15 +204,20 @@ function SellerRow({
   );
 }
 
-export function QuickViewCard() {
+/**
+ * Sellers: the five cheapest live listings, Copy per row, View all. Split out of Quick View in the
+ * layout pass (`layout-pass-2026-12.md` §1); Quick View's posture box became the decision strip
+ * above and its chart became `PriceSignalsPanel` beside this one.
+ *
+ * The market-position status ("Within fair value") moved here from Quick View's header: it is a
+ * read on these listings, so it heads them.
+ */
+export function SellersPanel() {
   const { t } = useTranslation();
   const quickView = useAppStore((s) => s.quickView);
   const loadQuickViewItem = useAppStore((state) => state.loadQuickViewItem);
-  const sparklinePoints = useAppStore((state) => state.quickView.sparklinePoints);
-  const sparklineLoading = useAppStore((state) => state.quickView.sparklineLoading);
   const analysis = useAppStore((state) => state.selectedMarketAnalysis);
   const analysisLoading = useAppStore((state) => state.selectedMarketAnalysisLoading);
-  const heroState = buildAnalysisHeroState(analysis, t);
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [viewAllOpen, setViewAllOpen] = useState(false);
@@ -305,15 +272,9 @@ export function QuickViewCard() {
   };
 
   return (
-    // The posture-toned outline is back, and now it wraps Quick View: the posture lives in here
-    // rather than in its own panel, so the colour belongs to the surface that states it.
-    <Panel className={`gap-0 ${POSTURE_RING[heroState.tone] ?? POSTURE_RING.neutral}`}>
-      <PanelHeader className="px-4">
-        {/* Matches the analysis panels' heading treatment (Inter 13/600, full-strength ink)
-            rather than the legacy mono micro-label, so the two sit level. */}
-        <span className="truncate font-sans text-sm font-semibold tracking-normal text-ink normal-case">
-          {t('ov.quickView')}
-        </span>
+    <Panel className="gap-0">
+      <PanelHeader>
+        <PanelTitle variant="heading">{t('mkt.sellers')}</PanelTitle>
         {marketPosition ? (
           <MarketStatus tone={marketPosition.tone === 'muted' ? 'neutral' : marketPosition.tone}>
             {t(marketPosition.labelKey)}
@@ -332,10 +293,9 @@ export function QuickViewCard() {
           />
         ) : null}
 
-        {/* One loading state, and it is the panel's own shape. There used to be TWO at once: a
-            centred "Loading top orders" empty state AND a spinner on a scrim over the whole
-            panel, both visible for the same `quickView.loading`. */}
-        {selectedItem && quickView.loading ? <QuickViewSkeleton /> : null}
+        {selectedItem && quickView.loading ? (
+          <Skeleton type="table-row@5" leafClassName="h-9" />
+        ) : null}
 
         {selectedItem && !quickView.loading && quickView.errorMessage ? (
           <EmptyState
@@ -365,18 +325,7 @@ export function QuickViewCard() {
         ) : null}
 
         {selectedItem && mainOrder && !quickView.loading && !quickView.errorMessage ? (
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
-          <div className="flex min-w-0 flex-col gap-3">
-            {/* Name, art and spread all gone: Item details sits directly to the right and
-                carries the name and the art, and spread is Orderbook's number. The market
-                position moved to the header, where it reads as a status for the whole panel. */}
-
-            {/* The 24h sparkline used to live in Analysis Preview, which has been removed as a
-                duplicate of the panels further down this page. The trend is NOT duplicated there
-                — the Charts sub-view has the full chart, but Summary would otherwise have no
-                price history at all — so it moves here, onto the item header it belongs to. */}
-            <PriceTrendChart points={sparklinePoints} loading={sparklineLoading} />
-
+          <>
             <div className="flex flex-col gap-1.5">
               {topSellers.map((order) => (
                 <SellerRow
@@ -403,58 +352,7 @@ export function QuickViewCard() {
             {copyFeedback ? (
               <p className="text-xs text-accent-green">{copyFeedback}</p>
             ) : null}
-          </div>
-
-            {/* Trade posture, folded in from its own panel. Quick View wasted most of its
-                horizontal space on a dead middle; the posture, its three signals and the
-                recommended prices now fill it, and the panel genuinely is the summary. */}
-            <div className="flex min-w-0 flex-col gap-4 rounded-lg border border-line bg-bg-base p-3">
-              <div className="flex flex-col gap-1">
-                <span className={MICRO_LABEL}>{t('mkt.tradePosture')}</span>
-                <span
-                  className={`text-md font-bold ${POSTURE_TEXT[heroState.tone] ?? POSTURE_TEXT.neutral}`}
-                >
-                  {heroState.label}
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-2.5">
-                <SignalMeter
-                  label={t('mkt.liquidity')}
-                  tone="blue"
-                  fill={toUnitInterval(analysis?.headline.liquidityScore)}
-                  value={`${Math.round(analysis?.headline.liquidityScore ?? 0)}%`}
-                />
-                <SignalMeter
-                  label={t('mkt.trendConfidence')}
-                  tone="green"
-                  fill={toUnitInterval(analysis?.trend.confidence)}
-                  value={`${Math.round(analysis?.trend.confidence ?? 0)}%`}
-                />
-                <SignalMeter
-                  label={t('mkt.riskPosture')}
-                  tone={getRiskTone(analysis?.manipulationRisk.riskLevel)}
-                  fill={toUnitInterval(analysis?.manipulationRisk.efficiencyPenaltyPct)}
-                  value={tHealth(t, analysis?.manipulationRisk.riskLevel) || '—'}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 border-t border-line pt-3">
-                <div className="flex flex-col gap-1">
-                  <span className={MICRO_LABEL}>{t('mkt.entryPrice')}</span>
-                  <span className="font-mono text-sm font-bold tabular-nums text-ink">
-                    {analysis?.headline.entryPrice != null ? `${Math.round(analysis.headline.entryPrice)} pt` : '—'}
-                  </span>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className={MICRO_LABEL}>{t('mkt.exitPrice')}</span>
-                  <span className="font-mono text-sm font-bold tabular-nums text-ink">
-                    {analysis?.headline.exitPrice != null ? `${Math.round(analysis.headline.exitPrice)} pt` : '—'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
+          </>
         ) : null}
       </div>
 
@@ -496,6 +394,66 @@ export function QuickViewCard() {
 }
 
 /**
+ * Price 24h and the three signals, beside Sellers. The signals were meters inside Quick View's
+ * posture box; they are plain metrics now. A meter added a bar per figure without adding a fact,
+ * and the verdict they used to feed lives in the strip.
+ */
+export function PriceSignalsPanel() {
+  const { t } = useTranslation();
+  const selectedItem = useAppStore((s) => s.quickView.selectedItem);
+  const sparklinePoints = useAppStore((state) => state.quickView.sparklinePoints);
+  const sparklineLoading = useAppStore((state) => state.quickView.sparklineLoading);
+  const quickViewLoading = useAppStore((state) => state.quickView.loading);
+  const analysis = useAppStore((state) => state.selectedMarketAnalysis);
+  const trendDirection = tHealth(t, analysis?.trend.direction);
+  const trendConfidence =
+    analysis?.trend.confidence != null ? `${Math.round(analysis.trend.confidence)}%` : null;
+
+  return (
+    <Panel className="gap-0">
+      <PanelHeader>
+        <PanelTitle variant="heading">{t('mkt.price24h')}</PanelTitle>
+      </PanelHeader>
+      <div className="flex min-h-20 flex-col gap-3 p-4">
+        {selectedItem && quickViewLoading ? (
+          <Skeleton type="image" leafClassName="h-14" />
+        ) : selectedItem ? (
+          <PriceTrendChart points={sparklinePoints} loading={sparklineLoading} />
+        ) : null}
+        <PanelWell className="px-3 py-2.5">
+          <MetricGrid columns={3} className="grid-cols-3">
+            <Metric
+              label={t('mkt.liquidity')}
+              value={
+                analysis?.headline.liquidityScore != null
+                  ? `${Math.round(analysis.headline.liquidityScore)}%`
+                  : '—'
+              }
+            />
+            <Metric
+              label={t('ov.trend')}
+              tone={getTrendTone(analysis?.trend.direction)}
+              value={
+                trendDirection
+                  ? trendConfidence
+                    ? `${trendDirection} · ${trendConfidence}`
+                    : trendDirection
+                  : '—'
+              }
+            />
+            <Metric
+              label={t('ov.risk')}
+              tone={getRiskTone(analysis?.manipulationRisk.riskLevel)}
+              value={tHealth(t, analysis?.manipulationRisk.riskLevel) || '—'}
+            />
+          </MetricGrid>
+        </PanelWell>
+      </div>
+    </Panel>
+  );
+}
+
+/**
  * The 24h low-price move, in more detail than a bare sparkline: the range it travelled between
  * (min/max), where it ended up, and the net change over the window. Points are the last 24
  * analytics buckets' lowest-sell values (see `extractQuickViewSparklinePoints`).
@@ -507,10 +465,7 @@ function PriceTrendChart({ points, loading }: { points: number[]; loading: boole
   if (!geometry) {
     return loading ? (
       <div className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className={MICRO_LABEL}>{t('ov.trend24h')}</span>
-          <span className="font-mono text-2xs text-ink-dim">{t('hm.building')}</span>
-        </div>
+        <span className="self-end font-mono text-2xs text-ink-dim">{t('hm.building')}</span>
         <Skeleton type="image" leafClassName="h-14" />
       </div>
     ) : null;
@@ -524,8 +479,8 @@ function PriceTrendChart({ points, loading }: { points: number[]; loading: boole
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className={MICRO_LABEL}>{t('ov.trend24h')}</span>
+      {/* The panel's title says "Price 24h"; the chart's own label repeated it. */}
+      <div className="flex items-baseline justify-end gap-2">
         <span className={`font-mono text-xs font-semibold tabular-nums ${stroke}`}>
           {change > 0 ? '+' : ''}
           {Math.round(change)} pt

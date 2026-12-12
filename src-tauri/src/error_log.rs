@@ -55,6 +55,25 @@ pub fn log_feature_event_best_effort(app: &AppHandle, feature: &str, stage: &str
     }
 }
 
+/// Records a WARNING: something went wrong that no `Error` value describes (a trade that never
+/// reached the trade log, say). Same rotating log as the errors and the breadcrumbs.
+pub fn log_feature_warning(app: &AppHandle, feature: &str, stage: &str, detail: &str) -> Result<()> {
+    let log_dir = resolve_error_log_dir(app)?;
+    let entry = format!(
+        "[{timestamp}] [feature:{feature}] [stage:{stage}] [warning]\nDetail: {detail}\n\n",
+        timestamp = now_rfc3339(),
+    );
+    append_rotating_error_entry(&log_dir, &entry, MAX_ERROR_LOG_BYTES)
+}
+
+pub fn log_feature_warning_best_effort(app: &AppHandle, feature: &str, stage: &str, detail: &str) {
+    if let Err(log_error) = log_feature_warning(app, feature, stage, detail) {
+        eprintln!(
+            "[error-log] failed to write warning log for feature={feature} stage={stage}: {log_error}"
+        );
+    }
+}
+
 fn resolve_error_log_dir(app: &AppHandle) -> Result<PathBuf> {
     let app_data_dir = app
         .path()

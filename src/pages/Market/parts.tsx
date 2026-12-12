@@ -113,50 +113,6 @@ export function MarketChip({ tone = 'neutral', children }: { tone?: MarketTone; 
   );
 }
 
-/**
- * A signed figure over a proportional bar — the slope cards.
- *
- * The bar is **magnitude, not sign**: direction is already carried by the value's colour and its
- * `+`/`−`, so plotting a negative as a shorter bar would say the same thing twice and make a
- * steep fall look like a small one.
- */
-export function SlopeCard({
-  label,
-  value,
-  magnitude,
-  positive,
-}: {
-  label: string;
-  value: string;
-  magnitude: number;
-  positive: boolean;
-}) {
-  const pct = Math.round(Math.min(1, Math.max(0, magnitude)) * 100);
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5 rounded-md bg-bg-base p-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate font-mono text-xs text-ink-dim">
-          {label}
-        </span>
-        <span
-          className={cn(
-            'shrink-0 font-mono text-xs font-semibold tabular-nums',
-            positive ? 'text-accent-green' : 'text-accent-red',
-          )}
-        >
-          {value}
-        </span>
-      </div>
-      <span className="block h-1 overflow-hidden rounded-full bg-bg-panel" aria-hidden="true">
-        <span
-          className={cn('block h-full rounded-full', positive ? 'bg-accent-green' : 'bg-accent-red')}
-          style={{ width: `${pct}%` }}
-        />
-      </span>
-    </div>
-  );
-}
-
 /** A key/value line inside a panel — the smallest repeated shape on the page. */
 export function MarketFact({
   label,

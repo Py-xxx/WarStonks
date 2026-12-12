@@ -65,8 +65,6 @@ import type {
   DiscordPrivateMessageNotificationInput,
   EeLogEvent,
   EeLogTradeEvent,
-  ShadowTradeRow,
-  TradeComparison,
   LocalSourceAvailability,
   WfmAutocompleteItem,
   WfmTopSellOrder,
@@ -526,11 +524,8 @@ export async function readAlecaframeInventory(): Promise<AlecaframeInventory | n
 }
 
 /**
- * Records trades parsed from `EE.log` into the shadow store.
- *
- * Shadow mode: these are kept **separate from the real trade log** so the new parser can be
- * compared against WFM detection over real trading before the cutover. Nothing here affects
- * the ledger, P&L, or listings.
+ * Archives trades parsed from `EE.log`. Separate from the trade log: the inventory and platinum
+ * overlay replays this archive until AlecaFrame syncs again. Signed in or not.
  */
 export async function recordEeLogTrades(trades: EeLogTradeEvent[]): Promise<number> {
   if (!isTauriRuntime() || trades.length === 0) {
@@ -542,14 +537,16 @@ export async function recordEeLogTrades(trades: EeLogTradeEvent[]): Promise<numb
 
 /**
  * Writes detected trades into the real trade log. EE.log is the trade-log source — WFM is
- * never polled for trades, only imported from on request.
+ * never polled for trades, only imported from on request. Called signed out too: the backend
+ * then writes nothing but leaves a warning in the error log for each priced trade, since EE.log
+ * is truncated on the next game launch.
  */
 export async function recordEeLogTradesToLog(
   username: string,
   trades: EeLogTradeEvent[],
   sessionStartedAt: string | null,
 ): Promise<DetectedTradeOutcome> {
-  if (!isTauriRuntime() || trades.length === 0 || !username) {
+  if (!isTauriRuntime() || trades.length === 0) {
     return { added: 0, notificationCount: 0, lastUpdatedAt: null };
   }
 
@@ -558,32 +555,6 @@ export async function recordEeLogTradesToLog(
     trades,
     sessionStartedAt,
   });
-}
-
-export async function getEeLogShadowTrades(): Promise<ShadowTradeRow[]> {
-  if (!isTauriRuntime()) {
-    return [];
-  }
-
-  return invoke<ShadowTradeRow[]>('get_ee_log_shadow_trades');
-}
-
-/**
- * Compares EE.log trade detection against WFM's, for shadow mode. Read-only diagnostic —
- * it reads both stores and pairs them, changing nothing.
- */
-export async function getTradeDetectionComparison(username: string): Promise<TradeComparison> {
-  if (!isTauriRuntime()) {
-    return {
-      rows: [],
-      matchedCount: 0,
-      shadowOnlyCount: 0,
-      wfmOnlyCount: 0,
-      unresolvedItemCount: 0,
-    };
-  }
-
-  return invoke<TradeComparison>('get_trade_detection_comparison', { username });
 }
 
 /**

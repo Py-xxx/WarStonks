@@ -63,7 +63,20 @@ const ARBITRAGE_SCANNER_HEARTBEAT_SECONDS: u64 = 3;
 // Bump whenever the entry/exit zone or pricing math changes so cached analytics
 // recompute instead of serving values from the old formula. v6: recency/volume-weighted
 // zone anchors + regime guard.
-const ANALYTICS_CACHE_VERSION: i64 = 7;
+const ANALYTICS_CACHE_VERSION: i64 = 8;
+/// Version of the rules in `build_action_card`, stored on every `recommendation_outcomes` row so
+/// the track record only grades suggestions the current rules made. 1 = zone, book and confidence
+/// only. 2 = plus the risk, edge and liquidity vetoes (layout pass 2026-12, which folded the
+/// frontend's trade posture into this one verdict).
+const ACTION_RULE_VERSION: i64 = 2;
+/// Liquidity below this caps the verdict at Wait; below `ACTION_FULL_LIQUIDITY`, at Hold. The
+/// thresholds the retired frontend posture used for "Selective" and "Buy bias".
+const ACTION_MIN_LIQUIDITY: f64 = 42.0;
+const ACTION_FULL_LIQUIDITY: f64 = 60.0;
+
+const VETO_RATIONALE_RISK: &str = "Manipulation risk is high, so the floor may not hold.";
+const VETO_RATIONALE_NO_EDGE: &str = "No edge: the exit zone is not above the cheapest listing.";
+const VETO_RATIONALE_THIN: &str = "Too little trading to sell reliably.";
 const ARBITRAGE_SCANNER_KEY: &str = "arbitrage";
 const ARBITRAGE_SCANNER_PROGRESS_EVENT: &str = "arbitrage-scanner-progress";
 const RELIC_REFINEMENT_INTACT: &str = "intact";
@@ -507,6 +520,11 @@ fn estimate_daily_volume(chart_points: &[AnalyticsChartPoint]) -> Option<f64> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnalysisHeadline {
+    /// Closed trades in the latest 48-hour statistics window. None when there is none, or when it
+    /// is more than a day old (`SOLD_48H_MAX_AGE_HOURS`).
+    pub sold_48h: Option<f64>,
+    /// The highest buy order in the current snapshot.
+    pub top_bid: Option<f64>,
     pub entry_price: Option<f64>,
     pub exit_price: Option<f64>,
     pub exit_percentile_label: String,
@@ -603,7 +621,26 @@ pub struct TimeOfDayLiquiditySummary {
     /// The best 2-hour windows for today's weekday (highest heat first).
     pub today_best_labels: Vec<String>,
     pub buckets: Vec<TimeOfDayLiquidityBucket>,
+    /// The same evidence per UTC hour of the week (7 × 24, Monday 00:00 first), unscored. The
+    /// grid on screen is drawn from these in the user's local time; `buckets` stays in UTC for
+    /// the Rust consumers (`current_hour_volume_factor`).
+    pub hour_of_week: Vec<HourOfWeekCell>,
     pub confidence_summary: MarketConfidenceSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HourOfWeekCell {
+    /// 0 = Monday … 6 = Sunday, UTC.
+    pub weekday: i64,
+    /// 0–23, UTC.
+    pub hour: i64,
+    /// Mean liquidity score over the order book snapshots taken in this hour.
+    pub avg_liquidity_score: f64,
+    pub liquidity_samples: usize,
+    /// Mean closed trades per hour over the kept hourly history for this hour.
+    pub avg_hourly_volume: f64,
+    pub volume_samples: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -727,6 +764,9 @@ pub struct ItemAnalysisResponse {
     pub time_of_day_liquidity: TimeOfDayLiquiditySummary,
     pub item_details: ItemDetailSummary,
     pub supply_context: ItemSupplyContext,
+    /// The one verdict (layout pass 2026-12): the action card the analytics build already made,
+    /// returned so Overview can show it without a second build.
+    pub action_card: AnalyticsActionCard,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1321,7 +1361,7 @@ fn run_item_key_migration_if_needed(
     Ok(())
 }
 
-fn initialize_market_observatory_schema(connection: &Connection) -> Result<()> {
+pub(crate) fn initialize_market_observatory_schema(connection: &Connection) -> Result<()> {
     connection.execute_batch(
         "
         PRAGMA journal_mode = WAL;
@@ -1364,7 +1404,26 @@ fn initialize_market_observatory_schema(connection: &Connection) -> Result<()> {
     // The price book now reads bulk daily history alongside live statistics, so its table has to
     // exist before any rebuild runs — including on a fresh install that has never ingested.
     crate::price_history::ensure_schema(connection)?;
+    ensure_outcome_rule_version_column(connection)?;
+    crate::hourly_trade_history::ensure_schema(connection)?;
 
+    Ok(())
+}
+
+/// `rule_version` on `recommendation_outcomes` (see `ACTION_RULE_VERSION`). Added by ALTER so an
+/// existing database upgrades in place; every row already in it was made by version 1.
+fn ensure_outcome_rule_version_column(connection: &Connection) -> Result<()> {
+    let has_column: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('recommendation_outcomes') WHERE name = 'rule_version'",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_column == 0 {
+        connection.execute(
+            "ALTER TABLE recommendation_outcomes ADD COLUMN rule_version INTEGER NOT NULL DEFAULT 1",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -1632,6 +1691,21 @@ fn insert_statistics_rows_for_domain(
             row.donch_bot,
             fetched_at
         ])?;
+    }
+
+    // WFM only ever gives the last 48 hours; keep each hour so the time-of-day grid can fill in
+    // over weeks. Best-effort for the same reason as the price book below.
+    if domain_key == "48hours" {
+        let hourly = rows
+            .iter()
+            .filter(|row| row.source_kind == "closed")
+            .map(|row| crate::hourly_trade_history::HourlyTrade {
+                bucket_at: row.bucket_at,
+                volume: row.volume,
+                median: row.median,
+            })
+            .collect::<Vec<_>>();
+        let _ = crate::hourly_trade_history::record(connection, item_key, variant_key, &hourly, now_utc());
     }
 
     // Keep the durable price book in step with the statistics it derives from, so an item the
@@ -3339,6 +3413,8 @@ fn prune_old_rows(connection: &Connection) -> Result<()> {
         "DELETE FROM recommendation_outcomes WHERE recommended_at < ?1",
         params![outcome_cutoff],
     )?;
+    // Each statistics write prunes its own item; this catches items that are never refetched.
+    crate::hourly_trade_history::prune_all(connection, now_utc())?;
     Ok(())
 }
 
@@ -4907,6 +4983,33 @@ fn build_orderbook_pressure(snapshot: Option<&MarketSnapshot>) -> OrderbookPress
     }
 }
 
+/// The checks that used to live only in the frontend's trade posture (`posture.ts`), applied after
+/// the zone/book/confidence decision. Each one stops a trade that loses money even when the price
+/// sits in a good entry zone: a floor that may be manipulated, no edge between the current floor
+/// and the exit zone, or too little trading to get out. Returns the action and, when a veto
+/// changed it, the rationale that says why.
+fn apply_action_vetoes(
+    action: &'static str,
+    manipulation_risk_level: &str,
+    zone_adjusted_edge: Option<f64>,
+    liquidity_score: f64,
+) -> (&'static str, Option<&'static str>) {
+    if manipulation_risk_level == "High" {
+        return ("Caution", Some(VETO_RATIONALE_RISK));
+    }
+    let entering = action == "Buy" || action == "Hold";
+    if entering && zone_adjusted_edge.is_some_and(|edge| edge <= 0.0) {
+        return ("Wait", Some(VETO_RATIONALE_NO_EDGE));
+    }
+    if entering && liquidity_score < ACTION_MIN_LIQUIDITY {
+        return ("Wait", Some(VETO_RATIONALE_THIN));
+    }
+    if action == "Buy" && liquidity_score < ACTION_FULL_LIQUIDITY {
+        return ("Hold", Some(VETO_RATIONALE_THIN));
+    }
+    (action, None)
+}
+
 fn build_action_card(
     zone_overview: &EntryExitZoneOverview,
     orderbook_pressure: &OrderbookPressureSummary,
@@ -4914,6 +5017,8 @@ fn build_action_card(
     liquidity_confidence: &MarketConfidenceSummary,
     manipulation_confidence: &MarketConfidenceSummary,
     snapshot: Option<&MarketSnapshot>,
+    manipulation_risk_level: &str,
+    liquidity_score: f64,
 ) -> AnalyticsActionCard {
     let mut aligned_signals = Vec::new();
     if zone_overview.zone_quality == "Excellent" || zone_overview.zone_quality == "Good" {
@@ -4958,12 +5063,25 @@ fn build_action_card(
         ],
         &[],
     );
-    let action = match (base_action, confidence_summary.level.as_str()) {
+    let confidence_action = match (base_action, confidence_summary.level.as_str()) {
         ("Buy", "low") => "Wait",
         ("Buy", "medium") => "Hold",
         ("Hold", "low") => "Wait",
         (value, _) => value,
     };
+    let zone_adjusted_edge = match (
+        zone_overview.exit_zone_low,
+        snapshot.and_then(|entry| entry.lowest_sell),
+    ) {
+        (Some(exit), Some(entry)) => Some(exit - entry),
+        _ => None,
+    };
+    let (action, veto_rationale) = apply_action_vetoes(
+        confidence_action,
+        manipulation_risk_level,
+        zone_adjusted_edge,
+        liquidity_score,
+    );
 
     let tone = match action {
         "Buy" => "green",
@@ -4972,18 +5090,14 @@ fn build_action_card(
         _ => "amber",
     }
     .to_string();
-    let zone_adjusted_edge = match (
-        zone_overview.exit_zone_low,
-        snapshot.and_then(|entry| entry.lowest_sell),
-    ) {
-        (Some(exit), Some(entry)) => Some(exit - entry),
-        _ => None,
-    };
-    let mut rationale = match action {
+    let mut rationale = match (veto_rationale, action) {
+        (Some(veto), _) => veto.to_string(),
+        (None, action) => match action {
         "Buy" => "Current floor is inside a favorable entry zone and the live book is not leaning against the trade.".to_string(),
         "Hold" => "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup.".to_string(),
         "Caution" => "Live book pressure is leaning toward exits or the spread is too hostile for a clean entry.".to_string(),
         _ => "The item needs either a deeper discount, stronger buy support, or a cleaner spread before acting.".to_string(),
+        },
     };
     if confidence_summary.level != "high" {
         rationale.push_str(&confidence_suffix(&confidence_summary));
@@ -5940,16 +6054,16 @@ fn build_time_of_day_liquidity(
         sample_count: usize,
     }
 
-    // Key by (weekday, 2-hour block) → a 7×12 grid. weekday: 0 = Monday … 6 = Sunday.
-    let mut per_cell = BTreeMap::<(i64, i64), TimeOfDayAccumulator>::new();
+    // Key by (weekday, UTC hour) → 7×24, then fold pairs of hours into the 7×12 grid below.
+    // weekday: 0 = Monday … 6 = Sunday.
+    let mut per_hour = BTreeMap::<(i64, i64), TimeOfDayAccumulator>::new();
     for row in rows {
         let snapshot = row?;
         let Some(timestamp) = parse_timestamp(&snapshot.captured_at) else {
             continue;
         };
         let weekday = timestamp.weekday().number_days_from_monday() as i64;
-        let bucket_index = timestamp.hour() as i64 / 2;
-        let entry = per_cell.entry((weekday, bucket_index)).or_default();
+        let entry = per_hour.entry((weekday, timestamp.hour() as i64)).or_default();
         entry.sample_count += 1;
         entry.liquidity_sum += liquidity_score_percent(&snapshot);
         entry.visible_quantity_sum += (snapshot.sell_quantity + snapshot.buy_quantity) as f64;
@@ -5960,14 +6074,46 @@ fn build_time_of_day_liquidity(
         }
     }
 
-    let (closed_rows, _, _) =
-        load_statistics_rows_for_domain(connection, item_key, variant_key, "48hours")?;
-    for row in closed_rows {
+    // Closed trades per hour, from the kept hourly history (four weeks), not just the latest
+    // 48-hour statistics window.
+    for row in crate::hourly_trade_history::load(connection, item_key, variant_key, now_utc())? {
         let weekday = row.bucket_at.weekday().number_days_from_monday() as i64;
-        let bucket_index = row.bucket_at.hour() as i64 / 2;
-        let entry = per_cell.entry((weekday, bucket_index)).or_default();
+        let entry = per_hour.entry((weekday, row.bucket_at.hour() as i64)).or_default();
         entry.volume_sum += row.volume.max(0.0);
         entry.volume_sample_count += 1;
+    }
+
+    let mut hour_of_week = Vec::with_capacity(168);
+    let mut per_cell = BTreeMap::<(i64, i64), TimeOfDayAccumulator>::new();
+    for weekday in 0_i64..7 {
+        for hour in 0_i64..24 {
+            let entry = per_hour.remove(&(weekday, hour)).unwrap_or_default();
+            hour_of_week.push(HourOfWeekCell {
+                weekday,
+                hour,
+                avg_liquidity_score: if entry.sample_count > 0 {
+                    entry.liquidity_sum / entry.sample_count as f64
+                } else {
+                    0.0
+                },
+                liquidity_samples: entry.sample_count,
+                avg_hourly_volume: if entry.volume_sample_count > 0 {
+                    entry.volume_sum / entry.volume_sample_count as f64
+                } else {
+                    0.0
+                },
+                volume_samples: entry.volume_sample_count,
+            });
+            let block = per_cell.entry((weekday, hour / 2)).or_default();
+            block.liquidity_sum += entry.liquidity_sum;
+            block.visible_quantity_sum += entry.visible_quantity_sum;
+            block.sell_order_sum += entry.sell_order_sum;
+            block.spread_sum += entry.spread_sum;
+            block.spread_count += entry.spread_count;
+            block.volume_sum += entry.volume_sum;
+            block.volume_sample_count += entry.volume_sample_count;
+            block.sample_count += entry.sample_count;
+        }
     }
 
     let total_sample_count = per_cell
@@ -6099,6 +6245,7 @@ fn build_time_of_day_liquidity(
         today_weekday,
         today_best_labels,
         buckets: raw_buckets,
+        hour_of_week,
         confidence_summary,
     })
 }
@@ -9948,6 +10095,8 @@ fn build_item_analysis_inner(
         source_snapshot_at: Some(current_snapshot.captured_at.clone()),
         source_stats_fetched_at: analytics.source_stats_fetched_at.clone(),
         headline: AnalysisHeadline {
+            sold_48h: closed_volume_last_48h(&connection, &item_key, &variant_key)?,
+            top_bid: current_snapshot.highest_buy,
             entry_price,
             exit_price,
             exit_percentile_label: "Adaptive".to_string(),
@@ -9984,7 +10133,43 @@ fn build_item_analysis_inner(
         )?,
         item_details,
         supply_context,
+        action_card: analytics.action_card.clone(),
     })
+}
+
+/// Statistics older than this make "Sold 48h" unknown rather than a number: the stored window is
+/// the 48 hours before its fetch, so past a day it no longer describes "the last 48 hours".
+const SOLD_48H_MAX_AGE_HOURS: i64 = 24;
+
+/// Closed trades in the latest stored 48-hour statistics window (WFM replaces the window on every
+/// fetch, so it is always 48 hours ending at its fetch). `None` when there is no window, or when it
+/// is too old to call recent — never 0 for "unknown". The first version counted only rows inside
+/// 48h of *now*, which undercounted any window fetched a few hours ago and said "0 sold" for one
+/// fetched more than two days ago.
+fn closed_volume_last_48h(
+    connection: &Connection,
+    item_key: &str,
+    variant_key: &str,
+) -> Result<Option<f64>> {
+    let (closed_rows, _, fetched_at) =
+        load_statistics_rows_for_domain(connection, item_key, variant_key, "48hours")?;
+    Ok(sold_48h_from_window(
+        &closed_rows,
+        fetched_at.as_deref().and_then(parse_timestamp),
+        now_utc(),
+    ))
+}
+
+fn sold_48h_from_window(
+    closed_rows: &[InternalStatsRow],
+    fetched_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> Option<f64> {
+    let fetched_at = fetched_at?;
+    if closed_rows.is_empty() || now - fetched_at > TimeDuration::hours(SOLD_48H_MAX_AGE_HOURS) {
+        return None;
+    }
+    Some(closed_rows.iter().map(|row| row.volume.max(0.0)).sum())
 }
 
 fn load_cached_analytics(
@@ -10570,6 +10755,7 @@ fn build_item_analytics_with_context(
     );
     let orderbook_pressure = build_orderbook_pressure(Some(&snapshot));
     let trend_quality_breakdown = build_trend_quality_breakdown(&trend_points);
+    let manipulation_risk_level = build_manipulation_risk(&snapshot, &recent_snapshots).risk_level;
     let action_card = build_action_card(
         &zone_overview,
         &orderbook_pressure,
@@ -10577,6 +10763,8 @@ fn build_item_analytics_with_context(
         &liquidity_confidence,
         &manipulation_confidence,
         Some(&snapshot),
+        &manipulation_risk_level,
+        liquidity_score_percent(&snapshot),
     );
     let response = ItemAnalyticsResponse {
         item_key: item_key.clone(),
@@ -10667,8 +10855,9 @@ fn maybe_emit_recommendation_outcome(
     let recent_exists: bool = connection.query_row(
         "SELECT COUNT(*) > 0 FROM recommendation_outcomes
          WHERE item_key = ?1 AND variant_key = ?2 AND seller_mode = ?3
-           AND recommended_at > ?4",
-        params![response.item_key, response.variant_key, seller_mode, emit_cutoff],
+           AND recommended_at > ?4
+           AND rule_version = ?5",
+        params![response.item_key, response.variant_key, seller_mode, emit_cutoff, ACTION_RULE_VERSION],
         |row| row.get(0),
     )?;
     if recent_exists {
@@ -10681,8 +10870,9 @@ fn maybe_emit_recommendation_outcome(
         "SELECT COUNT(*) > 0 FROM recommendation_outcomes
          WHERE item_key = ?1 AND variant_key = ?2 AND seller_mode = ?3
            AND outcome_graded_at IS NULL
-           AND (entry_triggered IS NULL OR entry_triggered = 0)",
-        params![response.item_key, response.variant_key, seller_mode],
+           AND (entry_triggered IS NULL OR entry_triggered = 0)
+           AND rule_version = ?4",
+        params![response.item_key, response.variant_key, seller_mode, ACTION_RULE_VERSION],
         |row| row.get(0),
     )?;
     if open_trade_exists {
@@ -10701,7 +10891,8 @@ fn maybe_emit_recommendation_outcome(
            pressure_label, suggested_action, action_tone,
            entry_zone_low, entry_zone_high, exit_zone_low, exit_zone_high,
            floor_at_rec,
-           entry_window_hours, holding_window_days
+           entry_window_hours, holding_window_days,
+           rule_version
          ) VALUES (
            ?1, ?2, ?3, ?4, 'buy_trade',
            ?5,
@@ -10709,7 +10900,8 @@ fn maybe_emit_recommendation_outcome(
            ?8, ?9, ?10,
            ?11, ?12, ?13, ?14,
            ?15,
-           ?16, ?17
+           ?16, ?17,
+           ?18
          )",
         params![
             response.item_key,
@@ -10729,6 +10921,7 @@ fn maybe_emit_recommendation_outcome(
             snapshot.lowest_sell,
             OUTCOME_ENTRY_WINDOW_HOURS,
             OUTCOME_HOLDING_WINDOW_DAYS,
+            ACTION_RULE_VERSION,
         ],
     )?;
     Ok(())
@@ -10975,19 +11168,22 @@ fn build_backtest_summary_inner(connection: &Connection) -> Result<BacktestSumma
     let generated_at = format_timestamp(now)?;
 
     let total_graded: i64 = connection.query_row(
-        "SELECT COUNT(*) FROM recommendation_outcomes WHERE outcome_graded_at IS NOT NULL",
-        [],
+        "SELECT COUNT(*) FROM recommendation_outcomes
+         WHERE outcome_graded_at IS NOT NULL AND rule_version = ?1",
+        params![ACTION_RULE_VERSION],
         |row| row.get(0),
     )?;
     let total_pending: i64 = connection.query_row(
-        "SELECT COUNT(*) FROM recommendation_outcomes WHERE outcome_graded_at IS NULL",
-        [],
+        "SELECT COUNT(*) FROM recommendation_outcomes
+         WHERE outcome_graded_at IS NULL AND rule_version = ?1",
+        params![ACTION_RULE_VERSION],
         |row| row.get(0),
     )?;
     let total_open: i64 = connection.query_row(
         "SELECT COUNT(*) FROM recommendation_outcomes
-         WHERE outcome_graded_at IS NULL AND (entry_triggered IS NULL OR entry_triggered = 0)",
-        [],
+         WHERE outcome_graded_at IS NULL AND (entry_triggered IS NULL OR entry_triggered = 0)
+           AND rule_version = ?1",
+        params![ACTION_RULE_VERSION],
         |row| row.get(0),
     )?;
 
@@ -11003,8 +11199,9 @@ fn build_backtest_summary_inner(connection: &Connection) -> Result<BacktestSumma
          WHERE outcome_type = 'buy_trade'
            AND outcome_graded_at IS NOT NULL
            AND entry_triggered = 1
-           AND recommended_at >= ?1",
-        params![rolling_cutoff],
+           AND recommended_at >= ?1
+           AND rule_version = ?2",
+        params![rolling_cutoff, ACTION_RULE_VERSION],
         |row| Ok((row.get::<_, i64>(0).unwrap_or(0), row.get::<_, i64>(1).unwrap_or(0))),
     )?;
     let rolling_30d_hit_rate = if rolling_total > 0 {
@@ -11018,7 +11215,8 @@ fn build_backtest_summary_inner(connection: &Connection) -> Result<BacktestSumma
         "SELECT suggested_action, realized_return, exit_triggered
          FROM recommendation_outcomes
          WHERE outcome_type = 'buy_trade' AND outcome_graded_at IS NOT NULL
-           AND entry_triggered = 1 AND realized_return IS NOT NULL",
+           AND entry_triggered = 1 AND realized_return IS NOT NULL
+           AND rule_version = ?1",
     )?;
 
     struct GradedRow {
@@ -11027,7 +11225,7 @@ fn build_backtest_summary_inner(connection: &Connection) -> Result<BacktestSumma
         exit_triggered: i64,
     }
     let graded_rows: Vec<GradedRow> = stmt
-        .query_map([], |row| {
+        .query_map(params![ACTION_RULE_VERSION], |row| {
             Ok(GradedRow {
                 action: row.get(0)?,
                 realized_return: row.get(1)?,
@@ -11060,10 +11258,11 @@ fn build_backtest_summary_inner(connection: &Connection) -> Result<BacktestSumma
          FROM recommendation_outcomes
          WHERE outcome_type = 'buy_trade' AND outcome_graded_at IS NOT NULL
            AND entry_triggered = 1 AND days_held IS NOT NULL
+           AND rule_version = ?1
          ORDER BY days_held ASC",
     )?;
     let days_rows: Vec<(String, f64)> = days_stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map(params![ACTION_RULE_VERSION], |row| Ok((row.get(0)?, row.get(1)?)))?
         .filter_map(|r| r.ok())
         .collect();
 
@@ -12450,7 +12649,8 @@ mod tests {
         build_action_card, build_confidence_summary, build_entry_exit_zone_overview,
         build_liquidity_confidence, build_manipulation_risk, build_market_snapshot,
         build_orderbook_pressure, build_relic_roi_score, build_supply_confidence,
-        build_time_of_day_liquidity, build_trend_quality_breakdown, chance_for_refinement,
+        apply_action_vetoes, build_time_of_day_liquidity, build_trend_quality_breakdown,
+        chance_for_refinement, VETO_RATIONALE_NO_EDGE, VETO_RATIONALE_RISK, VETO_RATIONALE_THIN,
         compute_pressure_ratio, compute_stability, compute_zone_bands, confidence_percent,
         confidence_score, efficiency_score_percent, extract_rank_stat_highlights,
         initialize_market_observatory_schema, insert_statistics_rows_for_domain,
@@ -13009,6 +13209,8 @@ mod tests {
             &build_confidence_summary("high", Vec::new()),
             &build_confidence_summary("high", Vec::new()),
             Some(&snapshot),
+            "Low",
+            80.0,
         );
 
         // The exact pressure label depends on tunable thresholds; this test only
@@ -13016,6 +13218,121 @@ mod tests {
         assert!(!pressure.pressure_label.is_empty());
         assert!(!action.suggested_action.is_empty());
         assert!(!zone.zone_quality.is_empty());
+
+        // The vetoes reach the finished card: action, tone and reason agree (rule version 2).
+        let vetoed = build_action_card(
+            &zone,
+            &pressure,
+            &trend,
+            &build_confidence_summary("high", Vec::new()),
+            &build_confidence_summary("high", Vec::new()),
+            Some(&snapshot),
+            "High",
+            80.0,
+        );
+        assert_eq!(vetoed.suggested_action, "Caution");
+        assert_eq!(vetoed.tone, "red");
+        assert!(vetoed.rationale.starts_with(VETO_RATIONALE_RISK));
+    }
+
+    #[test]
+    fn backtest_counts_only_the_current_rule_version() {
+        let connection = Connection::open_in_memory().expect("in-memory sqlite");
+        initialize_market_observatory_schema(&connection).expect("schema");
+        let now = super::format_timestamp(super::now_utc()).expect("timestamp");
+        for version in [1_i64, super::ACTION_RULE_VERSION] {
+            connection
+                .execute(
+                    "INSERT INTO recommendation_outcomes (
+                       item_key, slug, variant_key, seller_mode, recommended_at, suggested_action,
+                       entry_triggered, exit_triggered, realized_return, days_held,
+                       outcome_graded_at, rule_version
+                     ) VALUES ('k', 's', 'base', 'ingame', ?1, 'Buy', 1, 1, 0.1, 2.0, ?1, ?2)",
+                    rusqlite::params![now, version],
+                )
+                .expect("insert outcome");
+        }
+        let summary = super::build_backtest_summary_inner(&connection).expect("summary");
+        assert_eq!(summary.total_graded, 1, "old-rule rows must not count");
+        let buy = summary
+            .buy_trade_stats
+            .iter()
+            .find(|stats| stats.label == "Buy")
+            .expect("buy bucket");
+        assert_eq!(buy.trade_count, 1);
+    }
+
+    #[test]
+    fn sold_48h_is_the_whole_window_and_unknown_when_stale() {
+        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
+        let row = |at: &str, volume: f64| InternalStatsRow {
+            bucket_at: super::parse_timestamp(at).unwrap(),
+            source_kind: "closed".to_string(),
+            volume,
+            min_price: None,
+            max_price: None,
+            open_price: None,
+            closed_price: None,
+            avg_price: None,
+            wa_price: None,
+            median: None,
+            moving_avg: None,
+            donch_top: None,
+            donch_bot: None,
+        };
+        // Fetched 10 hours ago: the window's oldest hour is 58 hours old and still counts.
+        let rows = vec![row("2026-12-10T02:00:00Z", 3.0), row("2026-12-12T01:00:00Z", 4.0)];
+        let fetched = super::parse_timestamp("2026-12-12T02:00:00Z");
+        assert_eq!(super::sold_48h_from_window(&rows, fetched, now), Some(7.0));
+        // A window fetched more than a day ago is unknown, not 0.
+        let stale = super::parse_timestamp("2026-12-10T12:00:00Z");
+        assert_eq!(super::sold_48h_from_window(&rows, stale, now), None);
+        assert_eq!(super::sold_48h_from_window(&[], fetched, now), None);
+        assert_eq!(super::sold_48h_from_window(&rows, None, now), None);
+    }
+
+    #[test]
+    fn high_manipulation_risk_overrides_any_action() {
+        for action in ["Buy", "Hold", "Wait", "Caution"] {
+            assert_eq!(
+                apply_action_vetoes(action, "High", Some(10.0), 90.0),
+                ("Caution", Some(VETO_RATIONALE_RISK))
+            );
+        }
+    }
+
+    #[test]
+    fn no_edge_at_the_current_floor_means_wait() {
+        assert_eq!(
+            apply_action_vetoes("Buy", "Low", Some(0.0), 90.0),
+            ("Wait", Some(VETO_RATIONALE_NO_EDGE))
+        );
+        assert_eq!(
+            apply_action_vetoes("Hold", "Moderate", Some(-3.0), 90.0),
+            ("Wait", Some(VETO_RATIONALE_NO_EDGE))
+        );
+        // Unknown edge is not a veto: the zone check already ran on the data that exists.
+        assert_eq!(apply_action_vetoes("Buy", "Low", None, 90.0), ("Buy", None));
+    }
+
+    #[test]
+    fn thin_liquidity_caps_the_verdict() {
+        assert_eq!(
+            apply_action_vetoes("Buy", "Low", Some(5.0), 30.0),
+            ("Wait", Some(VETO_RATIONALE_THIN))
+        );
+        assert_eq!(
+            apply_action_vetoes("Buy", "Low", Some(5.0), 50.0),
+            ("Hold", Some(VETO_RATIONALE_THIN))
+        );
+        assert_eq!(apply_action_vetoes("Hold", "Low", Some(5.0), 50.0), ("Hold", None));
+        assert_eq!(apply_action_vetoes("Buy", "Low", Some(5.0), 60.0), ("Buy", None));
+    }
+
+    #[test]
+    fn vetoes_never_raise_a_weak_verdict() {
+        assert_eq!(apply_action_vetoes("Wait", "Low", Some(-5.0), 10.0), ("Wait", None));
+        assert_eq!(apply_action_vetoes("Caution", "Moderate", Some(-5.0), 10.0), ("Caution", None));
     }
 
     #[test]
@@ -13157,13 +13474,16 @@ mod tests {
     fn time_of_day_liquidity_builds_weekday_grid_with_normalized_heat_scores() {
         let connection = Connection::open_in_memory().expect("in-memory sqlite");
         initialize_market_observatory_schema(&connection).expect("schema");
+        // Two days ago: inside both the 30-day snapshot window and the 28-day hourly history.
+        let day = (super::now_utc() - super::TimeDuration::days(2)).date();
+        let at = |time: &str| format!("{day}T{time}Z");
 
         let item_key = "42";
         let variant_key = "base";
         let seller_mode = "ingame";
         let slug = "test_item";
-        let first_snapshot = sample_snapshot("2026-03-10T00:15:00Z");
-        let second_snapshot = sample_snapshot("2026-03-10T12:30:00Z");
+        let first_snapshot = sample_snapshot(&at("00:15:00"));
+        let second_snapshot = sample_snapshot(&at("12:30:00"));
 
         persist_snapshot(
             &connection,
@@ -13186,7 +13506,7 @@ mod tests {
 
         let stat_rows = vec![
             InternalStatsRow {
-                bucket_at: super::parse_timestamp("2026-03-10T00:00:00Z").expect("timestamp"),
+                bucket_at: super::parse_timestamp(&at("00:00:00")).expect("timestamp"),
                 source_kind: "closed".to_string(),
                 volume: 18.0,
                 min_price: Some(10.0),
@@ -13201,7 +13521,7 @@ mod tests {
                 donch_bot: Some(10.0),
             },
             InternalStatsRow {
-                bucket_at: super::parse_timestamp("2026-03-10T12:00:00Z").expect("timestamp"),
+                bucket_at: super::parse_timestamp(&at("12:00:00")).expect("timestamp"),
                 source_kind: "closed".to_string(),
                 volume: 36.0,
                 min_price: Some(10.0),
@@ -13224,7 +13544,7 @@ mod tests {
             variant_key,
             "48hours",
             &stat_rows,
-            "2026-03-10T13:00:00Z",
+            &at("13:00:00"),
         )
         .expect("insert 48h stats");
 
@@ -13239,7 +13559,7 @@ mod tests {
             .all(|bucket| (0.0..=1.0).contains(&bucket.heat_score)));
 
         // Both snapshots are on the same weekday: 00:15 → block 0, 12:30 → block 6.
-        let weekday = super::parse_timestamp("2026-03-10T00:15:00Z")
+        let weekday = super::parse_timestamp(&at("00:15:00"))
             .expect("timestamp")
             .weekday()
             .number_days_from_monday() as i64;
@@ -13257,6 +13577,17 @@ mod tests {
         assert_eq!(midday.sample_count, 1);
         assert!(midday.avg_hourly_volume > early.avg_hourly_volume);
         assert!(midday.heat_score >= early.heat_score);
+
+        // The per-hour cells carry the same evidence, unscored, for local-time display.
+        assert_eq!(summary.hour_of_week.len(), 168);
+        let noon = summary
+            .hour_of_week
+            .iter()
+            .find(|cell| cell.weekday == weekday && cell.hour == 12)
+            .expect("noon cell");
+        assert_eq!(noon.volume_samples, 1);
+        assert_eq!(noon.avg_hourly_volume, 36.0);
+        assert_eq!(noon.liquidity_samples, 1);
     }
 
     #[test]

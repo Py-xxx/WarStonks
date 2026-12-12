@@ -63,7 +63,6 @@ import { PageContent } from '../../components/PageContent';
 import { PageHeading } from '../../components/PageHeading';
 import { HealthTab } from './HealthTab';
 import { useAppStore } from '../../stores/useAppStore';
-import { TradeDetectionComparison } from '../../components/TradeDetectionComparison';
 import { useTranslation } from '../../i18n';
 import { maybeFireHealthAlert } from '../../lib/tradeHealthAlerts';
 import { tHealth, tSubtype, tTrendSummary } from '../../lib/healthLabels';
@@ -2953,7 +2952,6 @@ export function TradesPage() {
           <>
             {tradesSubTab === 'orders' && <ListingsTab />}
             {tradesSubTab === 'health' && <HealthTabContainer />}
-            {tradesSubTab === 'detection' && <TradeDetectionComparison />}
           </>
         )}
       </PageContent>

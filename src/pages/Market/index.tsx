@@ -5,7 +5,6 @@ import {
   getItemAnalytics,
   getItemAnalyticsCached,
   getItemDetailSummary,
-  getBacktestSummary,
   openExternalUrl,
   stopMarketTracking,
 } from '../../lib/tauriClient';
@@ -25,7 +24,6 @@ import {
   getRiskTone,
   getTrendTone,
   ratioToUnitInterval,
-  slopeToUnitInterval,
   toUnitInterval,
   clampNumber,
 } from './posture';
@@ -33,19 +31,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Select } from '@/components/ui/select';
 import { Metric, MetricGrid } from '@/components/ui/metric';
 import { ItemThumb } from '../../components/ListRow';
-import { MarketChip, MarketStatus, SignalMeter, SlopeCard } from './parts';
+import { MarketChip, MarketStatus, SignalMeter } from './parts';
 
-/** Action-card tone → the accent it earns. `buy` is an opportunity, `avoid` is a loss risk. */
-const ACTION_TONE: Record<string, string> = {
-  positive: 'text-accent-green',
-  green: 'text-accent-green',
-  negative: 'text-accent-red',
-  red: 'text-accent-red',
-  amber: 'text-accent-amber',
-  warning: 'text-accent-amber',
-  blue: 'text-accent-blue',
-  neutral: 'text-ink',
-};
 import { SKELETON_PULSE, Skeleton } from '@/components/ui/skeleton';
 import { Panel, PanelHeader, PanelTitle } from '@/components/ui/panel';
 import { InfoHint } from '../../components/InfoHint';
@@ -57,7 +44,6 @@ import { resolveLocalizedName } from '../../lib/itemNames';
 import { parseWarframeMarkupLines, splitWarframeMarkupLines } from '../../lib/warframeMarkup';
 import { parseVaultTraderPayload } from '../../lib/worldState';
 import {
-  tActionRationale,
   tConfidence,
   tEntryRationale,
   tExitRationale,
@@ -68,16 +54,22 @@ import {
 import type { TranslationKey } from '../../i18n/en';
 import { translate } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
-import { QuickViewCard } from './DashboardPanels';
+import { PriceSignalsPanel, SellersPanel } from './DashboardPanels';
+import {
+  bestBlockLabels,
+  buildLocalTimeOfDayGrid,
+  localWeekday,
+  strongestBlock,
+  type LocalTimeOfDayCell,
+} from '../../lib/timeOfDayLocal';
+import { DecisionStrip } from './DecisionStrip';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import type {
   AnalyticsChartPoint,
-  BacktestSummary,
   ItemAnalysisResponse,
   ItemAnalyticsResponse,
   ItemDetailSummary,
   MarketConfidenceSummary,
-  TimeOfDayLiquidityBucket,
   WfmAutocompleteItem,
 } from '../../types';
 
@@ -1001,79 +993,45 @@ const WEEKDAY_LABEL_KEYS: TranslationKey[] = [
 
 /** `10:00–12:00`, not `10–12`. A bare number pair reads as a range of anything — the colon is
  *  what makes it read as a clock. */
-function formatTwoHourBlockLabel(bucketIndex: number): string {
-  const start = (bucketIndex * 2) % 24;
-  const end = (start + 2) % 24;
-  return `${start.toString().padStart(2, '0')}:00–${end.toString().padStart(2, '0')}:00`;
-}
-
-function emptyTimeOfDayCell(weekday: number, bucketIndex: number): TimeOfDayLiquidityBucket {
-  return {
-    weekday,
-    bucketIndex,
-    hour: bucketIndex * 2,
-    label: formatTwoHourBlockLabel(bucketIndex),
-    avgVisibleQuantity: 0,
-    avgSellOrders: 0,
-    avgSpreadPct: null,
-    avgLiquidityScore: 0,
-    avgHourlyVolume: 0,
-    sampleCount: 0,
-    normalizedLiquidity: 0,
-    normalizedVolume: 0,
-    heatScore: 0,
-  };
-}
-
 interface TimeOfDayDisplayRow {
   weekday: number;
   label: string;
   isToday: boolean;
-  cells: TimeOfDayLiquidityBucket[];
+  cells: LocalTimeOfDayCell[];
 }
 
 interface TimeOfDayDisplayModel {
   rows: TimeOfDayDisplayRow[];
   columnLabels: string[];
-  todayWeekday: number;
   todayBestLabels: string[];
   strongestWindowLabel: string | null;
-  weakestWindowLabel: string | null;
-  currentHourLabel: string;
 }
 
-// Builds the 7 (Mon–Sun) × 12 (two-hour blocks) heatmap grid straight from the backend
-// buckets. Times are UTC, matching how the backend aggregates the observatory tape.
+/**
+ * The 7 (Mon–Sun) × 12 (two-hour blocks) heatmap in the user's **local** time, folded from the
+ * backend's UTC hour-of-week cells (`timeOfDayLocal.ts`). It was UTC on screen until the layout
+ * pass (§4); the cell title still gives the UTC block. Today, best windows and strongest window
+ * are worked out here too, so every label on the panel is in the same time zone as the grid.
+ */
 function buildTimeOfDayDisplayModel(
   summary: ItemAnalysisResponse['timeOfDayLiquidity'] | null | undefined,
 ): TimeOfDayDisplayModel {
-  const byKey = new Map<string, TimeOfDayLiquidityBucket>();
-  for (const bucket of summary?.buckets ?? []) {
-    byKey.set(`${bucket.weekday}:${bucket.bucketIndex}`, bucket);
-  }
-
-  const todayWeekday = summary?.todayWeekday ?? -1;
-  const rows = Array.from({ length: 7 }, (_, weekday): TimeOfDayDisplayRow => ({
-    weekday,
-    label: tActive(WEEKDAY_LABEL_KEYS[weekday]),
-    isToday: weekday === todayWeekday,
-    cells: Array.from(
-      { length: 12 },
-      (_unused, bucketIndex) =>
-        byKey.get(`${weekday}:${bucketIndex}`) ?? emptyTimeOfDayCell(weekday, bucketIndex),
-    ),
-  }));
-
+  const now = new Date();
+  const grid = buildLocalTimeOfDayGrid(summary?.hourOfWeek ?? [], -now.getTimezoneOffset());
+  const todayWeekday = summary ? localWeekday(now) : -1;
+  const strongest = strongestBlock(grid);
   return {
-    rows,
-    columnLabels: Array.from({ length: 12 }, (_unused, bucketIndex) =>
-      formatTwoHourBlockLabel(bucketIndex),
-    ),
-    todayWeekday,
-    todayBestLabels: summary?.todayBestLabels ?? [],
-    strongestWindowLabel: summary?.strongestWindowLabel ?? null,
-    weakestWindowLabel: summary?.weakestWindowLabel ?? null,
-    currentHourLabel: summary?.currentHourLabel ?? '—',
+    rows: grid.map((cells, weekday) => ({
+      weekday,
+      label: tActive(WEEKDAY_LABEL_KEYS[weekday]),
+      isToday: weekday === todayWeekday,
+      cells,
+    })),
+    columnLabels: grid[0].map((cell) => cell.label),
+    todayBestLabels: todayWeekday >= 0 ? bestBlockLabels(grid[todayWeekday]) : [],
+    strongestWindowLabel: strongest
+      ? `${tActive(WEEKDAY_LABEL_KEYS[strongest.weekday])} ${strongest.label}`
+      : null,
   };
 }
 
@@ -1829,7 +1787,6 @@ function AnalyticsTab() {
   /* Read by wave 1's late-arriving callback: once the live wave has set `loading` false its
      result is authoritative, and the cached one must be discarded rather than overwrite it. */
   const loadingRef = useRef(false);
-  const [backtestSummary, setBacktestSummary] = useState<BacktestSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -1963,20 +1920,6 @@ function AnalyticsTab() {
     };
   }, [selectedItem, selectedMarketVariantKey, refreshNonce, chartDomain, chartBucket, sellerMode]);
 
-  useEffect(() => {
-    let isMounted = true;
-    getBacktestSummary()
-      .then((summary) => {
-        if (isMounted) {
-          setBacktestSummary(summary);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
   const trendMetrics =
     analytics?.trendQualityBreakdown.tabs[trendTab] ??
     analytics?.trendQualityBreakdown.tabs.lowestSell;
@@ -1998,8 +1941,39 @@ function AnalyticsTab() {
   // own loading state, so the surface looks
   // exactly like the loaded version with content pending — no separate skeleton.
 
+  /* Item name and the provenance stamp in the heading meta (layout pass §2); Charts' own stamp
+     row is gone. */
+  const heading = (
+    <PageHeading
+      page="market"
+      meta={
+        selectedItem ? (
+          <>
+            {resolveLocalizedName(itemNameMap, selectedItem)} · {t('mkt.fresh.computed')}{' '}
+            {formatRelativeTimestamp(analytics?.computedAt ?? null)}
+          </>
+        ) : null
+      }
+      actions={
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-ink-dim hover:text-ink"
+          disabled={!selectedItem}
+          aria-label={t('market.refreshAnalytics')}
+          title={t('market.refreshAnalytics')}
+          onClick={() => setRefreshNonce((value) => value + 1)}
+        >
+          <RefreshIcon />
+        </Button>
+      }
+    />
+  );
+
   if (marketVariantsError && marketVariants.length === 0 && !selectedMarketVariantKey) {
     return (
+      <>
+      {heading}
       <PageContent>
         <EmptyAnalyticsState
           title={t('a11y.analyticsFailed')}
@@ -2012,19 +1986,25 @@ function AnalyticsTab() {
           }}
         />
       </PageContent>
+      </>
     );
   }
 
   if (marketVariants.length > 1 && !selectedMarketVariantKey) {
     return (
+      <>
+      {heading}
       <PageContent>
         <EmptyAnalyticsState body={t('mkb.pickRankCharts')} />
         {marketVariantsError ? <MarketInlineNotice tone="error" message={marketVariantsError} /> : null}
       </PageContent>
+      </>
     );
   }
 
   return (
+    <>
+    {heading}
     <PageContent ref={pageContentRef} stack gap={5}>
       {errorMessage && analytics ? (
         <MarketInlineNotice tone="warning" message={errorMessage} />
@@ -2040,26 +2020,6 @@ function AnalyticsTab() {
       {/* Always rendered — see the note in AnalysisTab. Panels are null-safe and draw as inert
           shells in `idle`, so the interface stays on screen while it waits for a selection. */}
       <>
-      {/* One provenance stamp, matching the rest of the app (Home's "Priced 1d ago",
-          Opportunities' "Prices 1d ago" beside Refresh). This was three separate pills —
-          Snapshot / Stats / Computed — each a full absolute datetime. Three timestamps for one
-          question is two too many, and "computed" is the only one that describes what is on
-          screen: the other two are inputs to it. */}
-      <div className="flex items-center gap-3 px-4 pt-3">
-        <span className="font-mono text-2xs text-ink-faint tabular-nums">
-          {t('mkt.fresh.computed')} {formatRelativeTimestamp(analytics?.computedAt ?? null)}
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="ml-auto text-ink-dim hover:text-ink"
-          aria-label={t('market.refreshAnalytics')}
-          title={t('market.refreshAnalytics')}
-          onClick={() => setRefreshNonce((value) => value + 1)}
-        >
-          <RefreshIcon />
-        </Button>
-      </div>
       <StaticAnalyticsChart
         itemName={selectedItem ? resolveLocalizedName(itemNameMap, selectedItem) : ''}
         analytics={analytics}
@@ -2111,8 +2071,9 @@ function AnalyticsTab() {
               errorMessage={analyticsPanelError}
               headerAside={<ConfidenceBadge confidence={analytics?.orderbookPressure.confidenceSummary} />}
             >
+              {/* Cheapest sell is Overview's "Cheapest now"; the highest buy stays here (and is the
+                strip's Top bid). */}
               <MetricGrid>
-                <Metric label={t('mkt.cheapestSell')} value={formatPrice(analytics?.orderbookPressure.cheapestSell)} />
                 <Metric label={t('mkt.highestBuy')} value={formatPrice(analytics?.orderbookPressure.highestBuy)} />
                 <Metric
                   label={t('mkt.spread')}
@@ -2127,7 +2088,10 @@ function AnalyticsTab() {
               <ConfidenceNote confidence={analytics?.orderbookPressure.confidenceSummary} />
             </AnalyticsPanel>
 
+            {/* The third of three panels in a two-column grid: full width rather than alone on
+                half a row (the action card used to fill the other half). */}
             <AnalyticsPanel
+              className="xl:col-span-2"
               title={t('a11y.trendQualityBreakdown')}
               info={t('mki.trend')}
               phase={analyticsPhase}
@@ -2184,97 +2148,10 @@ function AnalyticsTab() {
               <ConfidenceNote confidence={analytics?.trendQualityBreakdown.confidenceSummary} />
             </AnalyticsPanel>
 
-            <AnalyticsPanel
-              title={t('a11y.actionCard')}
-              info={t('mki.action')}
-              phase={analyticsPhase}
-              errorMessage={analyticsPanelError}
-              headerAside={<ConfidenceBadge confidence={analytics?.actionCard.confidenceSummary} />}
-            >
-              {/* The panel already frames this; the card inside it was a second frame. What is
-                  left is the recommendation stated once, at a size that says it is the answer. */}
-              <div className="flex flex-col gap-4">
-                <div className="flex flex-col gap-1">
-                  <span className="font-mono text-xs text-ink-dim">
-                    {t('mkt.suggestedAction')}
-                  </span>
-                  <span
-                    className={`font-mono text-lg font-bold ${
-                      ACTION_TONE[analytics?.actionCard.tone ?? 'neutral'] ?? 'text-ink'
-                    }`}
-                  >
-                    {tHealth(t, analytics?.actionCard.suggestedAction) || '—'}
-                  </span>
-                </div>
-                <MetricGrid>
-                  <Metric label={t('mkt.zoneQuality')} value={tHealth(t, analytics?.actionCard.zoneQuality) || '—'} />
-                  <Metric label={t('mkt.zoneAdjustedEdge')} value={formatPrice(analytics?.actionCard.zoneAdjustedEdge)} />
-                  <Metric
-                    label={t('mkt.spread')}
-                    value={`${formatPrice(analytics?.actionCard.spread)} · ${formatPercent(analytics?.actionCard.spreadPct)}`}
-                  />
-                  <Metric label={t('mkt.bookBias')} value={tHealth(t, analytics?.actionCard.pressureLabel) || '—'} />
-                </MetricGrid>
-                <p className="text-xs leading-relaxed text-ink-soft">
-                  {tActionRationale(t, analytics?.actionCard.rationale, analytics?.actionCard.confidenceSummary) || '—'}
-                </p>
-                <div className="flex flex-wrap gap-1">
-                  {(analytics?.actionCard.alignedSignals ?? []).map((signal) => (
-                    <MarketChip key={signal} tone="green">{tHealth(t, signal)}</MarketChip>
-                  ))}
-                </div>
-                <ConfidenceNote confidence={analytics?.actionCard.confidenceSummary} />
-                <ActionCardTrackRecord
-                  action={analytics?.actionCard.suggestedAction ?? null}
-                  backtestSummary={backtestSummary}
-                />
-              </div>
-            </AnalyticsPanel>
           </div>
       </>
     </PageContent>
-  );
-}
-
-function ActionCardTrackRecord({
-  action,
-  backtestSummary,
-}: {
-  action: string | null;
-  backtestSummary: BacktestSummary | null;
-}) {
-  const { t } = useTranslation();
-  if (!action || !backtestSummary) return null;
-
-  const stats = backtestSummary.buyTradeStats.find((s) => s.label === action);
-
-  if (!stats || stats.tradeCount < 5 || stats.hitRate === null || stats.medianReturnPct === null) {
-    return null;
-  }
-
-  const hitPct = Math.round(stats.hitRate * 100);
-  const returnSign = stats.medianReturnPct >= 0 ? '+' : '';
-  const dayNote = stats.medianDaysHeld !== null ? ` over ~${stats.medianDaysHeld.toFixed(1)}d` : '';
-  const tone =
-    stats.medianReturnPct >= 5 ? 'green' : stats.medianReturnPct >= 0 ? 'amber' : 'red';
-
-  return (
-    <div
-      className={`flex flex-col gap-1 rounded-md border px-2.5 py-2 text-xs leading-relaxed ${
- tone === 'green'
- ? 'border-accent-green/25 bg-accent-green/8 text-accent-green'
- : tone === 'amber'
- ? 'border-accent-amber/25 bg-accent-amber/8 text-accent-amber'
- : 'border-accent-red/25 bg-accent-red/8 text-accent-red'
- }`}
-    >
-      <span className="font-mono text-xs font-semibold opacity-80">
-        {t('mkt.trackRecord')}
-      </span>
-      <span>
-        {`${action} signals here: ${hitPct}% hit rate, median ${returnSign}${stats.medianReturnPct.toFixed(1)}%${dayNote} (${stats.tradeCount} graded trades)`}
-      </span>
-    </div>
+    </>
   );
 }
 
@@ -2445,8 +2322,42 @@ function AnalysisTab() {
   // null-safe and every panel shows its own loading overlay until revealed, so the
   // loading view matches the loaded view exactly (panels present, content pending).
 
+  /* The provenance stamp lives in the page heading's meta (it was a row of its own above Quick
+     View). One extra word only while wave 2 is still out: the stamp says how old the numbers are,
+     and what it cannot say on its own is that they are about to change. */
+  const heading = (
+    <PageHeading
+      page="market"
+      meta={
+        selectedItem ? (
+          <>
+            {t('mkt.fresh.computed')} {formatRelativeTimestamp(analysis?.computedAt ?? null)}
+            {showingCachedFigures && analysisLoading ? ` · ${t('mkt.fresh.updating')}` : ''}
+          </>
+        ) : null
+      }
+      actions={
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-ink-dim hover:text-ink"
+          disabled={analysisLoading || !selectedItem}
+          aria-label={t('market.refreshAnalysis')}
+          title={t('market.refreshAnalysis')}
+          onClick={() => {
+            void loadSelectedMarketAnalysis({ force: true });
+          }}
+        >
+          <RefreshIcon />
+        </Button>
+      }
+    />
+  );
+
   if (marketVariantsError && marketVariants.length === 0 && !selectedMarketVariantKey) {
     return (
+      <>
+      {heading}
       <PageContent>
         <EmptyAnalyticsState
           title={t('a11y.analysisFailed')}
@@ -2459,15 +2370,19 @@ function AnalysisTab() {
           }}
         />
       </PageContent>
+      </>
     );
   }
 
   if (marketVariants.length > 1 && !selectedMarketVariantKey) {
     return (
+      <>
+      {heading}
       <PageContent>
         <EmptyAnalyticsState body={t('mkb.pickRankAnalysis')} />
         {marketVariantsError ? <MarketInlineNotice tone="error" message={marketVariantsError} /> : null}
       </PageContent>
+      </>
     );
   }
 
@@ -2490,6 +2405,8 @@ function AnalysisTab() {
     itemDetailsError && effectiveItemDetails ? itemDetailsError : null;
 
   return (
+    <>
+    {heading}
     <PageContent ref={pageContentRef} stack gap={5}>
       {analysisError && !analysis && !analysisLoading ? (
         <EmptyAnalyticsState
@@ -2512,169 +2429,28 @@ function AnalysisTab() {
       {itemDetailsDegradedMessage ? (
         <MarketInlineNotice tone="warning" message={itemDetailsDegradedMessage} />
       ) : null}
-      {/* One provenance stamp, matching the rest of the app (Home's "Priced 1d ago",
-          Opportunities' "Prices 1d ago" beside Refresh). This was three separate pills —
-          Snapshot / Stats / Computed — each a full absolute datetime. Three timestamps for one
-          question is two too many, and "computed" is the only one that describes what is on
-          screen: the other two are inputs to it. */}
-      <div className="flex items-center gap-3 px-4 pt-3">
-        <span className="font-mono text-2xs text-ink-faint tabular-nums">
-          {t('mkt.fresh.computed')} {formatRelativeTimestamp(analysis?.computedAt ?? null)}
-          {/* One extra word, only while wave 2 is still out: the stamp already says how old the
-              numbers are, and what it cannot say on its own is that they are about to change. */}
-          {showingCachedFigures && analysisLoading ? ` · ${t('mkt.fresh.updating')}` : ''}
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="ml-auto text-ink-dim hover:text-ink"
-          disabled={analysisLoading}
-          aria-label={t('market.refreshAnalysis')}
-          title={t('market.refreshAnalysis')}
-          onClick={() => {
-            void loadSelectedMarketAnalysis({ force: true });
-          }}
-        >
-          <RefreshIcon />
-        </Button>
-      </div>
-      {/* Top row: what am I looking at, and can I act on it.
-          Quick View sizes to its content and defines the row height; Item details is capped to it
-          and scrolls (see `.market-item-details-cell`). */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-6">
-        <ErrorBoundary label="Quick view">
-          <div className="xl:col-span-4">
-            <QuickViewCard />
-          </div>
-        </ErrorBoundary>
-
-        <div className="relative min-w-0 xl:col-span-2">
-<AnalyticsPanel
-                title={t('a11y.itemDetails')}
-                info={t('mki.reference')}
-                phase={
-                  !selectedItem ? 'idle' : effectiveItemDetails ? 'ready' : 'loading'
-                }
-                errorMessage={effectiveItemDetails ? null : itemDetailsError}
-                className="absolute inset-0"
-                headerAside={
-                  effectiveItemDetails?.category ? (
-                    <div className="flex items-center gap-2">
-                      <MarketStatus>{effectiveItemDetails.category}</MarketStatus>
-                    </div>
-                  ) : null
-                }
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <ItemThumb
-                    src={itemImageUrl ?? null}
-                    fallback={(effectiveItemDetails?.name ?? selectedItem?.name ?? '?').slice(0, 1)}
-                    size="size-12"
-                  />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="truncate text-sm font-semibold text-ink">
-                      {effectiveItemDetails?.name ?? selectedItem?.name ?? '—'}
-                    </span>
-                    {effectiveItemDetails?.wikiLink ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        static
-                        className="-ml-1.5 h-6 self-start px-1.5 text-xs text-accent-blue hover:bg-accent-blue/10 hover:text-accent-blue"
-                        onClick={() => {
-                          void handleOpenExternalLink(effectiveItemDetails.wikiLink);
-                        }}
-                      >
-                        <i className="ti ti-external-link" aria-hidden="true" />
-                        {t('mkt.openWiki')}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-                {effectiveItemDetails?.description ? (
-                  <div className="flex flex-col gap-1.5">
-                    <span className="font-mono text-xs text-ink-dim">{t('mkt.description')}</span>
-                    {/* Flowing text, NOT one block per source line. Warframe's description text
-                        comes out of the game's own localization data hard-wrapped for the in-game
-                        UI, so honouring every source break rendered a paragraph as a stack of
-                        short ragged lines. Stat highlights below are the opposite case — their
-                        breaks are real — which is why only this one flows. */}
-                    <p className="text-xs leading-relaxed text-ink-soft">
-                      {parseWarframeMarkupLines(effectiveItemDetails.description).map((line, lineIndex) => (
-                        <Fragment key={lineIndex}>
-                          {lineIndex > 0 ? ' ' : null}
-                          {line.map((segment, segmentIndex) =>
-                            segment.color ? (
-                              <span key={segmentIndex} style={{ color: segment.color }}>
-                                {segment.text}
-                              </span>
-                            ) : (
-                              <span key={segmentIndex}>{segment.text}</span>
-                            ),
-                          )}
-                        </Fragment>
-                      ))}
-                    </p>
-                  </div>
-                ) : null}
-                {(effectiveItemDetails?.statHighlights.length ?? 0) > 0 ? (
-                  <div className="flex flex-col gap-1.5">
-                    <span className="font-mono text-xs text-ink-dim">{effectiveItemDetails?.rankScaleLabel ?? t('mkt.rankScaling')}</span>
-                    <div className="flex flex-col gap-1.5">
-                      {(effectiveItemDetails?.statHighlights ?? []).map((line) => (
-                        <div key={line} className="flex flex-col gap-0.5 rounded-sm bg-bg-base px-2 py-1.5 text-xs text-ink-soft">
-                          {/* Flowing text, not a flex row. `renderStatHighlightLine` returns up
-                              to three inline fragments — label, the blue changed range, suffix —
-                              and the suffix splits again on colour markup. Under
-                              `flex justify-between` every one of those became a flex item spread
-                              across the panel, so "Gain 1 → 6% weapon Critical Chance for 10s…"
-                              rendered as four columns of ragged text. The treatment was built for
-                              a two-part `label … value` stat row and silently breaks on anything
-                              with more parts, which is most arcanes. */}
-                          {splitWarframeMarkupLines(line).map((segment, segmentIndex) => (
-                            <p key={`${line}-${segmentIndex}`} className="leading-relaxed tabular-nums">
-                              {renderStatHighlightLine(segment)}
-                            </p>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-                <div className="flex flex-col gap-3">
-                  {itemDetailSections.map((section) => (
-                    <div key={section.title} className="flex flex-col gap-1.5">
-                      <span className="font-mono text-xs text-ink-dim">{section.title}</span>
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-                        {section.fields.map((field) => (
-                          <div
-                            key={`${section.title}-${field.label}-${field.value}`}
-                            className="flex min-w-0 flex-col gap-0.5"
-                          >
-                            <span className="font-mono text-xs text-ink-dim">{field.label}</span>
-                            <span className="truncate font-mono text-xs tabular-nums text-ink">
-                              {field.value}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </AnalyticsPanel>
-        </div>
-      </div>
-
-      {/* Two columns that pack independently, rather than one grid of paired rows.
-          In a grid, each row is as tall as its taller panel, so Flip economics and Trend were
-          padded out with dead space to match Liquidity and Risk beside them. Columns let every
-          panel size to its own content and stack flush.
-
-          Left is the opportunity — the economics, where price is going, when to trade it, and what
-          the parts cost. Right is the caveats — how easily you get out, what could distort the
-          edge, and what events are moving it. */}
+      {/* The decision strip: verdict, the five numbers, your position and the two actions. The
+          provenance stamp that sat above it is the page heading's meta now. */}
+      <ErrorBoundary label="Decision strip">
+        <DecisionStrip itemDetails={effectiveItemDetails} cachedFigureHint={cachedFigureHint} />
+      </ErrorBoundary>
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-5">
+        <ErrorBoundary label="Sellers">
+          <SellersPanel />
+        </ErrorBoundary>
+        <ErrorBoundary label="Price 24h">
+          <PriceSignalsPanel />
+        </ErrorBoundary>
+      </div>
+
+      {/* The "why" panels, in three stacks that pack independently (a shared grid row would pad
+          the shorter panel). At 1280 two columns: the opportunity (flip, trend, best times) on the
+          left, the caveats (liquidity, risk, events) on the right. The caveats span both rows and
+          the second row is `1fr`, so whatever height they have over the left side goes below Best
+          times instead of opening a gap above it. From 1800px (`min-[112.5rem]`: rem, because an arbitrary px breakpoint sorts before `xl` and loses), Best times gets a column of its
+          own. */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2 xl:grid-rows-[auto_1fr] min-[112.5rem]:grid-cols-3 min-[112.5rem]:grid-rows-1">
+        <div className="flex min-w-0 flex-col gap-5 xl:col-start-1 xl:row-start-1">
 <AnalyticsPanel
             title={t('a11y.flipAnalysis')}
             info={t('mki.flip')}
@@ -2689,19 +2465,10 @@ function AnalysisTab() {
               </div>
             }
           >
+            {/* Entry, exit and net margin are the strip's (`DecisionStrip`); what is left here is how
+                the margin is made up and how efficient the flip is. */}
             <MetricGrid>
-              <Metric label={t('mkt.entryPrice')} value={formatPrice(analysis?.flipAnalysis.entryPrice)} />
-              <Metric
-                label={t('mkt.exitPrice')}
-                value={formatPrice(analysis?.flipAnalysis.exitPrice)}
-                hint={cachedFigureHint}
-              />
               <Metric label={t('mkt.grossMargin')} value={formatPrice(analysis?.flipAnalysis.grossMargin)} />
-              <Metric
-                label={t('mkt.netMargin')}
-                value={formatPrice(analysis?.flipAnalysis.netMargin)}
-                hint={cachedFigureHint}
-              />
               <Metric
                 label={t('mkt.efficiencyScore')}
                 value={`${formatPercent(analysis?.flipAnalysis.efficiencyScore)} · ${tHealth(t, analysis?.flipAnalysis.efficiencyLabel) || '—'}`}
@@ -2728,24 +2495,7 @@ function AnalysisTab() {
               <Metric label={t('mkt.direction')} value={tHealth(t, analysis?.trend.direction) || '—'} />
               <Metric label={t('mkt.confidence')} value={formatPercent(analysis?.trend.confidence)} />
             </MetricGrid>
-            {/* The three slopes were in the grid above and again as cards below — stated twice.
-                The cards win: a slope is a signed magnitude, and the bar is what makes 1H vs 6H
-                comparable at a glance. */}
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { label: '1H', value: analysis?.trend.slope1h ?? null },
-                { label: '3H', value: analysis?.trend.slope3h ?? null },
-                { label: '6H', value: analysis?.trend.slope6h ?? null },
-              ].map((slope) => (
-                <SlopeCard
-                  key={slope.label}
-                  label={t('mkt.slopeLabel', { window: slope.label })}
-                  value={formatPercent(slope.value)}
-                  magnitude={slopeToUnitInterval(slope.value)}
-                  positive={(slope.value ?? 0) >= 0}
-                />
-              ))}
-            </div>
+            {/* Slopes live on Charts › Trend quality only (layout pass §1). */}
             <div className="flex flex-col gap-1">
               <span className="font-mono text-xs text-ink-dim">
                 {t('mkt.summary')}
@@ -2756,6 +2506,147 @@ function AnalysisTab() {
             </div>
             <ConfidenceNote confidence={analysis?.trend.confidenceSummary} />
           </AnalyticsPanel>
+        </div>
+        <div className="flex min-w-0 flex-col gap-5 xl:col-start-2 xl:row-span-2 xl:row-start-1 min-[112.5rem]:row-span-1">
+<AnalyticsPanel
+            title={t('a11y.liquidityDetail')}
+            info={t('mki.liquidity')}
+            phase={analysisPhase}
+            errorMessage={analysisError}
+            headerAside={
+              <div className="flex items-center gap-2">
+                <MarketStatus tone="blue">
+                  {analysis?.liquidityDetail.state ?? t('mkt.profiling')}
+                </MarketStatus>
+                <ConfidenceBadge confidence={analysis?.liquidityDetail.confidenceSummary} />
+              </div>
+            }
+          >
+            <MetricGrid>
+              <Metric label={t('mkt.state')} value={analysis?.liquidityDetail.state ?? '—'} />
+              <Metric label={t('mkt.sellersWithin')} value={formatNumber(analysis?.liquidityDetail.sellersWithinTwoPt, 0)} />
+              <Metric
+                label={t('mkt.undercutVelocity')}
+                value={`${formatNumber(analysis?.liquidityDetail.undercutVelocity, 2)} / h`}
+              />
+            </MetricGrid>
+            {/* Demand ratio, quantity-weighted demand and liquidity were in the grid above AND in
+                a signal board below it — the same three numbers twice, once as text and once as a
+                bar. `SignalMeter` carries label, value and proportion in one row, so they are
+                stated once. */}
+            <div className="flex flex-col gap-3">
+              <SignalMeter
+                label={t('mkt.demandRatio')}
+                value={formatNumber(analysis?.liquidityDetail.demandRatio, 2)}
+                fill={ratioToUnitInterval(analysis?.liquidityDetail.demandRatio)}
+                tone="blue"
+              />
+              <SignalMeter
+                label={t('mkt.qtyWeightedDemand')}
+                value={formatPercent(analysis?.liquidityDetail.quantityWeightedDemand)}
+                fill={toUnitInterval(analysis?.liquidityDetail.quantityWeightedDemand)}
+                tone="green"
+              />
+              <SignalMeter
+                label={t('mkt.liquidityScore')}
+                value={formatPercent(analysis?.liquidityDetail.liquidityScore)}
+                fill={toUnitInterval(analysis?.liquidityDetail.liquidityScore)}
+                tone="cyan"
+              />
+            </div>
+            <ConfidenceNote confidence={analysis?.liquidityDetail.confidenceSummary} />
+          </AnalyticsPanel>
+<AnalyticsPanel
+            title={t('a11y.manipulationRisk')}
+            info={t('mki.risk')}
+            phase={analysisPhase}
+            errorMessage={analysisError}
+            headerAside={
+              <div className="flex items-center gap-2">
+                <MarketStatus tone={getRiskTone(analysis?.manipulationRisk.riskLevel)}>
+                  {tHealth(t, analysis?.manipulationRisk.riskLevel) || t('trades.row.building')}
+                </MarketStatus>
+                <ConfidenceBadge confidence={analysis?.manipulationRisk.confidenceSummary} />
+              </div>
+            }
+          >
+            <MetricGrid>
+              <Metric label={t('mkt.riskLevel')} value={tHealth(t, analysis?.manipulationRisk.riskLevel) || '—'} />
+              <Metric label={t('mkt.activeSignals')} value={formatNumber(analysis?.manipulationRisk.activeSignals, 0)} />
+              <Metric label={t('mkt.efficiencyPenalty')} value={formatPercent(analysis?.manipulationRisk.efficiencyPenaltyPct)} />
+            </MetricGrid>
+            <SignalMeter
+              label={t('mkt.penaltyApplied')}
+              value={formatPercent(analysis?.manipulationRisk.efficiencyPenaltyPct)}
+              fill={toUnitInterval(analysis?.manipulationRisk.efficiencyPenaltyPct)}
+              tone="red"
+            />
+            <ConfidenceNote confidence={analysis?.manipulationRisk.confidenceSummary} />
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(analysis?.manipulationRisk.signals ?? []).map((signal) => (
+                <div
+                  key={signal.key}
+                  // An ACTIVE manipulation signal is the thing you came to this panel to find,
+                  // so it takes the red frame; a clear one stays neutral and recedes.
+                  className={`flex min-w-0 flex-col gap-1 rounded-md border px-2.5 py-2 ${
+                    signal.active
+                      ? 'border-accent-red/30 bg-accent-red/8'
+                      : 'border-line bg-bg-base'
+                  }`}
+                >
+                  <span className="font-mono text-xs text-ink-dim">{tHealth(t, signal.label)}</span>
+                  <span
+                    className={`font-mono text-xs font-semibold ${
+ signal.active ? 'text-accent-red' : 'text-ink-dim'
+ }`}
+                  >
+                    {signal.active ? t('mkt.signal.active') : t('mkt.signal.clear')}
+                  </span>
+                  <p className="text-2xs leading-relaxed text-ink-dim">
+                    {tSignalDetail(t, signal.detail)}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </AnalyticsPanel>
+<AnalyticsPanel
+            title={t('a11y.eventContext')}
+            info={t('mki.worldstate')}
+            phase={analysisPhase}
+            errorMessage={analysisError}
+            headerAside={
+              <div className="flex items-center gap-2">
+                <MarketStatus tone="amber">
+                  {eventContextEntries.length} {eventContextEntries.length === 1 ? 'match' : 'matches'}
+                </MarketStatus>
+                <ConfidenceBadge confidence={eventContextConfidence} />
+              </div>
+            }
+          >
+            {/* A timeline: each entry carries a warm left edge so the column reads as a
+                sequence of things happening, not a bag of cards. */}
+            {eventContextEntries.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                {eventContextEntries.map((entry) => (
+                  <div
+                    key={`${entry.label}-${entry.impact}`}
+                    className="flex min-w-0 flex-col gap-1 rounded-md border border-line border-l-[3px] border-l-accent-amber/70 bg-bg-base px-2.5 py-2"
+                  >
+                    <span className="font-mono text-xs text-ink-dim">{entry.label}</span>
+                    <p className="text-xs leading-relaxed text-ink-soft">{entry.impact}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1">
+                <span className="font-mono text-xs text-ink-dim">{t('mkt.noActiveContext')}</span>
+                <p className="text-xs leading-relaxed text-ink-soft">{t('mkt.noActiveBody')}</p>
+              </div>
+            )}
+            <ConfidenceNote confidence={eventContextConfidence} />
+          </AnalyticsPanel>
+        </div>
+        <div className="flex min-w-0 flex-col gap-5 xl:col-start-1 xl:row-start-2 min-[112.5rem]:col-start-3 min-[112.5rem]:row-start-1">
 <AnalyticsPanel
             title={t('a11y.timeOfDayLiquidity')}
             info={t('mki.timeOfDay')}
@@ -2763,9 +2654,11 @@ function AnalysisTab() {
             errorMessage={analysisError}
               headerAside={
                 <div className="flex items-center gap-2">
-                  <MarketStatus tone="blue">
-                    {timeOfDayDisplay.todayBestLabels[0] ?? t('trades.row.building')}
-                  </MarketStatus>
+                  {/* Nothing rather than "Building…": with no trades seen today there is no best
+                      window yet, and the grid can take a week to fill. */}
+                  {timeOfDayDisplay.todayBestLabels[0] ? (
+                    <MarketStatus tone="blue">{timeOfDayDisplay.todayBestLabels[0]}</MarketStatus>
+                  ) : null}
                   <ConfidenceBadge confidence={analysis?.timeOfDayLiquidity.confidenceSummary} />
                 </div>
               }
@@ -2791,7 +2684,9 @@ function AnalysisTab() {
                 <div
                   key={row.weekday}
                   className={`grid items-center gap-[3px] [grid-template-columns:34px_repeat(12,minmax(0,1fr))] ${
-                    row.isToday ? '[&>span]:shadow-[inset_0_-2px_0_rgba(116,237,177,0.25)]' : ''
+                    row.isToday
+                      ? '[&>span]:font-semibold [&>span]:text-ink [&>div>div]:shadow-[inset_0_-2px_0_color-mix(in_srgb,var(--color-accent-green)_40%,transparent)]'
+                      : ''
                   }`}
                 >
                   <span className="truncate font-mono text-2xs text-ink-dim">{row.label}</span>
@@ -2800,7 +2695,7 @@ function AnalysisTab() {
                   <div className="contents">
                     {row.cells.map((cell) => (
                       <div
-                        key={cell.bucketIndex}
+                        key={cell.blockIndex}
                         // The heat is an inline `backgroundColor`, not a CSS variable feeding a
                         // gradient: it plots `heatScore` directly, so alpha scales with the real
                         // number and a cold cell cannot look warm. Cells with no samples get a
@@ -2820,11 +2715,14 @@ function AnalysisTab() {
                             : undefined
                         }
                         title={[
-                          `${row.label} ${cell.label} (UTC)`,
+                          t('mkt.tod.cellTitle', {
+                            local: `${row.label} ${cell.label}`,
+                            utc: `${tActive(WEEKDAY_LABEL_KEYS[cell.utcWeekday])} ${cell.utcLabel}`,
+                          }),
                           `${t('mkt.heat')} ${formatPercent((cell.heatScore ?? 0) * 100)}`,
                           `${t('mkt.liquidity')} ${formatPercent(cell.avgLiquidityScore)}`,
                           `${t('mkt.volume')} ${formatNumber(cell.avgHourlyVolume, 0)}`,
-                          cell.sampleCount > 0 ? `${t('mkt.samples')} ${cell.sampleCount}` : t('mkt.noDataYet'),
+                          cell.sampleCount > 0 ? `${t('mkt.samples')} ${cell.sampleCount}` : t('mkt.tod.noTrades'),
                         ].join('\n')}
                       />
                     ))}
@@ -2832,8 +2730,16 @@ function AnalysisTab() {
                 </div>
               ))}
             </div>
+            {/* The empty swatch's key: an empty cell means nothing seen yet, never zero trades.
+                The hourly history fills over about a week of statistics fetches. */}
+            <div className="flex items-center gap-1.5 text-2xs text-ink-dim">
+              <span className="size-3 rounded-sm bg-white/[0.03]" aria-hidden="true" />
+              {t('mkt.tod.noTrades')}
+            </div>
             <ConfidenceNote confidence={analysis?.timeOfDayLiquidity.confidenceSummary} />
           </AnalyticsPanel>
+        </div>
+      </div>
 <AnalyticsPanel
             title={
               analysis?.supplyContext.mode === 'set-components'
@@ -3053,149 +2959,123 @@ function AnalysisTab() {
             )}
             <ConfidenceNote confidence={analysis?.supplyContext.confidenceSummary} />
           </AnalyticsPanel>
-        </div>
-        <div className="flex min-w-0 flex-col gap-5">
+
+      {/* Reference, not a decision: description, stats and dates go last. */}
 <AnalyticsPanel
-            title={t('a11y.liquidityDetail')}
-            info={t('mki.liquidity')}
-            phase={analysisPhase}
-            errorMessage={analysisError}
-            headerAside={
-              <div className="flex items-center gap-2">
-                <MarketStatus tone="blue">
-                  {analysis?.liquidityDetail.state ?? t('mkt.profiling')}
-                </MarketStatus>
-                <ConfidenceBadge confidence={analysis?.liquidityDetail.confidenceSummary} />
-              </div>
-            }
-          >
-            <MetricGrid>
-              <Metric label={t('mkt.state')} value={analysis?.liquidityDetail.state ?? '—'} />
-              <Metric label={t('mkt.sellersWithin')} value={formatNumber(analysis?.liquidityDetail.sellersWithinTwoPt, 0)} />
-              <Metric
-                label={t('mkt.undercutVelocity')}
-                value={`${formatNumber(analysis?.liquidityDetail.undercutVelocity, 2)} / h`}
-              />
-            </MetricGrid>
-            {/* Demand ratio, quantity-weighted demand and liquidity were in the grid above AND in
-                a signal board below it — the same three numbers twice, once as text and once as a
-                bar. `SignalMeter` carries label, value and proportion in one row, so they are
-                stated once. */}
-            <div className="flex flex-col gap-3">
-              <SignalMeter
-                label={t('mkt.demandRatio')}
-                value={formatNumber(analysis?.liquidityDetail.demandRatio, 2)}
-                fill={ratioToUnitInterval(analysis?.liquidityDetail.demandRatio)}
-                tone="blue"
-              />
-              <SignalMeter
-                label={t('mkt.qtyWeightedDemand')}
-                value={formatPercent(analysis?.liquidityDetail.quantityWeightedDemand)}
-                fill={toUnitInterval(analysis?.liquidityDetail.quantityWeightedDemand)}
-                tone="green"
-              />
-              <SignalMeter
-                label={t('mkt.liquidityScore')}
-                value={formatPercent(analysis?.liquidityDetail.liquidityScore)}
-                fill={toUnitInterval(analysis?.liquidityDetail.liquidityScore)}
-                tone="cyan"
-              />
-            </div>
-            <ConfidenceNote confidence={analysis?.liquidityDetail.confidenceSummary} />
-          </AnalyticsPanel>
-<AnalyticsPanel
-            title={t('a11y.manipulationRisk')}
-            info={t('mki.risk')}
-            phase={analysisPhase}
-            errorMessage={analysisError}
-            headerAside={
-              <div className="flex items-center gap-2">
-                <MarketStatus tone={getRiskTone(analysis?.manipulationRisk.riskLevel)}>
-                  {tHealth(t, analysis?.manipulationRisk.riskLevel) || t('trades.row.building')}
-                </MarketStatus>
-                <ConfidenceBadge confidence={analysis?.manipulationRisk.confidenceSummary} />
-              </div>
-            }
-          >
-            <MetricGrid>
-              <Metric label={t('mkt.riskLevel')} value={tHealth(t, analysis?.manipulationRisk.riskLevel) || '—'} />
-              <Metric label={t('mkt.activeSignals')} value={formatNumber(analysis?.manipulationRisk.activeSignals, 0)} />
-              <Metric label={t('mkt.efficiencyPenalty')} value={formatPercent(analysis?.manipulationRisk.efficiencyPenaltyPct)} />
-            </MetricGrid>
-            <SignalMeter
-              label={t('mkt.penaltyApplied')}
-              value={formatPercent(analysis?.manipulationRisk.efficiencyPenaltyPct)}
-              fill={toUnitInterval(analysis?.manipulationRisk.efficiencyPenaltyPct)}
-              tone="red"
-            />
-            <ConfidenceNote confidence={analysis?.manipulationRisk.confidenceSummary} />
-            <div className="grid gap-2 sm:grid-cols-2">
-              {(analysis?.manipulationRisk.signals ?? []).map((signal) => (
-                <div
-                  key={signal.key}
-                  // An ACTIVE manipulation signal is the thing you came to this panel to find,
-                  // so it takes the red frame; a clear one stays neutral and recedes.
-                  className={`flex min-w-0 flex-col gap-1 rounded-md border px-2.5 py-2 ${
-                    signal.active
-                      ? 'border-accent-red/30 bg-accent-red/8'
-                      : 'border-line bg-bg-base'
-                  }`}
-                >
-                  <span className="font-mono text-xs text-ink-dim">{tHealth(t, signal.label)}</span>
-                  <span
-                    className={`font-mono text-xs font-semibold ${
- signal.active ? 'text-accent-red' : 'text-ink-dim'
- }`}
-                  >
-                    {signal.active ? t('mkt.signal.active') : t('mkt.signal.clear')}
-                  </span>
-                  <p className="text-2xs leading-relaxed text-ink-dim">
-                    {tSignalDetail(t, signal.detail)}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </AnalyticsPanel>
-<AnalyticsPanel
-            title={t('a11y.eventContext')}
-            info={t('mki.worldstate')}
-            phase={analysisPhase}
-            errorMessage={analysisError}
-            headerAside={
-              <div className="flex items-center gap-2">
-                <MarketStatus tone="amber">
-                  {eventContextEntries.length} {eventContextEntries.length === 1 ? 'match' : 'matches'}
-                </MarketStatus>
-                <ConfidenceBadge confidence={eventContextConfidence} />
-              </div>
-            }
-          >
-            {/* A timeline: each entry carries a warm left edge so the column reads as a
-                sequence of things happening, not a bag of cards. */}
-            {eventContextEntries.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                {eventContextEntries.map((entry) => (
-                  <div
-                    key={`${entry.label}-${entry.impact}`}
-                    className="flex min-w-0 flex-col gap-1 rounded-md border border-line border-l-[3px] border-l-accent-amber/70 bg-bg-base px-2.5 py-2"
-                  >
-                    <span className="font-mono text-xs text-ink-dim">{entry.label}</span>
-                    <p className="text-xs leading-relaxed text-ink-soft">{entry.impact}</p>
+                title={t('a11y.itemDetails')}
+                info={t('mki.reference')}
+                phase={
+                  !selectedItem ? 'idle' : effectiveItemDetails ? 'ready' : 'loading'
+                }
+                errorMessage={effectiveItemDetails ? null : itemDetailsError}
+                headerAside={
+                  effectiveItemDetails?.category ? (
+                    <div className="flex items-center gap-2">
+                      <MarketStatus>{effectiveItemDetails.category}</MarketStatus>
+                    </div>
+                  ) : null
+                }
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <ItemThumb
+                    src={itemImageUrl ?? null}
+                    fallback={(effectiveItemDetails?.name ?? selectedItem?.name ?? '?').slice(0, 1)}
+                    size="size-12"
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="truncate text-sm font-semibold text-ink">
+                      {effectiveItemDetails?.name ?? selectedItem?.name ?? '—'}
+                    </span>
+                    {effectiveItemDetails?.wikiLink ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        static
+                        className="-ml-1.5 h-6 self-start px-1.5 text-xs text-accent-blue hover:bg-accent-blue/10 hover:text-accent-blue"
+                        onClick={() => {
+                          void handleOpenExternalLink(effectiveItemDetails.wikiLink);
+                        }}
+                      >
+                        <i className="ti ti-external-link" aria-hidden="true" />
+                        {t('mkt.openWiki')}
+                      </Button>
+                    ) : null}
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1">
-                <span className="font-mono text-xs text-ink-dim">{t('mkt.noActiveContext')}</span>
-                <p className="text-xs leading-relaxed text-ink-soft">{t('mkt.noActiveBody')}</p>
-              </div>
-            )}
-            <ConfidenceNote confidence={eventContextConfidence} />
-          </AnalyticsPanel>
-        </div>
-      </div>
+                </div>
+                {effectiveItemDetails?.description ? (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="font-mono text-xs text-ink-dim">{t('mkt.description')}</span>
+                    {/* Flowing text, NOT one block per source line. Warframe's description text
+                        comes out of the game's own localization data hard-wrapped for the in-game
+                        UI, so honouring every source break rendered a paragraph as a stack of
+                        short ragged lines. Stat highlights below are the opposite case — their
+                        breaks are real — which is why only this one flows. */}
+                    <p className="text-xs leading-relaxed text-ink-soft">
+                      {parseWarframeMarkupLines(effectiveItemDetails.description).map((line, lineIndex) => (
+                        <Fragment key={lineIndex}>
+                          {lineIndex > 0 ? ' ' : null}
+                          {line.map((segment, segmentIndex) =>
+                            segment.color ? (
+                              <span key={segmentIndex} style={{ color: segment.color }}>
+                                {segment.text}
+                              </span>
+                            ) : (
+                              <span key={segmentIndex}>{segment.text}</span>
+                            ),
+                          )}
+                        </Fragment>
+                      ))}
+                    </p>
+                  </div>
+                ) : null}
+                {(effectiveItemDetails?.statHighlights.length ?? 0) > 0 ? (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="font-mono text-xs text-ink-dim">{effectiveItemDetails?.rankScaleLabel ?? t('mkt.rankScaling')}</span>
+                    <div className="flex flex-col gap-1.5">
+                      {(effectiveItemDetails?.statHighlights ?? []).map((line) => (
+                        <div key={line} className="flex flex-col gap-0.5 rounded-sm bg-bg-base px-2 py-1.5 text-xs text-ink-soft">
+                          {/* Flowing text, not a flex row. `renderStatHighlightLine` returns up
+                              to three inline fragments — label, the blue changed range, suffix —
+                              and the suffix splits again on colour markup. Under
+                              `flex justify-between` every one of those became a flex item spread
+                              across the panel, so "Gain 1 → 6% weapon Critical Chance for 10s…"
+                              rendered as four columns of ragged text. The treatment was built for
+                              a two-part `label … value` stat row and silently breaks on anything
+                              with more parts, which is most arcanes. */}
+                          {splitWarframeMarkupLines(line).map((segment, segmentIndex) => (
+                            <p key={`${line}-${segmentIndex}`} className="leading-relaxed tabular-nums">
+                              {renderStatHighlightLine(segment)}
+                            </p>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                <div className="flex flex-col gap-3">
+                  {itemDetailSections.map((section) => (
+                    <div key={section.title} className="flex flex-col gap-1.5">
+                      <span className="font-mono text-xs text-ink-dim">{section.title}</span>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+                        {section.fields.map((field) => (
+                          <div
+                            key={`${section.title}-${field.label}-${field.value}`}
+                            className="flex min-w-0 flex-col gap-0.5"
+                          >
+                            <span className="font-mono text-xs text-ink-dim">{field.label}</span>
+                            <span className="truncate font-mono text-xs tabular-nums text-ink">
+                              {field.value}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </AnalyticsPanel>
       </>
     </PageContent>
+    </>
   );
 }
 
@@ -3210,7 +3090,6 @@ export function MarketPage() {
 
   return (
     <>
-      <PageHeading page="market" />
 
       {/* Quick View lives INSIDE the Summary tab, beside Item details — not here. Rendering it
           at page level put it above both sub-views, but Charts is about price history over time

@@ -35,12 +35,6 @@ export function useSubNav(page: PageId): {
         active: store.scannersSubTab,
         select: (id) => store.setScannersSubTab(id as never),
       };
-    case 'opportunities':
-      return {
-        items,
-        active: store.opportunitiesSubTab,
-        select: (id) => store.setOpportunitiesSubTab(id as never),
-      };
     case 'inventory':
       return {
         items,

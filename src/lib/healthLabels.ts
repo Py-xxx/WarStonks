@@ -234,6 +234,10 @@ const ACTION_RATIONALE_KEYS: Record<string, TranslationKey> = {
     'mkt.actionRationaleCaution',
   'The item needs either a deeper discount, stronger buy support, or a cleaner spread before acting.':
     'mkt.actionRationaleWait',
+  // Vetoes (rule version 2): the checks the retired trade posture made, now in the one verdict.
+  'Manipulation risk is high, so the floor may not hold.': 'mkt.actionRationaleVetoRisk',
+  'No edge: the exit zone is not above the cheapest listing.': 'mkt.actionRationaleVetoNoEdge',
+  'Too little trading to sell reliably.': 'mkt.actionRationaleVetoThin',
 };
 
 /** The backend appends a confidence-reduced suffix to the base sentence before sending it, so we

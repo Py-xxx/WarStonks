@@ -116,7 +116,6 @@ import { formatSettingsErrorMessage } from '../lib/settingsErrorHandling';
 import { describeSignInError } from '../lib/tradesErrorHandling';
 import { isWorldStateDataStale } from '../lib/worldStateRefreshWindow';
 import type {
-  OpportunitiesSubTab,
   InventorySubTab,
   ScannersSubTab,
   PortfolioSubTab,
@@ -1589,14 +1588,6 @@ export interface PendingTradeListing {
   price: number | null;
 }
 
-/** A request to switch the Opportunities page's subtab from elsewhere (e.g. a "Farm" action). */
-export type RequestedOpportunitiesTab =
-  | 'opportunities'
-  | 'farm-now'
-  | 'owned-relics'
-  | 'set-planner'
-  | 'inventory';
-
 /** A live underpriced listing as held in the store: the backend event plus UI/verify state. */
 export interface UnderpricedListingCard extends UnderpricedListing {
   receivedAt: number;
@@ -1866,8 +1857,6 @@ interface AppStore {
   pendingTradeListing: PendingTradeListing | null;
   requestTradeListing: (req: PendingTradeListing) => void;
   clearPendingTradeListing: () => void;
-  requestedOpportunitiesTab: RequestedOpportunitiesTab | null;
-  requestedFarmNowSearch: string | null;
 
   /** Slugs of every item obtainable from a relic, from the cached arbitrage scan. Lets any item
    *  name in the app decide whether "View drop details" is meaningful without its own query. */
@@ -1895,8 +1884,9 @@ interface AppStore {
    *  recorded for run-count/odds accuracy only. */
   logFarmingDrop: (drop: FarmingSessionDrop) => Promise<void>;
   undoLastFarmingRun: () => Promise<void>;
-  requestOpportunitiesTab: (tab: RequestedOpportunitiesTab, search?: string) => void;
-  clearRequestedOpportunitiesTab: () => void;
+  /** Opens Inventory › What to farm with `search` in its search box (empty when omitted): the
+   *  deep link behind every "Farm" action. Navigation, so it clears the back button. */
+  openFarmNow: (search?: string) => void;
   openItemAnalysis: (target: ItemQuickViewTarget) => Promise<void>;
 
   // Owned relics — single source of truth in the store (persists across navigation). Display reads
@@ -1963,11 +1953,12 @@ interface AppStore {
   /* Sub-view selection for the pages that used to hold it in component `useState`. It lives here
      now because the sidebar owns sub-navigation, and the sidebar cannot read a page's local
      state. See `src/lib/navigation.ts` for the definitions these ids come from. */
-  opportunitiesSubTab: OpportunitiesSubTab;
-  setOpportunitiesSubTab: (tab: OpportunitiesSubTab) => void;
-
   inventorySubTab: InventorySubTab;
   setInventorySubTab: (tab: InventorySubTab) => void;
+  /** What to farm's search query. Store-owned so a "Farm" action elsewhere can open the view
+   *  with a part already searched, without a one-shot request the page has to consume. */
+  farmNowSearch: string;
+  setFarmNowSearch: (search: string) => void;
 
   scannersSubTab: ScannersSubTab;
   setScannersSubTab: (tab: ScannersSubTab) => void;
@@ -2003,8 +1994,6 @@ export const useAppStore = create<AppStore>((set, get) => ({
   pinnedOpportunities: loadPinnedOpportunities(),
   dismissedOpportunityKeys: new Set<string>(),
   pendingTradeListing: null,
-  requestedOpportunitiesTab: null,
-  requestedFarmNowSearch: null,
   relicDropSlugs: new Set<string>(),
   itemExitPrices: new Map<string, number>(),
   farmingSession: readPersistedFarmingSession(),
@@ -2043,6 +2032,42 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
   openItemInQuickView: async (target, destination = 'stay') => {
     const state = get();
+
+    // Only a move records Back. `'stay'` (the global search) used to record it too, which put a
+    // Back button on screen pointing at the page you were already on. A move that lands where you
+    // already are records nothing either, for the same reason. `'market'` always lands on
+    // Overview: it is where an opened item is, and Charts is reached from the sidebar.
+    const navigate = () => {
+      if (destination === 'stay') {
+        return;
+      }
+      const nextPage = destination === 'home' ? ('home' as const) : ('market' as const);
+      const nextSubTab = destination === 'market' ? ('analysis' as const) : state.marketSubTab;
+      if (state.activePage === nextPage && state.marketSubTab === nextSubTab) {
+        return;
+      }
+      set({
+        navigationBack: {
+          activePage: state.activePage,
+          marketSubTab: state.marketSubTab,
+        } satisfies NavigationSnapshot,
+        activePage: nextPage,
+        marketSubTab: nextSubTab,
+      });
+    };
+
+    // Opening the item that is already loaded (TopBar's "Open in Market", or an `ItemName` row for
+    // the current item) only moves. Reloading reset the chosen rank to the default and fetched
+    // the orders again. An item that failed to load is reloaded, so opening it is also a retry.
+    const loaded = state.quickView.selectedItem;
+    const isLoadedItem =
+      loaded !== null
+      && ((target.wfmId != null && target.wfmId === loaded.wfmId)
+        || (target.slug != null && target.slug === loaded.slug));
+    if (destination !== 'stay' && isLoadedItem && !state.quickView.errorMessage) {
+      navigate();
+      return;
+    }
 
     // Resolve to a full autocomplete item. Most call sites already carry the itemId +
     // slug + wfmId; if wfmId is missing (e.g. a watchlist entry persisted before wfmId
@@ -2085,16 +2110,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       return;
     }
 
-    // Capture where we came from so the user can go back (don't stack onto an existing
-    // back target while already viewing items).
-    set({
-      navigationBack: {
-        activePage: state.activePage,
-        marketSubTab: state.marketSubTab,
-      } satisfies NavigationSnapshot,
-      ...(destination === 'home' ? { activePage: 'home' as const } : {}),
-      ...(destination === 'market' ? { activePage: 'market' as const } : {}),
-    });
+    navigate();
 
     // Record in recents (most-recent first, deduped by slug).
     set((current) => {
@@ -4319,15 +4335,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
       console.error('[items] failed to build relic drop index', error);
     }
   },
-  requestOpportunitiesTab: (tab, search) =>
+  openFarmNow: (search) =>
     set({
-      requestedOpportunitiesTab: tab,
-      requestedFarmNowSearch: search ?? null,
-      activePage: 'opportunities',
+      activePage: 'inventory',
+      inventorySubTab: 'farm-now',
+      farmNowSearch: search ?? '',
       navigationBack: null,
     }),
-  clearRequestedOpportunitiesTab: () =>
-    set({ requestedOpportunitiesTab: null, requestedFarmNowSearch: null }),
 
   startFarmingSession: (session) => {
     const next: FarmingSession = { ...session, startedAt: new Date().toISOString(), runs: [] };
@@ -5339,11 +5353,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
   eventsSubTab: 'overview',
   setEventsSubTab: (tab) => set({ eventsSubTab: tab }),
 
-  opportunitiesSubTab: 'opportunities',
-  setOpportunitiesSubTab: (tab) => set({ opportunitiesSubTab: tab }),
-
   inventorySubTab: 'set-planner',
   setInventorySubTab: (tab) => set({ inventorySubTab: tab }),
+  farmNowSearch: '',
+  setFarmNowSearch: (search) => set({ farmNowSearch: search }),
 
   scannersSubTab: 'arbitrage',
   setScannersSubTab: (tab) => set({ scannersSubTab: tab }),

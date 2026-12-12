@@ -14,7 +14,7 @@ export type PageId =
 
 export type SellerMode = 'ingame' | 'ingame-online';
 export type TradePeriod = '7d' | '30d' | '90d' | 'all';
-export type TradesSubTab = 'orders' | 'health' | 'detection';
+export type TradesSubTab = 'orders' | 'health';
 /** The four sections of the settings dialog. `discord-webhook` is gone: Discord is a
  *  notification channel, and it now lives inside Notifications where its toggles are. */
 export type SettingsSection = 'notifications' | 'alecaframe' | 'language' | 'data';
@@ -1149,6 +1149,10 @@ export interface ItemAnalyticsResponse {
 }
 
 export interface AnalysisHeadline {
+  /** Closed trades in the latest 48h statistics window; null when none, or older than a day. */
+  sold48h: number | null;
+  /** The highest buy order in the current snapshot. */
+  topBid: number | null;
   entryPrice: number | null;
   exitPrice: number | null;
   exitPercentileLabel: string;
@@ -1230,7 +1234,20 @@ export interface TimeOfDayLiquiditySummary {
   /** Best 2-hour windows for today's weekday, highest heat first. */
   todayBestLabels: string[];
   buckets: TimeOfDayLiquidityBucket[];
+  /** 7 × 24 UTC hours (Monday 00:00 first), unscored. The grid is drawn from these in local time. */
+  hourOfWeek: HourOfWeekCell[];
   confidenceSummary: MarketConfidenceSummary;
+}
+
+export interface HourOfWeekCell {
+  /** 0 = Monday … 6 = Sunday, UTC. */
+  weekday: number;
+  /** 0–23, UTC. */
+  hour: number;
+  avgLiquidityScore: number;
+  liquiditySamples: number;
+  avgHourlyVolume: number;
+  volumeSamples: number;
 }
 
 export interface ItemDetailSummary {
@@ -1344,6 +1361,8 @@ export interface ItemAnalysisResponse {
   timeOfDayLiquidity: TimeOfDayLiquiditySummary;
   itemDetails: ItemDetailSummary;
   supplyContext: ItemSupplyContext;
+  /** The one verdict: the action card the analytics build makes, vetoes included. */
+  actionCard: AnalyticsActionCard;
 }
 
 export interface ArbitrageScannerComponentEntry {
@@ -1692,57 +1711,6 @@ export interface EeLogTradeEvent {
 
 export type EeLogEvent = EeLogDirectMessageEvent | EeLogTradeEvent;
 
-export interface ShadowTradeItem {
-  name: string;
-  quantity: number;
-  rank: number | null;
-  maxRank: number | null;
-  /** WFM slug, or null when the catalog could not identify the item. */
-  slug: string | null;
-}
-
-/**
- * What became of a detected trade at the trade log. EE.log is truncated on the next game
- * launch, so a trade the parser saw but the ledger did not keep is unrecoverable once the game
- * restarts — which is why every outcome is recorded rather than only the failures.
- */
-export type TradeIngestStatus =
-  | 'logged'
-  /** Some of the trade's rows are missing — the trade is in the log, but understated. */
-  | 'partiallyLogged'
-  | 'notLogged'
-  /** Excluded on purpose: no derivable price. Not a fault. */
-  | 'notPriceable';
-
-export type TradeIngestReason =
-  /** Item-for-item, or a side mixing platinum with goods. */
-  | 'noPlatinumPrice'
-  | 'noTradableItems'
-  | 'notSignedIn'
-  | 'rejectedAsDuplicate'
-  /** A drop path this build cannot name — shown rather than hidden. */
-  | 'unknown';
-
-export interface ShadowTradeRow {
-  tradeKey: string;
-  partner: string;
-  occurredAt: string | null;
-  platinumIn: number;
-  platinumOut: number;
-  platinumNet: number;
-  giving: ShadowTradeItem[];
-  getting: ShadowTradeItem[];
-  recordedAt: string;
-  /** Null for trades recorded before outcomes were tracked; their outcome is unknowable. */
-  ingestStatus: TradeIngestStatus | null;
-  ingestReason: TradeIngestReason | null;
-  /** Specifics under the reason — e.g. which items' rows are missing. */
-  ingestDetail: string | null;
-  /** Rows the converter built vs rows the ledger holds. A mismatch is the point of the pair. */
-  expectedRows: number | null;
-  loggedRows: number | null;
-}
-
 export type AlecaframeItemCategory =
   | 'relic' | 'arcane' | 'mod' | 'blueprint'
   | 'gem' | 'fish' | 'resource' | 'equipment' | 'other';
@@ -1828,31 +1796,6 @@ export interface AlecaframeInventory {
   pendingTradeCount: number;
   /** Changes whenever the inventory does, so an identical poll can be ignored. */
   revision: string;
-}
-
-/** How an EE.log-detected trade lines up against WFM's own detection. */
-export type ComparisonStatus = 'matched' | 'shadowOnly' | 'wfmOnly';
-
-export interface ComparisonRow {
-  status: ComparisonStatus;
-  occurredAt: string | null;
-  itemName: string;
-  /** Null when the catalog could not identify the item. */
-  slug: string | null;
-  /** Only EE.log knows the trade partner; WFM never carries one. */
-  partner: string | null;
-  platinum: number;
-  quantity: number;
-  orderType: string | null;
-}
-
-export interface TradeComparison {
-  rows: ComparisonRow[];
-  matchedCount: number;
-  shadowOnlyCount: number;
-  /** Trades WFM saw that the parser missed — the number that gates the cutover. */
-  wfmOnlyCount: number;
-  unresolvedItemCount: number;
 }
 
 /** One set member on the Ducats board. See `src-tauri/src/ducats.rs`. */

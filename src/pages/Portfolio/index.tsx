@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Metric, MetricGrid } from '@/components/ui/metric';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Panel, PanelHeader, PanelTitle } from '@/components/ui/panel';
 import { ItemThumb } from '../../components/ListRow';
 import { InfoHint } from '../../components/InfoHint';
@@ -1629,7 +1630,6 @@ function PnlSummaryTab({
   // Inventory value is computed separately because per-part valuation is slower — it loads
   // independently so it never blocks the rest of the page.
   const [inventory, setInventory] = useState<SetCompletionInventoryValue | null>(null);
-  const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1682,17 +1682,14 @@ function PnlSummaryTab({
     return t('pf.couldNotLoadInventory');
   };
 
-  // Retry-able inventory value load, shared by the manual refresh and the retry button so a
-  // failure surfaces a clear message instead of leaving the card spinning forever.
+  // Inventory value reload, run by the manual refresh; a failure surfaces a clear message in the
+  // Stock value stat instead of leaving it skeletoned forever.
   const reloadInventory = async () => {
-    setInventoryLoading(true);
     setInventoryError(null);
     try {
       setInventory(await getPortfolioInventoryValue());
     } catch (error) {
       setInventoryError(formatInventoryError(error));
-    } finally {
-      setInventoryLoading(false);
     }
   };
 
@@ -1704,7 +1701,6 @@ function PnlSummaryTab({
     }
 
     let cancelled = false;
-    setInventoryLoading(true);
     setInventoryError(null);
     void getPortfolioInventoryValue()
       .then((value) => {
@@ -1716,11 +1712,6 @@ function PnlSummaryTab({
       .catch((error) => {
         if (!cancelled) {
           setInventoryError(formatInventoryError(error));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setInventoryLoading(false);
         }
       });
 
@@ -1736,13 +1727,14 @@ function PnlSummaryTab({
 
     setRefreshingTrades(true);
     setErrorMessage(null);
+    // Re-value inventory too (separate, slower), and regardless of how the trade refresh goes:
+    // this button is the Stock value stat's only retry since its panel went.
+    void reloadInventory();
 
     try {
       await onRefreshTrades();
       const nextSummary = await getPortfolioPnlSummary(username, period);
       setSummary(nextSummary);
-      // Re-value inventory too (separate, slower) without blocking the summary refresh.
-      void reloadInventory();
     } catch (error) {
       setErrorMessage(formatPortfolioError(error));
     } finally {
@@ -1870,7 +1862,9 @@ function PnlSummaryTab({
                 ) : null}
               </div>
 
-              <MetricGrid columns={3} className="flex-1">
+              {/* 2×2 until xl: four labels like "Estimated total P&L" truncate beside the
+                  42px figure at 1024px. */}
+              <MetricGrid columns={4} className="flex-1 lg:grid-cols-2 xl:grid-cols-4">
                 <Metric
                   label={t('pf.totalPnl')}
                   value={formatSignedPlatinumValue(bodySummary.totalPnl)}
@@ -1887,6 +1881,31 @@ function PnlSummaryTab({
                   label={t('pf.openBuys')}
                   value={formatPlatinumValue(bodySummary.openExposure)}
                   hint={<InfoHint text={t('pf.openBuysInfo')} />}
+                />
+                {/* Was its own "Planner inventory" panel: one number in a whole panel (layout pass
+                    2026-12). Period-independent and loaded separately, so it has its own
+                    skeleton; a failed load is retried by the Refresh button in this header. */}
+                <Metric
+                  label={t('pf.stockValue')}
+                  value={
+                    inventoryError ? (
+                      '—'
+                    ) : inventory ? (
+                      formatPlatinumValue(inventory.totalValue)
+                    ) : (
+                      <Skeleton type="text" className="w-16" leafClassName="my-1 h-4" />
+                    )
+                  }
+                  hint={
+                    <InfoHint
+                      text={
+                        inventoryError ??
+                        (inventory && inventory.unpricedCount > 0
+                          ? `${t('pf.plannerInventoryInfo')} ${t('pf.partsNotYetPriced', { n: inventory.unpricedCount })}`
+                          : t('pf.plannerInventoryInfo'))
+                      }
+                    />
+                  }
                 />
               </MetricGrid>
             </div>
@@ -2063,71 +2082,38 @@ function PnlSummaryTab({
             </div>
           </Panel>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Panel className="gap-0">
-              <PanelHeader>
-                <PanelTitle variant="heading">{t('a11y.dataConfidence')}</PanelTitle>
-                <InfoHint text={t('pf.dataConfidenceInfo')} />
-              </PanelHeader>
-              <div className="flex flex-col gap-2 p-3">
-                <MetricGrid>
-                  <Metric
-                    label={t('pf.profitBasis')}
-                    value={formatPercentValue(bodySummary.costBasisCoveragePct)}
-                    tone={portfolioCoverageTone(bodySummary.costBasisCoveragePct)}
-                  />
-                  <Metric
-                    label={t('pf.inventoryValue')}
-                    value={formatPercentValue(bodySummary.currentValueCoveragePct)}
-                    tone={portfolioCoverageTone(bodySummary.currentValueCoveragePct)}
-                  />
-                </MetricGrid>
-                {bodySummary.notes.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {bodySummary.notes.map((note) => (
-                      <span
-                        key={note}
-                        className="rounded bg-bg-elevated px-1.5 py-0.5 text-2xs text-ink-dim"
-                      >
-                        {note}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            </Panel>
-
-            <Panel className="relative gap-0">
-              {(inventoryLoading || !inventory) && !inventoryError ? <PortfolioLoadingOverlay /> : null}
-              <PanelHeader>
-                <PanelTitle variant="heading">{t('pf.plannerInventory')}</PanelTitle>
-                <InfoHint text={t('pf.plannerInventoryInfo')} />
-              </PanelHeader>
-              <div className="flex flex-col gap-2 p-3">
-                <span className="font-mono text-2xl leading-none font-bold text-ink tabular-nums">
-                  {formatPlatinumValue(inventory?.totalValue ?? 0)}
-                </span>
-                {inventoryError ? (
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-accent-red">
-                    <span>{inventoryError}</span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void reloadInventory()}
-                      disabled={inventoryLoading}
-                      className="h-6 text-xs"
+          <Panel className="gap-0">
+            <PanelHeader>
+              <PanelTitle variant="heading">{t('a11y.dataConfidence')}</PanelTitle>
+              <InfoHint text={t('pf.dataConfidenceInfo')} />
+            </PanelHeader>
+            <div className="flex flex-col gap-2 p-3">
+              <MetricGrid>
+                <Metric
+                  label={t('pf.profitBasis')}
+                  value={formatPercentValue(bodySummary.costBasisCoveragePct)}
+                  tone={portfolioCoverageTone(bodySummary.costBasisCoveragePct)}
+                />
+                <Metric
+                  label={t('pf.inventoryValue')}
+                  value={formatPercentValue(bodySummary.currentValueCoveragePct)}
+                  tone={portfolioCoverageTone(bodySummary.currentValueCoveragePct)}
+                />
+              </MetricGrid>
+              {bodySummary.notes.length > 0 ? (
+                <div className="flex flex-wrap gap-1">
+                  {bodySummary.notes.map((note) => (
+                    <span
+                      key={note}
+                      className="rounded bg-bg-elevated px-1.5 py-0.5 text-2xs text-ink-dim"
                     >
-                      {inventoryLoading ? t('pf.retrying') : t('common.retry')}
-                    </Button>
-                  </div>
-                ) : inventory && inventory.unpricedCount > 0 ? (
-                  <span className="text-xs text-ink-dim">
-                    {t('pf.partsNotYetPriced', { n: inventory.unpricedCount })}
-                  </span>
-                ) : null}
-              </div>
-            </Panel>
-          </div>
+                      {note}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </Panel>
         </div>
       )}
     </>

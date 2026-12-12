@@ -87,6 +87,9 @@ const MARKET_DATA_TABLES: &[&str] = &[
     "scanner_progress",
     "opportunity_board_cache",
     "trade_sell_order_cache",
+    // Weeks of hourly trade volume that WFM will not give back (it only serves the last 48 hours),
+    // so unlike a cache it cannot be refetched after an import.
+    "hourly_trade_history",
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -572,7 +575,8 @@ mod tests {
                  CREATE TABLE scanner_cache (scanner_key TEXT PRIMARY KEY, payload TEXT);
                  CREATE TABLE scanner_progress (scanner_key TEXT PRIMARY KEY, state TEXT);
                  CREATE TABLE opportunity_board_cache (cache_key TEXT PRIMARY KEY, payload TEXT);
-                 CREATE TABLE trade_sell_order_cache (cache_key TEXT PRIMARY KEY, payload TEXT);",
+                 CREATE TABLE trade_sell_order_cache (cache_key TEXT PRIMARY KEY, payload TEXT);
+                 CREATE TABLE hourly_trade_history (item_key TEXT NOT NULL, bucket_at TEXT NOT NULL, volume REAL NOT NULL);",
             )
             .unwrap();
         connection
@@ -615,6 +619,36 @@ mod tests {
             .collect();
         let listed: HashSet<String> = MARKET_DATA_TABLES.iter().map(|table| table.to_string()).collect();
         assert_eq!(real_tables, listed, "MARKET_DATA_TABLES must list every table exactly once");
+    }
+
+    /// The test above checks the list against a hand-built database, so a table added to the real
+    /// schema slipped past it (`hourly_trade_history`, 2026-12). This one builds the real schema:
+    /// every table must be exported as market data, exported as user data, or excluded on purpose.
+    #[test]
+    fn every_real_observatory_table_is_exported_or_excluded_on_purpose() {
+        // Rebuildable without the network: the price book derives from statistics, and the daily
+        // history is re-ingested from WSHistory files.
+        const EXCLUDED: &[&str] = &["price_book", "price_history_daily", "price_history_meta"];
+        let connection = Connection::open_in_memory().unwrap();
+        crate::market_observatory::initialize_market_observatory_schema(&connection).unwrap();
+        let mut statement = connection
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+            .unwrap();
+        let real_tables: HashSet<String> = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .filter_map(Result::ok)
+            .collect();
+        let covered: HashSet<String> = MARKET_DATA_TABLES
+            .iter()
+            .chain(MARKET_OBS_USER_TABLES)
+            .chain(EXCLUDED)
+            .map(|table| table.to_string())
+            .collect();
+        let missing: Vec<_> = real_tables.difference(&covered).collect();
+        assert!(missing.is_empty(), "tables neither exported nor excluded: {missing:?}");
+        let stale: Vec<_> = covered.difference(&real_tables).collect();
+        assert!(stale.is_empty(), "listed tables that no longer exist: {stale:?}");
     }
 
     #[test]

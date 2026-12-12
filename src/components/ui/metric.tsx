@@ -79,7 +79,7 @@ function MetricGrid({
   columns = 2,
   variant = 'strip',
   ...props
-}: React.ComponentProps<'div'> & { columns?: 2 | 3 | 4 | 5; variant?: 'strip' | 'rows' }) {
+}: React.ComponentProps<'div'> & { columns?: 2 | 3 | 4 | 5 | 6; variant?: 'strip' | 'rows' }) {
   if (variant === 'rows') {
     return (
       <div
@@ -99,7 +99,9 @@ function MetricGrid({
   // Always 2 up on narrow widths — five metrics side by side at 400px is unreadable, and a
   // metric that wraps mid-label is worse than one on its own row.
   const columnClass =
-    columns === 5
+    columns === 6
+      ? 'grid-cols-3 lg:grid-cols-6'
+      : columns === 5
       ? 'grid-cols-2 lg:grid-cols-5'
       : columns === 4
         ? 'grid-cols-2 lg:grid-cols-4'

@@ -8,6 +8,7 @@ mod error_log;
 // The item catalog. Identity is the WFM item id (`item_key`), never a positional rowid, which
 // was the root cause of a class of "price shown under the wrong item" bugs in the predecessor
 // of this module. See the module doc comment for the full design rationale.
+mod hourly_trade_history;
 mod inventory_overlay;
 mod item_catalog_v2;
 mod listing_close;
@@ -245,8 +246,6 @@ pub fn run() {
             ee_log::poll_ee_log_events,
             ee_log_shadow::record_ee_log_trades,
             ee_log_shadow::record_ee_log_trades_to_log,
-            ee_log_shadow::get_ee_log_shadow_trades,
-            ee_log_shadow::get_trade_detection_comparison,
             alecaframe::read_alecaframe_inventory,
             alecaframe::refresh_wallet_from_appdata,
             market_observatory::sync_owned_items_from_alecaframe,

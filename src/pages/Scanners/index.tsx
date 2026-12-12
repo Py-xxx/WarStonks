@@ -134,7 +134,7 @@ export function ScannersPage() {
   const ownedRelics = useAppStore((state) => state.ownedRelics);
   const ownedRelicsUpdatedAt = useAppStore((state) => state.ownedRelicsUpdatedAt);
   const alecaframeEnabled = useAppStore((state) => state.appSettings.alecaframe.enabled);
-  const requestOpportunitiesTab = useAppStore((state) => state.requestOpportunitiesTab);
+  const openFarmNow = useAppStore((state) => state.openFarmNow);
   const startFarmingSession = useAppStore((state) => state.startFarmingSession);
   const activeFarmingRelicSlug = useAppStore(
     (state) => state.farmingSession?.cycle[state.farmingSession.activeIndex]?.relicSlug ?? null,
@@ -891,7 +891,7 @@ export function ScannersPage() {
         onWatchAll={(parts) => addComponentsToWatchlist(parts.map((part) => part.component))}
         onWatchMissing={(parts) => addComponentsToWatchlist(parts.map((part) => part.component))}
         relicHints={relicHints}
-        onFarm={(part) => requestOpportunitiesTab('farm-now', part.component.name)}
+        onFarm={(part) => openFarmNow(part.component.name)}
       />
       <RelicDetailDialog
         entry={openRelic}

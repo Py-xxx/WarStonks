@@ -1,11 +1,17 @@
 //! Shadow store for trades parsed out of Warframe's `EE.log`.
 //!
-//! **Nothing here touches the real trade log.** The point is to run the new parser alongside
-//! the existing WFM-polling detection and compare them over real trading, before the cutover
-//! deletes WFM polling (see `Resources/WFAndAlecaAppData/plan.md` §7 steps 6→7).
+//! Started as a shadow store, to compare the new parser against WFM-polling detection before the
+//! cutover (`Resources/WFAndAlecaAppData/plan.md` §7 steps 6→7). The cutover happened, and the
+//! comparison and its UI (Trades › Detection) were deleted 2026-12-12. What remains:
+//! - the `ee_log_trade_shadow` archive, which `inventory_overlay.rs` replays over AlecaFrame's
+//!   inventory and platinum until AlecaFrame syncs again;
+//! - `record_ee_log_trades_to_log`, which converts trades into the real trade log, and writes a
+//!   warning to the error log for any priced trade that does not get there (EE.log is
+//!   truncated on the next game launch, so that warning is the only trace a lost trade leaves).
 //!
-//! `EE.log` is a debug log DE can change in any patch without notice, so "the parser looks
-//! right" is not evidence. Agreement with an independent source over a sustained period is.
+//! Each trade's matched/unmatched outcome used to be stamped on its archive row (the
+//! `ingest_*` / `*_rows` columns). Nothing read it, so that stopped 2026-12-12; databases that
+//! already have the columns keep them, unused.
 
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection};
@@ -34,74 +40,14 @@ pub(crate) fn initialize_schema(connection: &Connection) -> Result<()> {
             ",
         )
         .context("failed to create the EE.log shadow trade table")?;
-
-    // Added after the table shipped, so they arrive by ALTER rather than in the CREATE above.
-    // Both stay nullable: rows recorded before this existed have no knowable outcome, and
-    // guessing one for them would be worse than showing "unknown".
-    for (column, ddl) in [
-        ("ingest_status", "ALTER TABLE ee_log_trade_shadow ADD COLUMN ingest_status TEXT"),
-        ("ingest_reason", "ALTER TABLE ee_log_trade_shadow ADD COLUMN ingest_reason TEXT"),
-        ("ingest_detail", "ALTER TABLE ee_log_trade_shadow ADD COLUMN ingest_detail TEXT"),
-        ("expected_rows", "ALTER TABLE ee_log_trade_shadow ADD COLUMN expected_rows INTEGER"),
-        ("logged_rows", "ALTER TABLE ee_log_trade_shadow ADD COLUMN logged_rows INTEGER"),
-    ] {
-        if !shadow_column_exists(connection, column)? {
-            connection
-                .execute(ddl, [])
-                .with_context(|| format!("failed to add {column} to the shadow trade table"))?;
-        }
-    }
-
     Ok(())
 }
 
-fn shadow_column_exists(connection: &Connection, column: &str) -> Result<bool> {
-    let count: i64 = connection
-        .query_row(
-            "SELECT COUNT(*) FROM pragma_table_info('ee_log_trade_shadow') WHERE name = ?1",
-            params![column],
-            |row| row.get(0),
-        )
-        .context("failed to inspect the shadow trade table")?;
-    Ok(count > 0)
-}
-
-/// Stamps what became of one parsed trade. Best-effort by contract — the caller has already
-/// done the important work (writing the trade to the ledger), and losing the diagnostic must
-/// never fail that.
-pub(crate) fn record_ingest_outcome(
-    connection: &Connection,
-    trade_key: &str,
-    status: TradeIngestStatus,
-    reason: Option<TradeIngestReason>,
-    detail: Option<&str>,
-    expected_rows: usize,
-    logged_rows: usize,
-) -> Result<()> {
-    connection
-        .execute(
-            "UPDATE ee_log_trade_shadow
-                SET ingest_status = ?2,
-                    ingest_reason = ?3,
-                    ingest_detail = ?4,
-                    expected_rows = ?5,
-                    logged_rows = ?6
-              WHERE trade_key = ?1",
-            params![
-                trade_key,
-                status.as_str(),
-                reason.map(|value| value.as_str()),
-                detail,
-                expected_rows as i64,
-                logged_rows as i64,
-            ],
-        )
-        .context("failed to record a trade ingest outcome")?;
-    Ok(())
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// A stored shadow row, read back. Test-only: the app's reader is `inventory_overlay.rs`, with
+/// its own narrower query; the tests read the table back to check the writer.
+#[cfg(test)]
+#[allow(dead_code)] // Read back whole; each test checks the fields it cares about.
+#[derive(Debug, Clone)]
 pub struct ShadowTradeRow {
     pub trade_key: String,
     pub partner: String,
@@ -113,16 +59,6 @@ pub struct ShadowTradeRow {
     pub giving: Vec<ShadowTradeItem>,
     pub getting: Vec<ShadowTradeItem>,
     pub recorded_at: String,
-    /// What became of this trade at the ledger. `None` for rows recorded before outcomes were
-    /// tracked — deliberately not backfilled, because their real outcome is unknowable.
-    pub ingest_status: Option<TradeIngestStatus>,
-    pub ingest_reason: Option<TradeIngestReason>,
-    /// Free-text specifics for the UI to show under the reason (e.g. which item was involved).
-    pub ingest_detail: Option<String>,
-    /// Rows the converter built, and how many of them are in the ledger. A mismatch is the
-    /// whole point of the pair.
-    pub expected_rows: Option<i64>,
-    pub logged_rows: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -224,12 +160,12 @@ pub(crate) fn record_trades_inner(
     Ok(inserted)
 }
 
+#[cfg(test)]
 pub(crate) fn load_trades_inner(connection: &Connection) -> Result<Vec<ShadowTradeRow>> {
     let mut statement = connection
         .prepare(
             "SELECT trade_key, partner, occurred_at, platinum_in, platinum_out,
-                    items_json, recorded_at,
-                    ingest_status, ingest_reason, ingest_detail, expected_rows, logged_rows
+                    items_json, recorded_at
              FROM ee_log_trade_shadow
              ORDER BY occurred_at DESC, elapsed_s DESC",
         )
@@ -254,19 +190,6 @@ pub(crate) fn load_trades_inner(connection: &Connection) -> Result<Vec<ShadowTra
                 giving: sides.giving,
                 getting: sides.getting,
                 recorded_at: row.get(6)?,
-                // An unrecognised stored value reads as absent rather than failing the query:
-                // this is diagnostic data, and a stale spelling must not hide the whole tab.
-                ingest_status: row
-                    .get::<_, Option<String>>(7)?
-                    .as_deref()
-                    .and_then(TradeIngestStatus::from_str),
-                ingest_reason: row
-                    .get::<_, Option<String>>(8)?
-                    .as_deref()
-                    .and_then(TradeIngestReason::from_str),
-                ingest_detail: row.get(9)?,
-                expected_rows: row.get(10)?,
-                logged_rows: row.get(11)?,
             })
         })
         .context("failed to read shadow trades")?
@@ -344,90 +267,76 @@ fn split_platinum(total: i64, quantities: &[i64]) -> Vec<i64> {
     shares
 }
 
-/// What became of a parsed trade when it was offered to the trade log.
-///
-/// EE.log is truncated on the next game launch, so a trade that the parser saw but the ledger
-/// did not keep is gone the moment the game restarts. Every one of these states used to be a
-/// silent `return Vec::new()` or a `continue` — the trade simply never appeared and the user
-/// had no way to tell a parser gap from a deliberate exclusion. Recording the outcome is what
-/// makes "detected but not logged" answerable instead of guessable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TradeIngestStatus {
-    /// Every row the trade produced is in the ledger.
-    Logged,
-    /// The trade produced rows, but only some of them survived. Always worth investigating —
-    /// a partial trade misstates what was exchanged.
-    PartiallyLogged,
-    /// The trade produced rows and none of them reached the ledger.
-    NotLogged,
-    /// Deliberately excluded: there is no price to record. Not a fault.
-    NotPriceable,
-}
-
-impl TradeIngestStatus {
-    fn as_str(self) -> &'static str {
-        match self {
-            TradeIngestStatus::Logged => "logged",
-            TradeIngestStatus::PartiallyLogged => "partiallyLogged",
-            TradeIngestStatus::NotLogged => "notLogged",
-            TradeIngestStatus::NotPriceable => "notPriceable",
-        }
-    }
-
-    fn from_str(value: &str) -> Option<Self> {
-        match value {
-            "logged" => Some(TradeIngestStatus::Logged),
-            "partiallyLogged" => Some(TradeIngestStatus::PartiallyLogged),
-            "notLogged" => Some(TradeIngestStatus::NotLogged),
-            "notPriceable" => Some(TradeIngestStatus::NotPriceable),
-            _ => None,
-        }
-    }
-}
-
-/// Why a trade did not reach the ledger intact. A closed set rather than free text, so the UI
-/// can translate it and so a new drop path cannot be added without naming itself here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TradeIngestReason {
-    /// Item-for-item, or a side mixing platinum with goods. No derivable per-item price, so
-    /// the ledger would have to invent a cost basis. See [`classify_trade`].
-    NoPlatinumPrice,
+/// Why a priced trade did not reach the trade log. Written to the error log, one warning per
+/// trade: EE.log is truncated on the next game launch, so a trade the parser saw but the ledger
+/// did not keep is otherwise gone without a trace. Item-for-item swaps are not here: leaving
+/// them out is deliberate (no price to record), not a fault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MissedReason {
+    /// Nobody was signed in, so there was no trade log to write to.
+    NotSignedIn,
     /// The priced side held nothing but platinum.
     NoTradableItems,
-    /// Nobody was signed in, so there was no trade log to write to. The trade is recoverable
-    /// from this table until the next game launch truncates EE.log.
-    NotSignedIn,
-    /// The ledger rejected the rows as duplicates of trades it already held.
-    RejectedAsDuplicate,
-    /// Rows were built but are absent from the ledger for a reason this code cannot name —
-    /// the honest fallback, so an unknown drop path still shows up rather than reading as
-    /// success.
-    Unknown,
+    /// Rows were built, but some or all are absent from the ledger afterwards (rejected as
+    /// duplicates of trades it already held, or a drop path this code cannot name).
+    NotInLogAfterWrite,
 }
 
-impl TradeIngestReason {
+impl MissedReason {
     fn as_str(self) -> &'static str {
         match self {
-            TradeIngestReason::NoPlatinumPrice => "noPlatinumPrice",
-            TradeIngestReason::NoTradableItems => "noTradableItems",
-            TradeIngestReason::NotSignedIn => "notSignedIn",
-            TradeIngestReason::RejectedAsDuplicate => "rejectedAsDuplicate",
-            TradeIngestReason::Unknown => "unknown",
+            MissedReason::NotSignedIn => "not signed in",
+            MissedReason::NoTradableItems => "no tradable items on the priced side",
+            MissedReason::NotInLogAfterWrite => "not in the trade log after the write",
         }
     }
+}
 
-    fn from_str(value: &str) -> Option<Self> {
-        match value {
-            "noPlatinumPrice" => Some(TradeIngestReason::NoPlatinumPrice),
-            "noTradableItems" => Some(TradeIngestReason::NoTradableItems),
-            "notSignedIn" => Some(TradeIngestReason::NotSignedIn),
-            "rejectedAsDuplicate" => Some(TradeIngestReason::RejectedAsDuplicate),
-            "unknown" => Some(TradeIngestReason::Unknown),
-            _ => None,
-        }
+/// The warning text for one missed trade: why, what (item and quantity), platinum, and when.
+/// No trade partner: it isn't needed to find the trade again, and the log may be shared.
+fn missed_trade_detail(trade: &TradeEvent, reason: MissedReason, missing: Option<&str>) -> String {
+    let side = |items: &[crate::ee_log::TradedItem]| {
+        items
+            .iter()
+            .filter(|item| !item.name.eq_ignore_ascii_case("platinum"))
+            .map(|item| format!("{} x{}", item.name, item.quantity))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut parts = vec![format!("EE.log trade not logged: {}", reason.as_str())];
+    let gave = side(&trade.giving);
+    let got = side(&trade.getting);
+    if !gave.is_empty() {
+        parts.push(format!("gave {gave}"));
     }
+    if !got.is_empty() {
+        parts.push(format!("got {got}"));
+    }
+    parts.push(format!("platinum paid {}, received {}", trade.platinum_out, trade.platinum_in));
+    if let Some(missing) = missing.filter(|value| !value.is_empty()) {
+        parts.push(format!("missing rows: {missing}"));
+    }
+    let at = trade
+        .occurred_at
+        .and_then(|value| value.format(&time::format_description::well_known::Rfc3339).ok())
+        .unwrap_or_else(|| "unknown time".to_string());
+    parts.push(format!("at {at}"));
+    parts.push(format!("trade key {}", trade.key));
+    parts.join("; ")
+}
+
+fn warn_missed_trade(
+    app: &tauri::AppHandle,
+    trade: &TradeEvent,
+    reason: MissedReason,
+    missing: Option<&str>,
+) {
+    crate::error_log::log_feature_warning_best_effort(
+        app,
+        "trades",
+        "ee-log-ingest",
+        &missed_trade_detail(trade, reason, missing),
+    );
 }
 
 /// One traded item after identical copies have been folded together.
@@ -580,154 +489,6 @@ pub fn trade_log_entries_from_event(
         .collect()
 }
 
-/// How far apart an EE.log trade and a WFM order may be and still be the same event.
-///
-/// WFM's `closed_at` is when the *order* closed, which is not the instant the in-game trade
-/// completed — the two can drift by minutes. Too tight and real matches read as
-/// disagreements; too loose and unrelated trades of the same item get paired.
-const MATCH_WINDOW_MINUTES: i64 = 30;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ComparisonStatus {
-    /// Both sources saw it. This is what should dominate before cutting over.
-    Matched,
-    /// EE.log caught a trade WFM has no record of. Expected sometimes — WFM only knows about
-    /// trades that went through a listing.
-    ShadowOnly,
-    /// **The concerning one.** WFM recorded a trade the parser missed, which is exactly what
-    /// the cutover would start losing.
-    WfmOnly,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComparisonRow {
-    pub status: ComparisonStatus,
-    pub occurred_at: Option<String>,
-    /// Item name, from whichever source has it.
-    pub item_name: String,
-    pub slug: Option<String>,
-    /// Partner, when EE.log saw the trade. WFM never carries one.
-    pub partner: Option<String>,
-    pub platinum: i64,
-    pub quantity: i64,
-    pub order_type: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TradeComparison {
-    pub rows: Vec<ComparisonRow>,
-    pub matched_count: usize,
-    pub shadow_only_count: usize,
-    /// Non-zero means the parser is still missing trades — cutting over would lose them.
-    pub wfm_only_count: usize,
-    /// Items EE.log saw but the catalog could not identify. These would arrive at the trade
-    /// log with no slug, so they matter independently of whether the trade itself matched.
-    pub unresolved_item_count: usize,
-}
-
-/// Pairs EE.log-detected trades against WFM-detected ones.
-///
-/// Deliberately conservative about what counts as a match: same slug, and within
-/// `MATCH_WINDOW_MINUTES`. A shadow item with no slug can never match, which is correct —
-/// an unidentifiable item is a real gap, not a near-miss.
-pub(crate) fn compare_inner(
-    shadow: &[ShadowTradeRow],
-    wfm: &[crate::trades::StoredTradeLogRecord],
-) -> TradeComparison {
-    let mut rows = Vec::new();
-    let mut consumed_wfm = vec![false; wfm.len()];
-    let mut unresolved_item_count = 0;
-
-    for trade in shadow {
-        let occurred = trade.occurred_at.as_deref().and_then(crate::trades::parse_timestamp);
-
-        // Each traded item is compared separately: WFM records one row per item, while one
-        // EE.log trade can carry several.
-        for (item, is_incoming) in trade
-            .getting
-            .iter()
-            .map(|item| (item, true))
-            .chain(trade.giving.iter().map(|item| (item, false)))
-        {
-            // Platinum is the consideration, not a traded good.
-            if item.name.eq_ignore_ascii_case("platinum") {
-                continue;
-            }
-            if item.slug.is_none() {
-                unresolved_item_count += 1;
-            }
-
-            let matched_index = item.slug.as_ref().and_then(|slug| {
-                wfm.iter().enumerate().position(|(index, record)| {
-                    if consumed_wfm[index] || &record.slug != slug {
-                        return false;
-                    }
-                    match (occurred, crate::trades::parse_timestamp(&record.closed_at)) {
-                        (Some(left), Some(right)) => {
-                            (left - right).whole_minutes().abs() <= MATCH_WINDOW_MINUTES
-                        }
-                        // Without a timestamp on either side, slug agreement is all we have.
-                        _ => true,
-                    }
-                })
-            });
-
-            if let Some(index) = matched_index {
-                consumed_wfm[index] = true;
-            }
-
-            rows.push(ComparisonRow {
-                status: if matched_index.is_some() {
-                    ComparisonStatus::Matched
-                } else {
-                    ComparisonStatus::ShadowOnly
-                },
-                occurred_at: trade.occurred_at.clone(),
-                item_name: item.name.clone(),
-                slug: item.slug.clone(),
-                partner: Some(trade.partner.clone()),
-                platinum: if is_incoming { trade.platinum_out } else { trade.platinum_in },
-                quantity: item.quantity,
-                order_type: Some(if is_incoming { "buy" } else { "sell" }.to_string()),
-            });
-        }
-    }
-
-    // Whatever WFM saw that nothing claimed is a trade the parser missed.
-    for (index, record) in wfm.iter().enumerate() {
-        if consumed_wfm[index] {
-            continue;
-        }
-        rows.push(ComparisonRow {
-            status: ComparisonStatus::WfmOnly,
-            occurred_at: Some(record.closed_at.clone()),
-            item_name: record.item_name.clone(),
-            slug: Some(record.slug.clone()),
-            partner: None,
-            platinum: record.platinum,
-            quantity: record.quantity,
-            order_type: Some(record.order_type.clone()),
-        });
-    }
-
-    rows.sort_by(|left, right| right.occurred_at.cmp(&left.occurred_at));
-
-    let matched_count = rows.iter().filter(|r| r.status == ComparisonStatus::Matched).count();
-    let shadow_only_count = rows.iter().filter(|r| r.status == ComparisonStatus::ShadowOnly).count();
-    let wfm_only_count = rows.iter().filter(|r| r.status == ComparisonStatus::WfmOnly).count();
-
-    TradeComparison {
-        rows,
-        matched_count,
-        shadow_only_count,
-        wfm_only_count,
-        unresolved_item_count,
-    }
-}
-
 /// Writes detected trades into the real trade log.
 ///
 /// EE.log is the trade-log source: WFM has no trade detection of its own, so there is nothing
@@ -749,27 +510,15 @@ pub fn record_ee_log_trades_to_log(
         return Ok(crate::trades::DetectedTradeOutcome::default());
     }
 
-    // Persist the parsed trade *before* attempting the ledger, for two reasons. EE.log is
-    // truncated on the next game launch (plan §0.2), so anything not archived as it appears is
-    // gone — the raw trade must survive even if the ledger write fails. And the outcome stamp
-    // below is an UPDATE keyed on `trade_key`, so the row it targets has to exist first;
-    // relying on the frontend's separate `record_ee_log_trades` call would make the stamp
-    // depend on which of two fire-and-forget calls happened to land first.
-    persist_shadow_trades_best_effort(&app, &trades);
-
     // Not signed in is a real data-loss path, not a no-op: the trade was parsed, there is
-    // nowhere to write it, and EE.log is truncated on the next game launch. Stamp it so the
-    // Detection tab can say so while the shadow row still holds the trade.
+    // nowhere to write it, and EE.log is truncated on the next game launch. The archive
+    // (`record_ee_log_trades`, called alongside this) still holds the trade for the inventory.
     if username.trim().is_empty() {
-        stamp_outcomes_best_effort(&app, &trades, |trade| {
-            (
-                TradeIngestStatus::NotLogged,
-                Some(TradeIngestReason::NotSignedIn),
-                None,
-                trade_row_ids(trade).len(),
-                0,
-            )
-        });
+        for trade in &trades {
+            if !trade_row_ids(trade).is_empty() {
+                warn_missed_trade(&app, trade, MissedReason::NotSignedIn, None);
+            }
+        }
         return Ok(crate::trades::DetectedTradeOutcome::default());
     }
 
@@ -796,10 +545,7 @@ pub fn record_ee_log_trades_to_log(
         .collect();
 
     if incoming.is_empty() {
-        stamp_outcomes_best_effort(&app, &trades, |trade| {
-            let (status, reason) = excluded_trade_outcome(trade);
-            (status, Some(reason), None, 0, 0)
-        });
+        warn_unconverted_trades(&app, &converted);
         return Ok(crate::trades::DetectedTradeOutcome::default());
     }
 
@@ -821,26 +567,9 @@ pub fn record_ee_log_trades_to_log(
     // Ask the ledger what it actually holds rather than trusting the count it returned:
     // `added` counts rows accepted this call, so a row rejected as a duplicate of one stored
     // by an earlier call is indistinguishable from one that was never offered.
-    stamp_converted_outcomes_best_effort(&app, username.trim(), &converted);
+    warn_missed_trades_best_effort(&app, username.trim(), &converted);
 
     Ok(outcome)
-}
-
-/// Archives the raw parsed trades. Best-effort: the ledger write is the caller's real job, and
-/// a diagnostic-store hiccup must not stop it — but this runs first, so a trade that the ledger
-/// then refuses is still recoverable from disk.
-fn persist_shadow_trades_best_effort(app: &tauri::AppHandle, trades: &[TradeEvent]) {
-    let Ok(connection) = crate::trades::open_trades_cache_database(app) else {
-        return;
-    };
-    if initialize_schema(&connection).is_err() {
-        return;
-    }
-    let Ok(now) = time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)
-    else {
-        return;
-    };
-    let _ = record_trades_inner(&connection, trades, &now);
 }
 
 /// The row ids one trade would produce, used to ask the ledger whether they landed.
@@ -851,99 +580,53 @@ fn trade_row_ids(trade: &TradeEvent) -> Vec<String> {
         .collect()
 }
 
-/// Why a trade produced no rows at all. Mirrors the two early returns in
-/// [`trade_log_entries_from_event`], which are the only ways to get here.
-fn excluded_trade_outcome(trade: &TradeEvent) -> (TradeIngestStatus, TradeIngestReason) {
-    if classify_trade(trade).is_none() {
-        // Deliberate: an item-for-item swap has no price. Not a fault, and shown as such.
-        return (TradeIngestStatus::NotPriceable, TradeIngestReason::NoPlatinumPrice);
-    }
-    (TradeIngestStatus::NotLogged, TradeIngestReason::NoTradableItems)
+/// A priced trade (buy or sell shape) that still produced no rows: its priced side held no
+/// goods. `None` for an item-for-item swap, which is left out on purpose.
+fn unconverted_reason(trade: &TradeEvent) -> Option<MissedReason> {
+    classify_trade(trade).map(|_| MissedReason::NoTradableItems)
 }
 
-fn stamp_outcomes_best_effort<F>(app: &tauri::AppHandle, trades: &[TradeEvent], classify: F)
-where
-    F: Fn(
-        &TradeEvent,
-    ) -> (TradeIngestStatus, Option<TradeIngestReason>, Option<String>, usize, usize),
-{
-    let Ok(connection) = crate::trades::open_trades_cache_database(app) else {
-        return;
-    };
-    if initialize_schema(&connection).is_err() {
-        return;
-    }
-    for trade in trades {
-        let (status, reason, detail, expected, logged) = classify(trade);
-        let _ = record_ingest_outcome(
-            &connection,
-            &trade.key,
-            status,
-            reason,
-            detail.as_deref(),
-            expected,
-            logged,
-        );
+fn warn_unconverted_trades(
+    app: &tauri::AppHandle,
+    converted: &[(&TradeEvent, Vec<crate::trades::PortfolioTradeLogEntry>)],
+) {
+    for (trade, entries) in converted {
+        if entries.is_empty() {
+            if let Some(reason) = unconverted_reason(trade) {
+                warn_missed_trade(app, trade, reason, None);
+            }
+        }
     }
 }
 
-/// Compares each trade's expected rows against what the ledger holds, and stamps the result.
-fn stamp_converted_outcomes_best_effort(
+/// Compares each trade's expected rows against what the ledger holds, and warns for any trade
+/// with rows missing. Asks the ledger rather than trusting the count the write returned: `added`
+/// counts rows accepted this call, so a row rejected as a duplicate is indistinguishable from
+/// one never offered.
+fn warn_missed_trades_best_effort(
     app: &tauri::AppHandle,
     username: &str,
     converted: &[(&TradeEvent, Vec<crate::trades::PortfolioTradeLogEntry>)],
 ) {
+    warn_unconverted_trades(app, converted);
     let Ok(connection) = crate::trades::open_trades_cache_database(app) else {
         return;
     };
-    if initialize_schema(&connection).is_err() {
-        return;
-    }
     let stored: std::collections::HashSet<String> =
         crate::trades::load_stored_trade_log_records_inner(&connection, username)
             .unwrap_or_default()
             .into_iter()
             .map(|record| record.id)
             .collect();
-
     for (trade, entries) in converted {
-        if entries.is_empty() {
-            let (status, reason) = excluded_trade_outcome(trade);
-            let _ =
-                record_ingest_outcome(&connection, &trade.key, status, Some(reason), None, 0, 0);
-            continue;
+        if !entries.is_empty() && entries.iter().any(|entry| !stored.contains(&entry.id)) {
+            let missing = missing_row_detail(entries, &stored);
+            warn_missed_trade(app, trade, MissedReason::NotInLogAfterWrite, Some(&missing));
         }
-
-        let expected = entries.len();
-        let landed = entries.iter().filter(|entry| stored.contains(&entry.id)).count();
-
-        let (status, reason, detail) = match landed {
-            0 => (
-                TradeIngestStatus::NotLogged,
-                Some(TradeIngestReason::RejectedAsDuplicate),
-                Some(missing_row_detail(entries, &stored)),
-            ),
-            n if n < expected => (
-                TradeIngestStatus::PartiallyLogged,
-                Some(TradeIngestReason::RejectedAsDuplicate),
-                Some(missing_row_detail(entries, &stored)),
-            ),
-            _ => (TradeIngestStatus::Logged, None, None),
-        };
-
-        let _ = record_ingest_outcome(
-            &connection,
-            &trade.key,
-            status,
-            reason,
-            detail.as_deref(),
-            expected,
-            landed,
-        );
     }
 }
 
-/// Names the items whose rows are missing, so the tab can say *which* part of a trade was lost
+/// Names the items whose rows are missing, so the warning says *which* part of a trade was lost
 /// rather than only that something was.
 fn missing_row_detail(
     entries: &[crate::trades::PortfolioTradeLogEntry],
@@ -955,19 +638,6 @@ fn missing_row_detail(
         .map(|entry| format!("{} x{}", entry.item_name, entry.quantity))
         .collect();
     missing.join(", ")
-}
-
-#[tauri::command]
-pub fn get_trade_detection_comparison(
-    app: tauri::AppHandle,
-    username: String,
-) -> Result<TradeComparison, String> {
-    let connection = crate::trades::open_trades_cache_database(&app).map_err(|e| e.to_string())?;
-    initialize_schema(&connection).map_err(|e| e.to_string())?;
-    let shadow = load_trades_inner(&connection).map_err(|e| e.to_string())?;
-    let wfm = crate::trades::load_stored_trade_log_records_inner(&connection, &username)
-        .unwrap_or_default();
-    Ok(compare_inner(&shadow, &wfm))
 }
 
 /// Persists trades the tailer has parsed. Called with whatever `poll_ee_log_events` returned,
@@ -988,13 +658,6 @@ pub fn record_ee_log_trades(
     record_trades_inner(&connection, &trades, &now).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn get_ee_log_shadow_trades(app: tauri::AppHandle) -> Result<Vec<ShadowTradeRow>, String> {
-    let connection = crate::trades::open_trades_cache_database(&app).map_err(|e| e.to_string())?;
-    initialize_schema(&connection).map_err(|e| e.to_string())?;
-    load_trades_inner(&connection).map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1006,85 +669,6 @@ mod tests {
         connection
     }
 
-    /// The schema migration has to be safe on a database created before the outcome columns
-    /// existed — that is every user upgrading into this build.
-    #[test]
-    fn outcome_columns_are_added_to_a_pre_existing_table_and_initialize_is_idempotent() {
-        let connection = Connection::open_in_memory().unwrap();
-        // The original shape, exactly as it shipped.
-        connection
-            .execute_batch(
-                "CREATE TABLE ee_log_trade_shadow (
-                   trade_key TEXT PRIMARY KEY, partner TEXT NOT NULL, occurred_at TEXT,
-                   elapsed_s REAL NOT NULL, platinum_in INTEGER NOT NULL,
-                   platinum_out INTEGER NOT NULL, items_json TEXT NOT NULL,
-                   recorded_at TEXT NOT NULL);",
-            )
-            .unwrap();
-
-        initialize_schema(&connection).unwrap();
-        initialize_schema(&connection).unwrap();
-
-        for column in ["ingest_status", "ingest_reason", "ingest_detail", "expected_rows", "logged_rows"] {
-            assert!(shadow_column_exists(&connection, column).unwrap(), "{column} missing");
-        }
-    }
-
-    /// Rows written before outcomes were tracked must read as "unknown", not as success —
-    /// claiming a trade was logged when nobody recorded that is the one answer this tab
-    /// cannot give.
-    #[test]
-    fn a_trade_with_no_recorded_outcome_reads_as_absent_not_logged() {
-        let connection = memory_db();
-        record_trades_inner(&connection, &[sample_trade("k-old", 10)], "t").unwrap();
-
-        let rows = load_trades_inner(&connection).unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].ingest_status, None);
-        assert_eq!(rows[0].ingest_reason, None);
-    }
-
-    #[test]
-    fn an_outcome_round_trips_through_the_store() {
-        let connection = memory_db();
-        record_trades_inner(&connection, &[sample_trade("k-1", 10)], "t").unwrap();
-
-        record_ingest_outcome(
-            &connection,
-            "k-1",
-            TradeIngestStatus::PartiallyLogged,
-            Some(TradeIngestReason::RejectedAsDuplicate),
-            Some("Arcane Universal Fallout x2"),
-            2,
-            1,
-        )
-        .unwrap();
-
-        let rows = load_trades_inner(&connection).unwrap();
-        assert_eq!(rows[0].ingest_status, Some(TradeIngestStatus::PartiallyLogged));
-        assert_eq!(rows[0].ingest_reason, Some(TradeIngestReason::RejectedAsDuplicate));
-        assert_eq!(rows[0].ingest_detail.as_deref(), Some("Arcane Universal Fallout x2"));
-        assert_eq!((rows[0].expected_rows, rows[0].logged_rows), (Some(2), Some(1)));
-    }
-
-    /// An unrecognised stored spelling must not fail the whole read — the tab showing every
-    /// other trade with one blank status beats the tab showing nothing.
-    #[test]
-    fn an_unknown_stored_status_reads_as_absent_rather_than_erroring() {
-        let connection = memory_db();
-        record_trades_inner(&connection, &[sample_trade("k-2", 10)], "t").unwrap();
-        connection
-            .execute(
-                "UPDATE ee_log_trade_shadow SET ingest_status = 'invented' WHERE trade_key = 'k-2'",
-                [],
-            )
-            .unwrap();
-
-        let rows = load_trades_inner(&connection).unwrap();
-        assert_eq!(rows.len(), 1, "the row still loads");
-        assert_eq!(rows[0].ingest_status, None);
-    }
-
     /// An item-for-item swap is excluded on purpose, so it must read as a deliberate exclusion
     /// rather than as a failure the user should chase.
     #[test]
@@ -1094,25 +678,41 @@ mod tests {
             vec![item("Mesa Prime Blueprint", 1)],
         );
         assert!(entries_for(&trade).is_empty(), "no rows, as designed");
-        assert_eq!(
-            excluded_trade_outcome(&trade),
-            (TradeIngestStatus::NotPriceable, TradeIngestReason::NoPlatinumPrice),
-        );
+        assert_eq!(unconverted_reason(&trade), None, "a swap is never warned about");
     }
 
-    /// A priced trade whose only "item" was platinum is a different case from an unpriceable
-    /// swap, and is a fault rather than a deliberate exclusion.
+    /// A platinum-for-platinum "trade" has no goods on either side, so it is not a buy or a
+    /// sell and is not warned about.
     #[test]
-    fn a_platinum_only_side_is_reported_as_having_no_tradable_items() {
+    fn a_platinum_only_trade_is_not_warned_about() {
         let mut trade = trade_of(vec![plat(10)], vec![plat(5)]);
         // Force the classifier to see a buy shape while the getting side holds no goods.
         trade.getting = vec![plat(5)];
         trade.platinum_in = 0;
-        let (status, reason) = excluded_trade_outcome(&trade);
-        // classify_trade rejects this shape outright, so it reports as unpriceable — the
+        // classify_trade rejects this shape outright, so it is unpriceable, not a fault: the
         // assertion documents which branch actually owns it rather than assuming.
-        assert_eq!(status, TradeIngestStatus::NotPriceable);
-        assert_eq!(reason, TradeIngestReason::NoPlatinumPrice);
+        assert_eq!(unconverted_reason(&trade), None);
+    }
+
+    /// The warning carries what is needed to find the trade again: why, item and quantity,
+    /// platinum and time. Never the partner.
+    #[test]
+    fn a_missed_trade_warning_names_the_item_platinum_and_time() {
+        let mut trade = trade_of(vec![plat(8)], vec![item("Ash Prime Blueprint", 2)]);
+        trade.occurred_at = time::OffsetDateTime::from_unix_timestamp(1_797_000_000).ok();
+        let detail = missed_trade_detail(&trade, MissedReason::NotSignedIn, None);
+        assert!(detail.contains("not signed in"), "{detail}");
+        assert!(detail.contains("got Ash Prime Blueprint x2"), "{detail}");
+        assert!(detail.contains("platinum paid 8, received 0"), "{detail}");
+        assert!(detail.contains("at 2026-"), "{detail}");
+        assert!(!detail.contains(&trade.partner), "{detail}");
+
+        let partial = missed_trade_detail(
+            &trade,
+            MissedReason::NotInLogAfterWrite,
+            Some("Ash Prime Blueprint x2"),
+        );
+        assert!(partial.contains("missing rows: Ash Prime Blueprint x2"), "{partial}");
     }
 
     /// An untimed trade is an unusable trade-log row: nothing can sort, filter, match or
@@ -1406,125 +1006,6 @@ mod tests {
             occurred_at: None,
             key: key.to_string(),
         }
-    }
-
-    fn shadow_row(occurred: &str, item: &str, slug: Option<&str>) -> ShadowTradeRow {
-        ShadowTradeRow {
-            trade_key: format!("k-{occurred}-{item}"),
-            partner: "Partner".to_string(),
-            occurred_at: Some(occurred.to_string()),
-            platinum_in: 0,
-            platinum_out: 10,
-            platinum_net: -10,
-            giving: vec![ShadowTradeItem {
-                name: "Platinum".to_string(),
-                quantity: 10,
-                rank: None,
-                max_rank: None,
-                slug: None,
-            }],
-            getting: vec![ShadowTradeItem {
-                name: item.to_string(),
-                quantity: 1,
-                rank: None,
-                max_rank: None,
-                slug: slug.map(str::to_string),
-            }],
-            recorded_at: "t".to_string(),
-            ingest_status: None,
-            ingest_reason: None,
-            ingest_detail: None,
-            expected_rows: None,
-            logged_rows: None,
-        }
-    }
-
-    fn wfm_row(closed: &str, slug: &str) -> crate::trades::StoredTradeLogRecord {
-        crate::trades::StoredTradeLogRecord {
-            id: format!("wfm-{closed}-{slug}"),
-            item_name: slug.to_string(),
-            slug: slug.to_string(),
-            image_path: None,
-            order_type: "buy".to_string(),
-            source: "wfm".to_string(),
-            platinum: 10,
-            quantity: 1,
-            rank: None,
-            closed_at: closed.to_string(),
-            updated_at: closed.to_string(),
-            keep_item: false,
-            group_id: None,
-            group_label: None,
-            group_total_platinum: None,
-            group_item_count: None,
-            allocation_total_platinum: None,
-            group_sort_order: None,
-            allocation_mode: None,
-        }
-    }
-
-    #[test]
-    fn a_trade_both_sources_saw_is_matched_once() {
-        let shadow = vec![shadow_row("2026-08-11T12:00:00Z", "Ash Prime Blueprint", Some("ash_prime_blueprint"))];
-        let wfm = vec![wfm_row("2026-08-11T12:05:00Z", "ash_prime_blueprint")];
-
-        let result = compare_inner(&shadow, &wfm);
-        assert_eq!(result.matched_count, 1);
-        assert_eq!(result.shadow_only_count, 0);
-        assert_eq!(result.wfm_only_count, 0, "the WFM row must be consumed, not double-reported");
-        // Platinum is consideration, not a traded good, so it never becomes its own row.
-        assert_eq!(result.rows.len(), 1);
-    }
-
-    #[test]
-    fn a_trade_wfm_saw_but_the_parser_missed_is_flagged() {
-        // The whole point of shadow mode. A non-zero count here means cutting over would
-        // start losing trades.
-        let result = compare_inner(&[], &[wfm_row("2026-08-11T12:00:00Z", "mesa_prime_set")]);
-        assert_eq!(result.wfm_only_count, 1);
-        assert_eq!(result.rows[0].status, ComparisonStatus::WfmOnly);
-        assert_eq!(result.rows[0].partner, None, "WFM never carries a partner");
-    }
-
-    #[test]
-    fn the_same_item_traded_far_apart_does_not_match() {
-        // Without a time bound, any two trades of a popular item would pair up and the
-        // comparison would look far healthier than it is.
-        let shadow = vec![shadow_row("2026-08-11T12:00:00Z", "Ash Prime Blueprint", Some("ash_prime_blueprint"))];
-        let wfm = vec![wfm_row("2026-08-11T20:00:00Z", "ash_prime_blueprint")];
-
-        let result = compare_inner(&shadow, &wfm);
-        assert_eq!(result.matched_count, 0);
-        assert_eq!(result.shadow_only_count, 1);
-        assert_eq!(result.wfm_only_count, 1);
-    }
-
-    #[test]
-    fn an_unidentifiable_item_is_counted_and_never_matches() {
-        // A missing slug is a real gap — it would reach the trade log unidentified — so it
-        // must not be quietly paired with a WFM row on timing alone.
-        let shadow = vec![shadow_row("2026-08-11T12:00:00Z", "Some Unknown Thing", None)];
-        let wfm = vec![wfm_row("2026-08-11T12:01:00Z", "ash_prime_blueprint")];
-
-        let result = compare_inner(&shadow, &wfm);
-        assert_eq!(result.unresolved_item_count, 1);
-        assert_eq!(result.matched_count, 0);
-        assert_eq!(result.wfm_only_count, 1);
-    }
-
-    #[test]
-    fn one_wfm_row_cannot_satisfy_two_shadow_items() {
-        // Two real trades of the same item close together must not both claim the single
-        // WFM record, which would hide a genuine miss.
-        let shadow = vec![
-            shadow_row("2026-08-11T12:00:00Z", "Ash Prime Blueprint", Some("ash_prime_blueprint")),
-            shadow_row("2026-08-11T12:02:00Z", "Ash Prime Blueprint", Some("ash_prime_blueprint")),
-        ];
-        let wfm = vec![wfm_row("2026-08-11T12:01:00Z", "ash_prime_blueprint")];
-
-        let result = compare_inner(&shadow, &wfm);
-        assert_eq!(result.matched_count, 1);
-        assert_eq!(result.shadow_only_count, 1);
     }
 
     #[test]

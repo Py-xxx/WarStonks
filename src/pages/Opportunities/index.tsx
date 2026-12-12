@@ -9,9 +9,9 @@ import {
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { InventorySubTab, OpportunitiesSubTab } from '../../lib/navigation';
+import type { InventorySubTab } from '../../lib/navigation';
 import { completeSetCount, setSellState, type SetSellState } from '../../lib/existingListing';
 import { loadTradeOverviewSnapshot, tradeOverviewCache } from '../../lib/tradeCache';
 import { formatTradesErrorMessage } from '../../lib/tradesErrorHandling';
@@ -73,16 +73,6 @@ import type {
   TradeSellOrder,
   WfmAutocompleteItem,
 } from '../../types';
-
-type OppTab =
-  | 'opportunities'
-  | 'farm-now'
-  | 'set-planner'
-  | 'owned-relics'
-  | 'inventory'
-  | 'prime-parts'
-  | 'mods'
-  | 'arcanes';
 
 /** A set counts as "meaningfully underway" for the summary strip when it's at least half owned
  *  by part count, OR the parts already owned are worth at least half the set's total part value
@@ -758,49 +748,41 @@ interface PlannerCache {
 let plannerCache: PlannerCache | null = null;
 let farmCache: ArbitrageScannerState | null = null;
 
-export function OpportunitiesPage({
-  mode = 'opportunities',
-}: {
-  mode?: 'opportunities' | 'inventory';
-} = {}) {
+/**
+ * Opportunities: a single view since the 2026-12 layout pass moved What to farm to Inventory.
+ * The board owns its own data, so it does not need the Inventory page's planner state below.
+ */
+export function OpportunitiesPage() {
+  return (
+    <>
+      <PageHeading page="opportunities" />
+      <PageContent>
+        <OpportunitiesOverview />
+      </PageContent>
+    </>
+  );
+}
+
+/**
+ * Inventory: Set planner, What to farm, and the owned-items views. It shares this file with
+ * Opportunities for history's sake (both were one component switched by a `mode` prop).
+ */
+export function InventoryPage() {
   // Sub-view selection lives in the store, because the sidebar renders this page's
-  // sub-navigation and cannot read component state. This component serves BOTH the Opportunities
-  // and Inventory pages (via `mode`), and their tab sets are disjoint, so they get one store key
-  // each rather than sharing one that would hold an id the other mode cannot render.
-  const opportunitiesSubTab = useAppStore((state) => state.opportunitiesSubTab);
+  // sub-navigation and cannot read component state.
   const inventorySubTab = useAppStore((state) => state.inventorySubTab);
-  const setOpportunitiesSubTab = useAppStore((state) => state.setOpportunitiesSubTab);
   const setInventorySubTab = useAppStore((state) => state.setInventorySubTab);
   // Deferred, as in the page router: the sidebar moves first, the tab's content follows.
-  const activeTab: OppTab = useDeferredValue(
-    mode === 'inventory' ? inventorySubTab : opportunitiesSubTab,
-  );
-  const setActiveTab = useCallback(
-    (next: OppTab | ((current: OppTab) => OppTab)) => {
-      if (mode === 'inventory') {
-        setInventorySubTab(
-          (typeof next === 'function' ? next(inventorySubTab) : next) as InventorySubTab,
-        );
-        return;
-      }
-      setOpportunitiesSubTab(
-        (typeof next === 'function' ? next(opportunitiesSubTab) : next) as OpportunitiesSubTab,
-      );
-    },
-    [mode, inventorySubTab, opportunitiesSubTab, setInventorySubTab, setOpportunitiesSubTab],
-  );
+  const activeTab: InventorySubTab = useDeferredValue(inventorySubTab);
   const localizeName = useLocalizedName();
   // Searches the localized name the row displays, not just the English name behind it.
   const matchesItem = useItemQueryMatcher();
   const { t } = useTranslation();
 
-  // Honour a subtab request from an opportunity action button (e.g. a "Farm" action → farm-now).
-  const requestedOpportunitiesTab = useAppStore((state) => state.requestedOpportunitiesTab);
-  const requestedFarmNowSearch = useAppStore((state) => state.requestedFarmNowSearch);
-  const clearRequestedOpportunitiesTab = useAppStore(
-    (state) => state.clearRequestedOpportunitiesTab,
-  );
-  const requestOpportunitiesTab = useAppStore((state) => state.requestOpportunitiesTab);
+  // The query lives in the store so "Farm" actions elsewhere (planner, set dialog, opportunity
+  // cards, item menus) can open What to farm with a part already searched.
+  const farmNowSearch = useAppStore((state) => state.farmNowSearch);
+  const setFarmNowSearch = useAppStore((state) => state.setFarmNowSearch);
   const requestTradeListing = useAppStore((state) => state.requestTradeListing);
   const startFarmingSession = useAppStore((state) => state.startFarmingSession);
   const activeFarmingRelicSlug = useAppStore(
@@ -823,42 +805,24 @@ export function OpportunitiesPage({
   // underneath the user. Move them to the equivalent tab in the other mode rather than
   // leaving them on a tab that renders nothing.
   useEffect(() => {
-    setActiveTab((current) => {
-      // `owned-relics` is in this list now: it is AlecaFrame-only, so losing AlecaFrame while it
-      // is open would otherwise leave you on a tab with no branch to render.
-      if (
-        !alecaframeInventoryAvailable &&
-        (current === 'prime-parts' ||
-          current === 'mods' ||
-          current === 'arcanes' ||
-          current === 'owned-relics')
-      ) {
-        return 'inventory';
-      }
-      if (alecaframeInventoryAvailable && current === 'inventory') {
-        return 'prime-parts';
-      }
-      return current;
-    });
-  }, [alecaframeInventoryAvailable]);
-
-  const [farmNowSearch, setFarmNowSearch] = useState('');
-  useEffect(() => {
-    const validTabs: OppTab[] =
-      mode === 'inventory'
-        ? ['set-planner', 'inventory', 'prime-parts', 'mods', 'arcanes', 'owned-relics']
-        : ['opportunities', 'farm-now'];
-    if (requestedOpportunitiesTab && validTabs.includes(requestedOpportunitiesTab as OppTab)) {
-      setActiveTab(requestedOpportunitiesTab as OppTab);
-      if (requestedFarmNowSearch !== null) {
-        setFarmNowSearch(requestedFarmNowSearch);
-        // Arrived via a deep link ("Farm this item") — the query is already the intended one, so
-        // don't pop the suggestion list over the results the user came here to see.
-        setFarmNowSuggestOpen(false);
-      }
-      clearRequestedOpportunitiesTab();
+    const current = useAppStore.getState().inventorySubTab;
+    // `owned-relics` is in this list: it is AlecaFrame-only, so losing AlecaFrame while it is
+    // open would otherwise leave you on a tab with no branch to render.
+    if (
+      !alecaframeInventoryAvailable &&
+      (current === 'prime-parts' ||
+        current === 'mods' ||
+        current === 'arcanes' ||
+        current === 'owned-relics')
+    ) {
+      setInventorySubTab('inventory');
+    } else if (alecaframeInventoryAvailable && current === 'inventory') {
+      setInventorySubTab('prime-parts');
     }
-  }, [requestedOpportunitiesTab, requestedFarmNowSearch, mode, clearRequestedOpportunitiesTab]);
+  }, [alecaframeInventoryAvailable, setInventorySubTab]);
+
+  // Starts closed, so arriving through a deep link ("Farm this part") shows the results the user
+  // came for rather than a suggestion list over them.
   const [farmNowSuggestOpen, setFarmNowSuggestOpen] = useState(false);
   // Sort is a filter on the cards, not a sub-view, so local state is the right home for it.
   const [farmNowSort, setFarmNowSort] = useState<FarmPartSort>('closest');
@@ -2010,7 +1974,7 @@ export function OpportunitiesPage({
 
   return (
     <>
-      <PageHeading page={mode === 'inventory' ? 'inventory' : 'opportunities'} />
+      <PageHeading page="inventory" />
 
       <PageContent>
         {activeTab === 'set-planner' ? (
@@ -2028,9 +1992,13 @@ export function OpportunitiesPage({
               handleAddMissingComponentToWatchlist(component, setSlug, missingQuantity)
             }
             onWatchMissingSet={handleWatchMissingSet}
-            // Jump to What to farm now with this part searched, so the odds panel immediately
+            // Switch to What to farm with this part searched, so the odds panel immediately
             // shows what your relics give you for it.
-            onFarmComponent={(component) => requestOpportunitiesTab('farm-now', component.name)}
+            onFarmComponent={(component) => {
+              setFarmNowSuggestOpen(false);
+              setFarmNowSearch(component.name);
+              setInventorySubTab('farm-now');
+            }}
             onSellSet={handleSellCompletedSet}
             sellStateFor={sellStateForSet}
             addingSlug={addingToSetSlug}
@@ -2072,7 +2040,7 @@ export function OpportunitiesPage({
           // AlecaFrame does — `inventorySubItems` gates it, and the effect below moves you off it
           // if AlecaFrame goes away while you are here.
           <AlecaframeInventoryPanel tab="relics" />
-        ) : activeTab === 'farm-now' ? (
+        ) : (
           <FarmNow
             search={farmNowSearch}
             onSearchChange={setFarmNowSearch}
@@ -2098,14 +2066,10 @@ export function OpportunitiesPage({
             isWatching={(part) => Boolean(watchlistAddFeedback[`${part.set.slug}:${part.component.slug}`])}
             onOpenScanners={() => setActivePage('scanners')}
             onRetryRelics={() => void refreshOwnedRelics(true)}
-            onOpenOwnedRelics={() => setActiveTab('owned-relics')}
-            onOpenInventory={() => setActivePage('inventory')}
+            onOpenOwnedRelics={() => setInventorySubTab('owned-relics')}
+            onOpenInventory={() => setInventorySubTab('set-planner')}
             localizeName={localizeName}
           />
-        ) : (
-          /* `opportunities` is the only remaining tab, and every other branch above is
-             exhaustive — the old fallback was an unreachable untranslated sentence. */
-          <OpportunitiesOverview />
         )}
       </PageContent>
       <SetCompletionScreenshotImportWarningModal

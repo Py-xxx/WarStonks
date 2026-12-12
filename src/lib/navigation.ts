@@ -15,9 +15,9 @@ import type { PageId } from '../types';
  */
 
 /** Sub-view ids, per page. Kept as string unions so the store slices stay exhaustive. */
-export type OpportunitiesSubTab = 'opportunities' | 'farm-now';
 export type InventorySubTab =
   | 'set-planner'
+  | 'farm-now'
   | 'prime-parts'
   | 'mods'
   | 'arcanes'
@@ -58,16 +58,11 @@ export const NAV_SUB_ITEMS: Partial<Record<PageId, NavSubItem[]>> = {
     { id: 'arbitrage', labelKey: 'scan.arbitrage' },
     { id: 'relic-roi', labelKey: 'scan.tab.relicRoi' },
   ],
-  opportunities: [
-    // Renamed from "Opportunities": a sub-item repeating its parent's name reads as a mistake
-    // once it is nested directly underneath it in the sidebar.
-    { id: 'opportunities', labelKey: 'opp.tabOverview', beta: true },
-    { id: 'farm-now', labelKey: 'opp.tabWhatToFarmNow' },
-  ],
+  // Opportunities is a single view (like Strategy): What to farm moved to Inventory, layout pass
+  // 2026-12 (`.claude/design/layout-pass-2026-12.md` §3), because it is built from your relics.
   trades: [
     { id: 'orders', labelKey: 'trades.tab.orders' },
     { id: 'health', labelKey: 'trades.tab.health' },
-    { id: 'detection', labelKey: 'det.tab' },
   ],
   portfolio: [
     { id: 'pnl', labelKey: 'pf.pnlSummary' },
@@ -89,6 +84,8 @@ export const NAV_SUB_ITEMS: Partial<Record<PageId, NavSubItem[]>> = {
 export function inventorySubItems(alecaframeAvailable: boolean): NavSubItem[] {
   return [
     { id: 'set-planner', labelKey: 'opp.tabSetCompletionPlanner' },
+    // After the planner, because the planner's Farm chip lands here.
+    { id: 'farm-now', labelKey: 'opp.tabWhatToFarmNow' },
     ...(alecaframeAvailable
       ? [
           { id: 'prime-parts', labelKey: 'inv.tabPrimeParts' as TranslationKey },

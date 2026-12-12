@@ -127,7 +127,7 @@ export const REASON_ICON: Record<string, string> = {
  */
 export function useOpportunityAction(action: OpportunityAction): () => void {
   const requestTradeListing = useAppStore((state) => state.requestTradeListing);
-  const requestOpportunitiesTab = useAppStore((state) => state.requestOpportunitiesTab);
+  const openFarmNow = useAppStore((state) => state.openFarmNow);
   const openItemAnalysis = useAppStore((state) => state.openItemAnalysis);
   const openItemInQuickView = useAppStore((state) => state.openItemInQuickView);
   const setActivePage = useAppStore((state) => state.setActivePage);
@@ -173,8 +173,8 @@ export function useOpportunityAction(action: OpportunityAction): () => void {
         }
         break;
       case 'farmRelic':
-        // Jump to "What To Farm Now" and pre-search for the part you need.
-        requestOpportunitiesTab('farm-now', action.itemName ?? undefined);
+        // Jump to Inventory › What to farm and pre-search for the part you need.
+        openFarmNow(action.itemName ?? undefined);
         break;
       case 'editOrder':
         setTradesSubTab('orders');

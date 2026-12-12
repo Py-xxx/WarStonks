@@ -43,7 +43,7 @@ export function ItemName({ className, children, ...target }: ItemNameProps) {
   const itemNameMap = useAppStore((state) => state.itemNameMap);
   const relicDropSlugs = useAppStore((state) => state.relicDropSlugs);
   const itemExitPrices = useAppStore((state) => state.itemExitPrices);
-  const requestOpportunitiesTab = useAppStore((state) => state.requestOpportunitiesTab);
+  const openFarmNow = useAppStore((state) => state.openFarmNow);
   const startFarmingForItem = useAppStore((state) => state.startFarmingForItem);
   const addExplicitItemToWatchlist = useAppStore((state) => state.addExplicitItemToWatchlist);
   const [pricePrompt, setPricePrompt] = useState<string | null>(null);
@@ -67,14 +67,14 @@ export function ItemName({ className, children, ...target }: ItemNameProps) {
   };
 
   // Only meaningful for items a relic can actually drop, so the entry is hidden otherwise
-  // rather than dead-ending on an empty farm-now search.
+  // rather than dead-ending on an empty What to farm search.
   const dropsFromRelic = Boolean(target.slug && relicDropSlugs.has(target.slug));
   const exitPrice = target.slug ? itemExitPrices.get(target.slug) : undefined;
   const sellsForLabel = exitPrice ? t('itm.sellsFor', { price: `${Math.round(exitPrice)}p` }) : null;
 
   const handleViewDropDetails = (event: { stopPropagation: () => void }) => {
     stop(event);
-    requestOpportunitiesTab('farm-now', target.name);
+    openFarmNow(target.name);
   };
 
   const handleOpenMarketPage = (event: { stopPropagation: () => void }) => {

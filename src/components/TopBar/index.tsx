@@ -136,6 +136,7 @@ export function TopBar() {
   const selectedQuickViewItem = useAppStore((s) => s.quickView.selectedItem);
   const quickViewLoading = useAppStore((s) => s.quickView.loading);
   const setActivePage = useAppStore((s) => s.setActivePage);
+  const activePage = useAppStore((s) => s.activePage);
   const setSelectedMarketVariantKey = useAppStore((s) => s.setSelectedMarketVariantKey);
   const setTradesSubTab = useAppStore((s) => s.setTradesSubTab);
   const walletSnapshot = useAppStore((s) => s.walletSnapshot);
@@ -281,6 +282,13 @@ export function TopBar() {
     void openItemInQuickView(item, 'stay');
   };
 
+  /**
+   * The search shortcut (layout pass 2026-12, §5): a visible way from a search to the item's page.
+   * Off Market only — on either Market view the item is already on screen, and Overview vs Charts
+   * is the sidebar's job. `'market'` records `navigationBack`, so the Back button returns you.
+   */
+  const showOpenInMarket = Boolean(selectedQuickViewItem) && activePage !== 'market';
+
   useEffect(() => {
     const handleHotkey = (event: WindowEventMap['keydown']) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -335,7 +343,17 @@ export function TopBar() {
       }
 
       event.preventDefault();
-      selectItem(suggestions[highlightedIndex] ?? suggestions[0]);
+      const item = suggestions[highlightedIndex] ?? suggestions[0];
+      // ⌘ Enter / Ctrl Enter selects and opens in Market. Plain Enter stays select-and-stay:
+      // search does not navigate (ELEMENTS.md §7), and the Watchlist's add field seeds itself
+      // from the global selection, so Enter-to-navigate would break search-then-add there.
+      if (IS_MAC ? event.metaKey : event.ctrlKey) {
+        setSearchValue(item.name);
+        setDropdownOpen(false);
+        void openItemInQuickView(item, 'market');
+        return;
+      }
+      selectItem(item);
       return;
     }
 
@@ -518,6 +536,20 @@ export function TopBar() {
             </div>
           ) : null}
         </div>
+
+        {showOpenInMarket && selectedQuickViewItem ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              void openItemInQuickView(selectedQuickViewItem, 'market');
+            }}
+            className="shrink-0"
+          >
+            {t('topbar.openInMarket')}
+            <span aria-hidden="true">↗</span>
+          </Button>
+        ) : null}
 
         <Button
           variant="ghost"
