@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildFarmParts, sortFarmParts, type FarmPlannerSet } from './farmParts.ts';
+import {
+  buildFarmParts,
+  farmSearchSets,
+  sortFarmParts,
+  unstartedFarmSet,
+  type FarmPlannerSet,
+} from './farmParts.ts';
 import type {
   ArbitrageScannerComponentEntry,
+  ArbitrageScannerSetEntry,
   OwnedRelicEntry,
   RelicRoiDropEntry,
   RelicRoiEntry,
@@ -50,8 +57,30 @@ function drop(slug: string, itemKey: string | null, chances: [number, number, nu
   } as unknown as RelicRoiDropEntry;
 }
 
-function relic(name: string, drops: RelicRoiDropEntry[]): RelicRoiEntry {
-  return { slug: name.toLowerCase().replace(' ', '_'), name: `${name} Relic`, drops } as unknown as RelicRoiEntry;
+function relic(name: string, drops: RelicRoiDropEntry[], isUnvaulted = true): RelicRoiEntry {
+  return {
+    slug: name.toLowerCase().replace(' ', '_'),
+    name: `${name} Relic`,
+    isUnvaulted,
+    drops,
+  } as unknown as RelicRoiEntry;
+}
+
+function scanSet(
+  slug: string,
+  exit: number | null,
+  parts: Array<{ entry: ArbitrageScannerComponentEntry; price: number | null; quantity?: number }>,
+): ArbitrageScannerSetEntry {
+  return {
+    slug,
+    name: slug,
+    recommendedSetExitPrice: exit,
+    components: parts.map(({ entry, price, quantity }) => ({
+      ...entry,
+      quantityInSet: quantity ?? 1,
+      recommendedEntryPrice: price,
+    })),
+  } as unknown as ArbitrageScannerSetEntry;
 }
 
 function owned(
@@ -164,4 +193,105 @@ test('plat and ducats per run are your best relic chance times the part sell pri
 
   assert.deepEqual(sortFarmParts(parts, 'plat').map((p) => p.component.slug), ['a', 'b', 'c']);
   assert.deepEqual(sortFarmParts(parts, 'ducats').map((p) => p.component.slug), ['b', 'a', 'c']);
+});
+
+test('an unstarted set holds 0, misses every part, and profits the exit less buying every part', () => {
+  const set = scanSet('yareli_prime_set', 120, [
+    { entry: component('yareli_prime_systems'), price: 20 },
+    { entry: component('yareli_prime_chassis'), price: 15, quantity: 2 },
+  ]);
+  const farm = unstartedFarmSet(set);
+  assert.equal(farm.ownedPartsCount, 0);
+  assert.equal(farm.totalPartsNeeded, 3);
+  assert.equal(farm.completionProfit, 120 - (20 + 2 * 15));
+  assert.deepEqual(
+    farm.components.map((state) => state.missingQuantity),
+    [1, 2],
+  );
+
+  const gap = unstartedFarmSet(
+    scanSet('gap_set', 100, [{ entry: component('a'), price: null }, { entry: component('b'), price: 5 }]),
+  );
+  assert.equal(gap.completionProfit, null);
+});
+
+test('search sets keep your started sets as the planner has them and add the rest at 0 held', () => {
+  const started = plannerSet('saryn_prime_set', 2, 4, 30, [component('saryn_prime_systems')]);
+  const sets = farmSearchSets(
+    [
+      scanSet('saryn_prime_set', 100, [{ entry: component('saryn_prime_systems'), price: 10 }]),
+      scanSet('yareli_prime_set', 100, [{ entry: component('yareli_prime_systems'), price: 10 }]),
+    ],
+    [started],
+  );
+  assert.equal(sets[0], started);
+  assert.equal(sets[1].ownedPartsCount, 0);
+});
+
+test('search scope: a set you hold none of still lists its farmable parts and the relics that drop them', () => {
+  const systems = component('yareli_prime_systems', 'k-sys');
+  const chassis = component('yareli_prime_chassis', 'k-cha');
+  const noDrop = component('yareli_prime_set_extra');
+  const sets = [unstartedFarmSet(scanSet('yareli_prime_set', 100, [
+    { entry: systems, price: 10 },
+    { entry: chassis, price: 10 },
+    { entry: noDrop, price: 10 },
+  ]))];
+  const relics = [
+    relic('Neo Y1', [drop('yareli_prime_systems', 'k-sys', [11, 13, 17, 20])], false),
+    relic('Axi Y3', [drop('yareli_prime_systems', 'k-sys', [2, 4, 6, 10])], true),
+    relic('Lith Y2', [drop('yareli_prime_chassis', 'k-cha', [25, 23, 20, 17])], true),
+  ];
+  const parts = buildFarmParts(sets, relics, [owned('Lith', 'Y2', { intact: 3 })], new Map(), 'all');
+
+  const bySlug = new Map(parts.map((part) => [part.component.slug, part]));
+  // A part no relic drops is not farmable, so a search does not list it.
+  assert.equal(bySlug.has('yareli_prime_set_extra'), false);
+
+  const sys = bySlug.get('yareli_prime_systems');
+  assert.ok(sys);
+  assert.equal(sys.relics.length, 0);
+  assert.equal(sys.atLeastOne, null);
+  assert.equal(sys.set.held, 0);
+  // Unvaulted first, even with a lower chance; Intact and Radiant chances carried.
+  assert.deepEqual(
+    sys.dropsFrom.map((line) => [line.label, line.isUnvaulted, line.chanceIntact, line.chanceRadiant, line.owned]),
+    [
+      ['Axi Y3', true, 2, 10, 0],
+      ['Neo Y1', false, 11, 20, 0],
+    ],
+  );
+
+  const cha = bySlug.get('yareli_prime_chassis');
+  assert.ok(cha);
+  assert.equal(cha.relics.length, 1);
+  assert.equal(cha.dropsFrom[0].owned, 3);
+  assert.ok(cha.atLeastOne !== null && cha.atLeastOne > 0);
+});
+
+test('search scope lists parts you already hold; the default scope does not', () => {
+  const held = component('saryn_prime_neuroptics');
+  const set: FarmPlannerSet = {
+    entry: { slug: 'saryn_prime_set', name: 'saryn_prime_set' },
+    ownedPartsCount: 1,
+    totalPartsNeeded: 1,
+    completionProfit: 10,
+    components: [{ component: held, missingQuantity: 0 }],
+  };
+  const relics = [relic('Meso S1', [drop('saryn_prime_neuroptics', null, [10, 10, 10, 10])])];
+  assert.equal(buildFarmParts([set], relics, []).length, 0);
+  const searched = buildFarmParts([set], relics, [], new Map(), 'all');
+  assert.equal(searched.length, 1);
+  assert.equal(searched[0].missingQuantity, 0);
+});
+
+test('the default scope also fills dropsFrom, so a part with no owned relic can name them', () => {
+  const part = component('nova_prime_blueprint');
+  const parts = buildFarmParts(
+    [plannerSet('nova_prime_set', 2, 4, 30, [part])],
+    [relic('Lith N5', [drop('nova_prime_blueprint', null, [25, 23, 20, 17])], false)],
+    [],
+  );
+  assert.equal(parts[0].relics.length, 0);
+  assert.deepEqual(parts[0].dropsFrom.map((line) => line.label), ['Lith N5']);
 });

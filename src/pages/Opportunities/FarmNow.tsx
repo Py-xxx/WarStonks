@@ -20,7 +20,8 @@ import { formatPlat, type FarmNowGate } from './farmNowModel';
 /**
  * What to farm (design pass 2026-12, option A1): one card per part you are missing from a set you
  * have started, with the relics you hold that drop it, your odds of getting it from them, and the
- * price if you would rather buy it.
+ * price if you would rather buy it. A search widens it to any part a relic drops (2026-12-12); a
+ * part you hold no relic for gets `FarmBuyCard`: the relics that drop it, Or buy, Watch.
  *
  * It starts from what you need. The page used to rank relics, in two modes behind a toggle held in
  * `useState` (a sub-view, against the navigation rule), and left you to work out which part each
@@ -29,7 +30,7 @@ import { formatPlat, type FarmNowGate } from './farmNowModel';
  * The page still owns the data (three caches in its state); the derivation is `lib/farmParts`.
  */
 
-export type FarmNowSuggestion = { label: string; kind: 'relic' | 'drop'; detail: string };
+export type FarmNowSuggestion = { label: string; kind: 'set' | 'relic' | 'drop'; detail: string };
 
 type NamedItem = { name: string; slug?: string | null };
 
@@ -48,10 +49,14 @@ export type FarmNowProps = {
   onRunScan: () => void;
 
   gate: FarmNowGate;
+  /** Something is typed: the list is every farmable part, not only your started sets. */
+  searching: boolean;
+  /** False when relic counts never loaded or failed: 0 held then means "not told". */
+  relicCountsKnown: boolean;
   errorMessage: string | null;
   /** Missing parts a relic you hold drops, filtered and sorted. */
   parts: FarmPart[];
-  /** Missing parts none of your relics drop. */
+  /** Parts none of your relics drop. */
   buyOnly: FarmPart[];
   /** Missing parts before the search: tells "nothing missing" from "nothing matches". */
   missingTotal: number;
@@ -105,6 +110,12 @@ function cardFigure(
   };
 }
 
+const SUGGESTION_TAG: Record<FarmNowSuggestion['kind'], { label: TranslationKey; className: string }> = {
+  set: { label: 'farm.set', className: 'bg-fill text-ink-soft' },
+  relic: { label: 'opp.relic', className: 'bg-accent-blue/15 text-accent-blue' },
+  drop: { label: 'opp.drop', className: 'bg-accent-purple/15 text-accent-purple' },
+};
+
 const REFINEMENT_LABEL: Record<string, TranslationKey> = {
   intact: 'refine.intact',
   exceptional: 'refine.exceptional',
@@ -143,6 +154,58 @@ function SetLine({ part, localizeName }: { part: FarmPart; localizeName: (item: 
   );
 }
 
+function PartHeader({
+  part,
+  figure,
+  localizeName,
+}: {
+  part: FarmPart;
+  figure: ReturnType<typeof cardFigure>;
+  localizeName: (item: NamedItem) => string;
+}) {
+  const { component } = part;
+  return (
+    <div className="flex items-start gap-2.5">
+      <ItemThumb
+        src={resolveWfmAssetUrl(component.imagePath, component.slug)}
+        fallback={component.name.slice(0, 2)}
+        size="size-10"
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <h3 className="min-w-0 truncate text-sm leading-tight font-semibold text-ink">
+          {localizeName(component)}
+        </h3>
+        <SetLine part={part} localizeName={localizeName} />
+      </div>
+      <CardFigure label={figure.label} value={figure.value} tone={figure.tone} size="md" />
+    </div>
+  );
+}
+
+function WatchButton({
+  part,
+  watching,
+  onWatch,
+}: {
+  part: FarmPart;
+  watching: boolean;
+  onWatch: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Button variant="outline" disabled={watching || !part.component.itemKey} onClick={onWatch}>
+      {watching ? (
+        <>
+          <i className="ti ti-check" aria-hidden="true" />
+          {t('card.watching')}
+        </>
+      ) : (
+        t('card.watch')
+      )}
+    </Button>
+  );
+}
+
 function FarmPartCard({
   part,
   sort,
@@ -162,23 +225,9 @@ function FarmPartCard({
 }) {
   const { t } = useTranslation();
   const { component } = part;
-  const figure = cardFigure(part, sort, t);
   return (
     <Card>
-      <div className="flex items-start gap-2.5">
-        <ItemThumb
-          src={resolveWfmAssetUrl(component.imagePath, component.slug)}
-          fallback={component.name.slice(0, 2)}
-          size="size-10"
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h3 className="min-w-0 truncate text-sm leading-tight font-semibold text-ink">
-            {localizeName(component)}
-          </h3>
-          <SetLine part={part} localizeName={localizeName} />
-        </div>
-        <CardFigure label={figure.label} value={figure.value} tone={figure.tone} size="md" />
-      </div>
+      <PartHeader part={part} figure={cardFigure(part, sort, t)} localizeName={localizeName} />
 
       <CardWell className="gap-1.5">
         {part.relics.slice(0, RELIC_LINES).map((line) => (
@@ -219,58 +268,79 @@ function FarmPartCard({
           label={farming ? t('farm.nowFarming') : t('home.actFarm')}
           className="flex-1"
         />
-        <Button variant="outline" disabled={watching || !component.itemKey} onClick={onWatch}>
-          {watching ? (
-            <>
-              <i className="ti ti-check" aria-hidden="true" />
-              {t('card.watching')}
-            </>
-          ) : (
-            t('card.watch')
-          )}
-        </Button>
+        <WatchButton part={part} watching={watching} onWatch={onWatch} />
       </div>
     </Card>
   );
 }
 
-/** A part none of your relics drop: what it is, the set it finishes, and the price to buy it. */
-function BuyOnlyRow({
+/** `2–10%`: the part's chance from Intact to Radiant, which is what refining buys you. */
+function formatChanceRange(intact: number | null, radiant: number | null): string {
+  const low = intact === null ? null : Math.round(intact);
+  const high = radiant === null ? null : Math.round(radiant);
+  if (low === null && high === null) return '—';
+  if (low === null || high === null || low === high) return `${low ?? high}%`;
+  return `${low}–${high}%`;
+}
+
+/**
+ * A part you hold no relic for (user, 2026-12-12): the relics that drop it, unvaulted first, with
+ * their status and chance range, then the price to buy it and Watch. No Farm: there is nothing to
+ * farm with. Vaulted relics stay listed (you may trade for one); when every relic is, the line
+ * under them says so.
+ */
+function FarmBuyCard({
   part,
   watching,
   onWatch,
+  relicCountsKnown,
   localizeName,
 }: {
   part: FarmPart;
   watching: boolean;
   onWatch: () => void;
+  relicCountsKnown: boolean;
   localizeName: (item: NamedItem) => string;
 }) {
   const { t } = useTranslation();
   const { component } = part;
+  const allVaulted = part.dropsFrom.length > 0 && part.dropsFrom.every((line) => !line.isUnvaulted);
   return (
-    <Card className="flex-row items-center gap-2.5 py-3">
-      <ItemThumb
-        src={resolveWfmAssetUrl(component.imagePath, component.slug)}
-        fallback={component.name.slice(0, 2)}
-        size="size-8"
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h3 className="truncate text-sm font-semibold text-ink">{localizeName(component)}</h3>
-        <SetLine part={part} localizeName={localizeName} />
+    <Card>
+      {/* The per-run sorts have no figure without relics: these cards keep the set's profit. */}
+      <PartHeader part={part} figure={cardFigure(part, 'closest', t)} localizeName={localizeName} />
+
+      <CardWell className="gap-1.5">
+        {part.dropsFrom.slice(0, RELIC_LINES).map((line) => (
+          <div
+            key={line.slug}
+            className="grid grid-cols-[1fr_76px_56px] items-baseline gap-2 font-mono text-xs tabular-nums"
+          >
+            <span className="truncate text-ink">{line.label}</span>
+            {/* Plain text: vaulted is a fact about the relic, not a warning. */}
+            <span className="truncate text-ink-soft">
+              {t(line.isUnvaulted ? 'scan.unvaulted' : 'scan.vaulted')}
+            </span>
+            <span className="text-right text-ink">
+              {formatChanceRange(line.chanceIntact, line.chanceRadiant)}
+            </span>
+          </div>
+        ))}
+        {relicCountsKnown ? (
+          <span className="text-xs text-ink-dim">
+            {t(allVaulted ? 'farm.ownNoneVaulted' : 'farm.ownNone')}
+          </span>
+        ) : null}
+      </CardWell>
+
+      <div className="mt-auto flex items-end gap-2">
+        <Metric
+          className="flex-1"
+          label={t('farm.orBuy')}
+          value={formatZone(component.recommendedEntryLow, component.recommendedEntryHigh)}
+        />
+        <WatchButton part={part} watching={watching} onWatch={onWatch} />
       </div>
-      <span className="shrink-0 font-mono text-sm font-bold text-ink tabular-nums">
-        {formatZone(component.recommendedEntryLow, component.recommendedEntryHigh)}
-      </span>
-      <Button
-        variant="outline"
-        size="sm"
-        className="shrink-0"
-        disabled={watching || !component.itemKey}
-        onClick={onWatch}
-      >
-        {watching ? t('card.watching') : t('card.watch')}
-      </Button>
     </Card>
   );
 }
@@ -360,7 +430,8 @@ export function FarmNow(props: FarmNowProps) {
   };
 
   const renderParts = () => {
-    if (props.missingTotal === 0) {
+    // "Nothing missing" is a fact about your started sets; a search is about any part.
+    if (!props.searching && props.missingTotal === 0) {
       return <EmptyState icon="ti-circle-check" tone="positive" title={t('farm.nothingMissing')} />;
     }
     if (props.parts.length === 0 && props.buyOnly.length === 0) {
@@ -389,14 +460,18 @@ export function FarmNow(props: FarmNowProps) {
         ) : null}
         {props.buyOnly.length > 0 ? (
           <section className="flex flex-col gap-2.5">
-            <SectionTitle title={t('farm.noRelicsOwned')} count={props.buyOnly.length} />
+            <SectionTitle
+              title={t(props.relicCountsKnown ? 'farm.noRelicsOwned' : 'farm.relicCountsUnavailable')}
+              count={props.buyOnly.length}
+            />
             <div className={CARD_GRID_CLASS}>
               {props.buyOnly.map((part) => (
-                <BuyOnlyRow
+                <FarmBuyCard
                   key={part.component.slug}
                   part={part}
                   watching={props.isWatching(part)}
                   onWatch={() => props.onWatchPart(part)}
+                  relicCountsKnown={props.relicCountsKnown}
                   localizeName={props.localizeName}
                 />
               ))}
@@ -476,13 +551,12 @@ export function FarmNow(props: FarmNowProps) {
                     }}
                   >
                     <span
-                      className={`shrink-0 rounded px-1 py-px font-mono text-2xs font-semibold ${
- suggestion.kind === 'relic'
- ? 'bg-accent-blue/15 text-accent-blue'
- : 'bg-accent-purple/15 text-accent-purple'
- }`}
+                      className={cn(
+                        'shrink-0 rounded px-1 py-px font-mono text-2xs font-semibold',
+                        SUGGESTION_TAG[suggestion.kind].className,
+                      )}
                     >
-                      {suggestion.kind === 'relic' ? t('opp.relic') : t('opp.drop')}
+                      {t(SUGGESTION_TAG[suggestion.kind].label)}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-left">{suggestion.label}</span>
                     {suggestion.detail ? (

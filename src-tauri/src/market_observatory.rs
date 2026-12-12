@@ -534,6 +534,37 @@ pub struct AnalysisHeadline {
     pub confidence_summary: MarketConfidenceSummary,
 }
 
+/// Where today's price sits in the last 30 days (Overview redesign 2026-12: the "Last 30 days"
+/// bar under Price 24h). Built from the stored statistics, one price per day, so the 48 hourly
+/// rows of the latest window weigh as one day each rather than 48 days. No requests.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PriceRange30d {
+    /// Lowest and highest daily median in the window.
+    pub low: Option<f64>,
+    pub high: Option<f64>,
+    /// The median of the daily medians.
+    pub median: Option<f64>,
+    /// Share of those days (0–100) priced above the cheapest listing now; a tie counts half.
+    /// None without a current price or with too few days to say anything.
+    pub cheaper_than_pct: Option<f64>,
+    /// Days with a price in the window.
+    pub days: usize,
+}
+
+/// How long the item has traded. A new item opens high and falls for weeks (300p on day one,
+/// 50p by week three), so its trend, zones and margins describe a launch, not a market.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketAge {
+    /// The earliest day with trades in the stored 90-day statistics.
+    pub first_trade_at: Option<String>,
+    /// Days since the catalog's release date or, without one, since the first trade seen.
+    pub age_days: Option<i64>,
+    /// Younger than `NEW_ITEM_MAX_AGE_DAYS`.
+    pub is_new: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FlipAnalysisSummary {
@@ -767,6 +798,10 @@ pub struct ItemAnalysisResponse {
     /// The one verdict (layout pass 2026-12): the action card the analytics build already made,
     /// returned so Overview can show it without a second build.
     pub action_card: AnalyticsActionCard,
+    /// Where the cheapest listing sits in the last 30 days of daily prices.
+    pub price_range_30d: PriceRange30d,
+    /// How long the item has traded; `is_new` warns that the numbers describe a launch.
+    pub market_age: MarketAge,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -10085,6 +10120,10 @@ fn build_item_analysis_inner(
         &[],
     );
 
+    let price_range_30d = build_price_range_30d(&stats_rows, current_snapshot.lowest_sell, now_utc());
+    let (rows_90d, _, _) = load_statistics_rows_for_domain(&connection, &item_key, &variant_key, "90days")?;
+    let market_age = build_market_age(&rows_90d, item_details.release_date.as_deref(), now_utc());
+
     perf.finish("total");
     Ok(ItemAnalysisResponse {
         item_key: item_key.clone(),
@@ -10134,6 +10173,8 @@ fn build_item_analysis_inner(
         item_details,
         supply_context,
         action_card: analytics.action_card.clone(),
+        price_range_30d,
+        market_age,
     })
 }
 
@@ -10170,6 +10211,117 @@ fn sold_48h_from_window(
         return None;
     }
     Some(closed_rows.iter().map(|row| row.volume.max(0.0)).sum())
+}
+
+/// Fewer days than this and the 30-day bar says nothing: one or two days are not a range.
+const PRICE_RANGE_MIN_DAYS: usize = 5;
+
+/// One price per UTC day from the 30-day statistics rows (daily rows, plus the latest window's
+/// hourly ones), then where `current` sits among them.
+fn build_price_range_30d(
+    rows: &[InternalStatsRow],
+    current: Option<f64>,
+    now: OffsetDateTime,
+) -> PriceRange30d {
+    let cutoff = now - TimeDuration::days(30);
+    let mut by_day: std::collections::BTreeMap<time::Date, Vec<f64>> = std::collections::BTreeMap::new();
+    for row in rows {
+        if row.bucket_at < cutoff || row.volume <= 0.0 {
+            continue;
+        }
+        let price = row
+            .median
+            .or(row.wa_price)
+            .or(row.avg_price)
+            .or(row.closed_price)
+            .filter(|value| value.is_finite() && *value > 0.0);
+        if let Some(price) = price {
+            by_day.entry(row.bucket_at.date()).or_default().push(price);
+        }
+    }
+    let mut daily: Vec<f64> = by_day.into_values().filter_map(|values| median_of(&values)).collect();
+    let days = daily.len();
+    if days < PRICE_RANGE_MIN_DAYS {
+        return PriceRange30d { days, ..PriceRange30d::default() };
+    }
+    daily.sort_by(|left, right| left.total_cmp(right));
+    let cheaper_than_pct = current.filter(|value| value.is_finite() && *value > 0.0).map(|now_price| {
+        let above = daily.iter().filter(|day| **day > now_price + 0.5).count() as f64;
+        let ties = daily.iter().filter(|day| (**day - now_price).abs() <= 0.5).count() as f64;
+        ((above + ties / 2.0) / days as f64 * 100.0).round()
+    });
+    PriceRange30d {
+        low: round_price_option(daily.first().copied()),
+        high: round_price_option(daily.last().copied()),
+        median: round_price_option(median_of(&daily)),
+        cheaper_than_pct,
+        days,
+    }
+}
+
+fn median_of(values: &[f64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|left, right| left.total_cmp(right));
+    let middle = sorted.len() / 2;
+    Some(if sorted.len() % 2 == 0 {
+        (sorted[middle - 1] + sorted[middle]) / 2.0
+    } else {
+        sorted[middle]
+    })
+}
+
+/// An item is new for three weeks: long enough for the launch price to settle.
+const NEW_ITEM_MAX_AGE_DAYS: i64 = 21;
+/// Without a release date, a first trade inside three weeks only means "new" when the item has
+/// traded like a launch since. An old, thin item whose first trade in the 90-day window happens to
+/// be recent has a handful of trades, not dozens.
+const NEW_ITEM_MIN_LAUNCH_VOLUME: f64 = 30.0;
+
+fn build_market_age(
+    rows_90d: &[InternalStatsRow],
+    release_date: Option<&str>,
+    now: OffsetDateTime,
+) -> MarketAge {
+    let traded: Vec<&InternalStatsRow> = rows_90d.iter().filter(|row| row.volume > 0.0).collect();
+    let first_trade = traded.iter().map(|row| row.bucket_at).min();
+    let released = release_date.and_then(parse_release_date);
+    let today = now.date();
+
+    if let Some(released) = released {
+        let age_days = (today - released).whole_days().max(0);
+        return MarketAge {
+            first_trade_at: first_trade.and_then(|at| format_timestamp(at).ok()),
+            age_days: Some(age_days),
+            is_new: age_days < NEW_ITEM_MAX_AGE_DAYS,
+        };
+    }
+
+    let Some(first_trade) = first_trade else {
+        return MarketAge::default();
+    };
+    let age_days = (today - first_trade.date()).whole_days().max(0);
+    // A window that starts at its own edge says nothing about age: the item may be far older.
+    let window_start = now - TimeDuration::days(85);
+    let launch_volume: f64 = traded.iter().map(|row| row.volume).sum();
+    MarketAge {
+        first_trade_at: format_timestamp(first_trade).ok(),
+        age_days: if first_trade > window_start { Some(age_days) } else { None },
+        is_new: first_trade > window_start
+            && age_days < NEW_ITEM_MAX_AGE_DAYS
+            && launch_volume >= NEW_ITEM_MIN_LAUNCH_VOLUME,
+    }
+}
+
+/// The catalog's `YYYY-MM-DD` (anything after the date is ignored).
+fn parse_release_date(value: &str) -> Option<time::Date> {
+    let mut parts = value.get(..10)?.split('-');
+    let year: i32 = parts.next()?.parse().ok()?;
+    let month: u8 = parts.next()?.parse().ok()?;
+    let day: u8 = parts.next()?.parse().ok()?;
+    time::Date::from_calendar_date(year, time::Month::try_from(month).ok()?, day).ok()
 }
 
 fn load_cached_analytics(
@@ -13289,6 +13441,90 @@ mod tests {
         assert_eq!(super::sold_48h_from_window(&rows, stale, now), None);
         assert_eq!(super::sold_48h_from_window(&[], fetched, now), None);
         assert_eq!(super::sold_48h_from_window(&rows, None, now), None);
+    }
+
+    fn stats_row(at: &str, volume: f64, median: Option<f64>) -> InternalStatsRow {
+        InternalStatsRow {
+            bucket_at: super::parse_timestamp(at).unwrap(),
+            source_kind: "closed".to_string(),
+            volume,
+            min_price: None,
+            max_price: None,
+            open_price: None,
+            closed_price: None,
+            avg_price: None,
+            wa_price: None,
+            median,
+            moving_avg: None,
+            donch_top: None,
+            donch_bot: None,
+        }
+    }
+
+    #[test]
+    fn price_range_takes_one_price_per_day() {
+        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
+        let mut rows: Vec<InternalStatsRow> = (1..=10)
+            .map(|day| stats_row(&format!("2026-12-{day:02}T00:00:00Z"), 5.0, Some(50.0 + day as f64)))
+            .collect();
+        // 24 hourly rows on the 12th, all at 90: still one day, not 24.
+        for hour in 0..12 {
+            rows.push(stats_row(&format!("2026-12-12T{hour:02}:00:00Z"), 1.0, Some(90.0)));
+        }
+        // Outside the window, and a day with no trades: both ignored.
+        rows.push(stats_row("2026-10-01T00:00:00Z", 5.0, Some(1.0)));
+        rows.push(stats_row("2026-12-11T00:00:00Z", 0.0, Some(500.0)));
+        let range = super::build_price_range_30d(&rows, Some(55.0), now);
+        assert_eq!(range.days, 11);
+        assert_eq!(range.low, Some(51.0));
+        assert_eq!(range.high, Some(90.0));
+        assert_eq!(range.median, Some(56.0));
+        // Days above 55: 56..60 and 90 = 6, one tie (55) counts half: 6.5 / 11.
+        assert_eq!(range.cheaper_than_pct, Some(59.0));
+    }
+
+    #[test]
+    fn price_range_needs_five_days_and_a_price() {
+        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
+        let rows: Vec<InternalStatsRow> = (1..=3)
+            .map(|day| stats_row(&format!("2026-12-{day:02}T00:00:00Z"), 5.0, Some(60.0)))
+            .collect();
+        let range = super::build_price_range_30d(&rows, Some(60.0), now);
+        assert_eq!((range.days, range.low, range.cheaper_than_pct), (3, None, None));
+        let rows: Vec<InternalStatsRow> = (1..=6)
+            .map(|day| stats_row(&format!("2026-12-{day:02}T00:00:00Z"), 5.0, Some(60.0)))
+            .collect();
+        assert_eq!(super::build_price_range_30d(&rows, None, now).cheaper_than_pct, None);
+    }
+
+    #[test]
+    fn market_age_prefers_the_release_date() {
+        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
+        let rows = vec![stats_row("2026-12-05T00:00:00Z", 2.0, Some(60.0))];
+        let fresh = super::build_market_age(&rows, Some("2026-12-01"), now);
+        assert_eq!((fresh.age_days, fresh.is_new), (Some(11), true));
+        // An old release is never new, however recent its first trade in the window.
+        let old = super::build_market_age(&rows, Some("2019-03-04"), now);
+        assert!(!old.is_new);
+    }
+
+    #[test]
+    fn market_age_without_release_needs_a_launch() {
+        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
+        let launch: Vec<InternalStatsRow> = (2..=11)
+            .map(|day| stats_row(&format!("2026-12-{day:02}T00:00:00Z"), 40.0, Some(300.0 - day as f64 * 20.0)))
+            .collect();
+        let age = super::build_market_age(&launch, None, now);
+        assert_eq!((age.age_days, age.is_new), (Some(10), true));
+        // A thin old item whose first trade in the window is recent: a few trades, not new.
+        let thin = vec![stats_row("2026-12-05T00:00:00Z", 2.0, Some(20.0))];
+        assert!(!super::build_market_age(&thin, None, now).is_new);
+        // Trades from the window's start: age unknown, not new.
+        let mut old = launch.clone();
+        old.push(stats_row("2026-09-14T00:00:00Z", 3.0, Some(40.0)));
+        let age = super::build_market_age(&old, None, now);
+        assert_eq!((age.age_days, age.is_new), (None, false));
+        assert!(!super::build_market_age(&[], None, now).is_new);
     }
 
     #[test]

@@ -22,6 +22,31 @@ export type FarmNowGate =
   | { kind: 'noInventory' }
   | { kind: 'ready' };
 
+/**
+ * The gates a search goes past (user, 2026-12-12): no owned relics, no owned parts, and relic
+ * counts that never loaded or failed only stop the default list, which is built from them. A
+ * search lists any farmable part, so it still has something true to show. Loading and "no scan"
+ * still block: the drop tables and prices come from the relic scan.
+ */
+const SEARCHABLE_GATES = new Set<FarmNowGate['kind']>([
+  'noOwnedRelics',
+  'noInventory',
+  'needsRelicLoad',
+  'relicsError',
+]);
+
+export function effectiveFarmGate(gate: FarmNowGate, searching: boolean): FarmNowGate {
+  return searching && SEARCHABLE_GATES.has(gate.kind) ? { kind: 'ready' } : gate;
+}
+
+/**
+ * Whether "you hold none of these relics" is a fact. When the relic counts never loaded or
+ * failed, 0 means "not told", and the section must not say "No relics owned".
+ */
+export function relicCountsKnown(gate: FarmNowGate): boolean {
+  return gate.kind !== 'needsRelicLoad' && gate.kind !== 'relicsError';
+}
+
 export function formatPlat(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) {
     return '—';

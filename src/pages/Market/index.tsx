@@ -5,33 +5,20 @@ import {
   getItemAnalytics,
   getItemAnalyticsCached,
   getItemDetailSummary,
-  openExternalUrl,
   stopMarketTracking,
 } from '../../lib/tauriClient';
 import { formatAxisDateTime, formatShortLocalDate, formatShortLocalDateTime } from '../../lib/dateTime';
-import {
-  clearWatchlistAddFeedbackTimeouts,
-  markWatchlistAddFeedback,
-} from '../../lib/watchlistAddFeedback';
 import { formatMarketErrorMessage } from '../../lib/marketErrorHandling';
 import { resolveRelicAssetUrl, resolveWfmAssetUrl } from '../../lib/wfmAssets';
 import { splitStatHighlightRange } from '../../lib/statHighlight';
 import { timedInvoke } from '../../lib/perfLog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  getConfidenceTone,
-  getRiskTone,
-  getTrendTone,
-  ratioToUnitInterval,
-  toUnitInterval,
-  clampNumber,
-} from './posture';
+import { getConfidenceTone, clampNumber } from './posture';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Select } from '@/components/ui/select';
 import { Metric, MetricGrid } from '@/components/ui/metric';
 import { ItemThumb } from '../../components/ListRow';
-import { MarketChip, MarketStatus, SignalMeter } from './parts';
+import { MarketChip, MarketStatus } from './parts';
 
 import { SKELETON_PULSE, Skeleton } from '@/components/ui/skeleton';
 import { Panel, PanelHeader, PanelTitle } from '@/components/ui/panel';
@@ -48,13 +35,16 @@ import {
   tEntryRationale,
   tExitRationale,
   tHealth,
-  tSignalDetail,
-  tTrendSummary,
 } from '../../lib/healthLabels';
 import type { TranslationKey } from '../../i18n/en';
-import { translate } from '../../i18n';
 import { useAppStore } from '../../stores/useAppStore';
-import { PriceSignalsPanel, SellersPanel } from './DashboardPanels';
+import { PricePanel, SellersPanel } from './DashboardPanels';
+import { DecisionCard } from './DecisionCard';
+import { MarketHealthPanel } from './MarketHealthPanel';
+import { MarketItemArt, MarketItemMeta, MarketPriceCluster } from './MarketHeader';
+import { FarmInsteadPanel, SetVsPartsPanel, useFarmRoute } from './RoutePanels';
+import { useOwnedItems } from './useOwnedItems';
+import { buildSetVsParts } from '../../lib/marketRoutes';
 import {
   bestBlockLabels,
   buildLocalTimeOfDayGrid,
@@ -62,7 +52,6 @@ import {
   strongestBlock,
   type LocalTimeOfDayCell,
 } from '../../lib/timeOfDayLocal';
-import { DecisionStrip } from './DecisionStrip';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import type {
   AnalyticsChartPoint,
@@ -296,18 +285,6 @@ function renderStatHighlightLine(line: string): ReactNode {
 
 
 
-async function handleOpenExternalLink(url: string | null | undefined) {
-  if (!url) {
-    return;
-  }
-
-  try {
-    await openExternalUrl(url);
-  } catch (error) {
-    console.error('Failed to open external link', error);
-    useAppStore.getState().pushToast(translate(useAppStore.getState().language, 'mkt.err.openLink'), 'error');
-  }
-}
 
 function buildSeriesPath(
   points: MockBucketPoint[],
@@ -1435,42 +1412,6 @@ interface EventContextEntry {
   impact: string;
 }
 
-function buildEventContextConfidence(entries: EventContextEntry[], t: TranslateFn): MarketConfidenceSummary {
-  if (entries.length === 0) {
-    return {
-      level: 'low',
-      label: t('mkt.conf.low'),
-      reasons: [t('mkt.noActiveCtx')],
-      isDegraded: true,
-    };
-  }
-
-  const hasDirectRetailHook = entries.some((entry) =>
-    [
-      t('mkt.event.voidTrader'),
-      t('mkt.event.flashSale'),
-      t('mkt.event.alertReward'),
-      t('mkt.event.invasionReward'),
-    ].includes(entry.label),
-  );
-
-  if (hasDirectRetailHook || entries.length >= 2) {
-    return {
-      level: 'high',
-      label: t('mkt.conf.high'),
-      reasons: [],
-      isDegraded: false,
-    };
-  }
-
-  return {
-    level: 'medium',
-    label: t('mkt.conf.medium'),
-    reasons: [t('mkt.indirectCtx')],
-    isDegraded: true,
-  };
-}
-
 function ConfidenceBadge({
   confidence,
 }: {
@@ -2191,7 +2132,6 @@ function AnalysisTab() {
     <MarketStatus tone="amber">{t('mkt.fresh.cachedFigure')}</MarketStatus>
   ) : undefined;
   const loadSelectedMarketAnalysis = useAppStore((state) => state.loadSelectedMarketAnalysis);
-  const addExplicitItemToWatchlist = useAppStore((state) => state.addExplicitItemToWatchlist);
   const worldStateAlerts = useAppStore((state) => state.worldStateAlerts);
   const worldStateEvents = useAppStore((state) => state.worldStateEvents);
   const worldStateInvasions = useAppStore((state) => state.worldStateInvasions);
@@ -2202,10 +2142,7 @@ function AnalysisTab() {
   const [itemDetails, setItemDetails] = useState<ItemDetailSummary | null>(null);
   const [, setItemDetailsLoading] = useState(false);
   const [itemDetailsError, setItemDetailsError] = useState<string | null>(null);
-  const [componentTargets, setComponentTargets] = useState<Record<string, string>>({});
-  const [watchlistAddFeedback, setWatchlistAddFeedback] = useState<Record<string, boolean>>({});
   const [autocompleteItems, setAutocompleteItems] = useState<WfmAutocompleteItem[]>([]);
-  const watchlistAddFeedbackTimeoutsRef = useRef(new Map<string, number>());
   const catalogEpoch = useAppStore((state) => state.catalogEpoch);
 
   useEffect(() => {
@@ -2226,13 +2163,6 @@ function AnalysisTab() {
     };
   }, [catalogEpoch]);
 
-  useEffect(
-    () => () => {
-      clearWatchlistAddFeedbackTimeouts(watchlistAddFeedbackTimeoutsRef);
-    },
-    [],
-  );
-
   useEffect(() => {
     pageContentRef.current?.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [selectedItem?.itemId, selectedMarketVariantKey]);
@@ -2242,7 +2172,6 @@ function AnalysisTab() {
       setItemDetails(null);
       setItemDetailsLoading(false);
       setItemDetailsError(null);
-      setComponentTargets({});
       return;
     }
 
@@ -2250,7 +2179,6 @@ function AnalysisTab() {
     setItemDetails(null);
     setItemDetailsLoading(true);
     setItemDetailsError(null);
-    setComponentTargets({});
 
     void getItemDetailSummary(selectedItem.wfmId, selectedItem.slug)
       .then((response) => {
@@ -2283,14 +2211,6 @@ function AnalysisTab() {
           setItemDetailsLoading(false);
           setItemDetailsError(null);
         }
-        setComponentTargets(
-          Object.fromEntries(
-            response.supplyContext.components.map((component) => [
-              component.slug,
-              `${Math.round(component.recommendedEntryPrice ?? component.currentLowestPrice ?? 0)}`,
-            ]),
-          ),
-        );
       })
       .catch(() => {
         if (!isMounted) {
@@ -2314,7 +2234,25 @@ function AnalysisTab() {
     flashSales: worldStateFlashSales,
     vaultTraderPayload: worldStateVaultTrader,
   });
-  const eventContextConfidence = buildEventContextConfidence(eventContextEntries, t);
+
+  /* Local reads for the redesign's route panels: owned items (planner inventory) and the last
+     relic scan. Neither makes a request. */
+  const ownedItems = useOwnedItems();
+  const routeItem = selectedItem
+    ? {
+        slug: selectedItem.slug,
+        name: resolveLocalizedName(itemNameMap, selectedItem),
+        imagePath: selectedItem.imagePath ?? null,
+      }
+    : null;
+  const farmRoute = useFarmRoute(analysis ? routeItem : null, ownedItems);
+  const quickSellOrders = useAppStore((state) => state.quickView.sellOrders);
+  const sparklinePoints = useAppStore((state) => state.quickView.sparklinePoints);
+  const setVsParts = buildSetVsParts(
+    analysis?.supplyContext,
+    ownedItems,
+    quickSellOrders.length > 0 ? Math.min(...quickSellOrders.map((order) => order.platinum)) : null,
+  );
 
   // See the note in AnalyticsTab: panels render as idle shells rather than being replaced.
 
@@ -2325,33 +2263,68 @@ function AnalysisTab() {
   /* The provenance stamp lives in the page heading's meta (it was a row of its own above Quick
      View). One extra word only while wave 2 is still out: the stamp says how old the numbers are,
      and what it cannot say on its own is that they are about to change. */
-  const heading = (
+  const headerDetails = itemDetails ?? analysis?.itemDetails ?? null;
+  const headerName = selectedItem ? resolveLocalizedName(itemNameMap, selectedItem) : null;
+  const cheapestNow = quickSellOrders.length > 0 ? Math.min(...quickSellOrders.map((order) => order.platinum)) : null;
+  const change24h =
+    sparklinePoints.length > 1 ? sparklinePoints[sparklinePoints.length - 1] - sparklinePoints[0] : null;
+  const marketAge = analysis?.marketAge ?? null;
+  /* With an item open the heading is the item and its price (redesign 2026-12): the sidebar
+     already says Market. The provenance stamp, refresh and the badges for what moves the price
+     sit in the meta line. */
+  const refreshButton = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="text-ink-dim hover:text-ink"
+      disabled={analysisLoading || !selectedItem}
+      aria-label={t('market.refreshAnalysis')}
+      title={t('market.refreshAnalysis')}
+      onClick={() => {
+        void loadSelectedMarketAnalysis({ force: true });
+      }}
+    >
+      <RefreshIcon />
+    </Button>
+  );
+  const heading = selectedItem ? (
     <PageHeading
-      page="market"
-      meta={
-        selectedItem ? (
-          <>
-            {t('mkt.fresh.computed')} {formatRelativeTimestamp(analysis?.computedAt ?? null)}
-            {showingCachedFigures && analysisLoading ? ` · ${t('mkt.fresh.updating')}` : ''}
-          </>
-        ) : null
+      title={headerName ?? undefined}
+      leading={
+        <MarketItemArt
+          src={resolveWfmAssetUrl(headerDetails?.imagePath ?? selectedItem.imagePath, selectedItem.slug) ?? null}
+          name={headerName ?? ''}
+        />
       }
-      actions={
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-ink-dim hover:text-ink"
-          disabled={analysisLoading || !selectedItem}
-          aria-label={t('market.refreshAnalysis')}
-          title={t('market.refreshAnalysis')}
-          onClick={() => {
+      meta={
+        <MarketItemMeta
+          details={headerDetails}
+          stamp={
+            <>
+              {t('mkt.fresh.computed')} {formatRelativeTimestamp(analysis?.computedAt ?? null)}
+              {showingCachedFigures && analysisLoading ? ` · ${t('mkt.fresh.updating')}` : ''}
+            </>
+          }
+          refreshing={analysisLoading}
+          onRefresh={() => {
             void loadSelectedMarketAnalysis({ force: true });
           }}
-        >
-          <RefreshIcon />
-        </Button>
+          refreshLabel={t('market.refreshAnalysis')}
+          events={eventContextEntries}
+          marketAge={marketAge}
+        />
+      }
+      actions={
+        <MarketPriceCluster
+          cheapest={cheapestNow}
+          change24h={change24h}
+          topBid={analysis?.headline.topBid ?? null}
+          sold48h={analysis?.headline.sold48h ?? null}
+        />
       }
     />
+  ) : (
+    <PageHeading page="market" actions={refreshButton} />
   );
 
   if (marketVariantsError && marketVariants.length === 0 && !selectedMarketVariantKey) {
@@ -2390,7 +2363,6 @@ function AnalysisTab() {
   // pending content and per-panel loading overlays so it matches the loaded version.
 
   const effectiveItemDetails = itemDetails ?? analysis?.itemDetails ?? null;
-  const itemImageUrl = resolveWfmAssetUrl(effectiveItemDetails?.imagePath, effectiveItemDetails?.slug);
   const itemDetailSections = buildItemDetailSections(effectiveItemDetails, t);
   // The three hero meters these fed are gone — each duplicated a panel below. Note the risk
   // meter in particular was a HARDCODED fill (0.92 / 0.58 / 0.18) derived from a tone, not a
@@ -2429,225 +2401,46 @@ function AnalysisTab() {
       {itemDetailsDegradedMessage ? (
         <MarketInlineNotice tone="warning" message={itemDetailsDegradedMessage} />
       ) : null}
-      {/* The decision strip: verdict, the five numbers, your position and the two actions. The
-          provenance stamp that sat above it is the page heading's meta now. */}
-      <ErrorBoundary label="Decision strip">
-        <DecisionStrip itemDetails={effectiveItemDetails} cachedFigureHint={cachedFigureHint} />
-      </ErrorBoundary>
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+      {/* One grid in reading order (redesign 2026-12): Sellers, Decision, Price 24h, Market
+          health, Set vs parts, Farm it instead. Two tracks at 1280 (7:5), three from 1800px
+          (`min-[112.5rem]`, rem so it sorts after `xl`). Rows stretch, and every panel has a part
+          that takes the slack (the sellers list, pinned actions, the chart, the health rows), so
+          a row is never a short panel beside a tall one. A route panel that does not apply gives
+          its track to its partner; with neither, Best times moves up beside Market health. */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] min-[112.5rem]:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_minmax(0,5fr)]">
         <ErrorBoundary label="Sellers">
           <SellersPanel />
         </ErrorBoundary>
-        <ErrorBoundary label="Price 24h">
-          <PriceSignalsPanel />
+        <ErrorBoundary label="Decision">
+          <DecisionCard cachedFigureHint={cachedFigureHint} ownedItems={ownedItems} />
         </ErrorBoundary>
-      </div>
-
-      {/* The "why" panels, in three stacks that pack independently (a shared grid row would pad
-          the shorter panel). At 1280 two columns: the opportunity (flip, trend, best times) on the
-          left, the caveats (liquidity, risk, events) on the right. The caveats span both rows and
-          the second row is `1fr`, so whatever height they have over the left side goes below Best
-          times instead of opening a gap above it. From 1800px (`min-[112.5rem]`: rem, because an arbitrary px breakpoint sorts before `xl` and loses), Best times gets a column of its
-          own. */}
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2 xl:grid-rows-[auto_1fr] min-[112.5rem]:grid-cols-3 min-[112.5rem]:grid-rows-1">
-        <div className="flex min-w-0 flex-col gap-5 xl:col-start-1 xl:row-start-1">
-<AnalyticsPanel
-            title={t('a11y.flipAnalysis')}
-            info={t('mki.flip')}
-            phase={analysisPhase}
-            errorMessage={analysisError}
-            headerAside={
-              <div className="flex items-center gap-2">
-                <MarketStatus tone="blue">
-                  {tHealth(t, analysis?.flipAnalysis.efficiencyLabel) || t('trades.row.building')}
-                </MarketStatus>
-                <ConfidenceBadge confidence={analysis?.flipAnalysis.confidenceSummary} />
-              </div>
-            }
-          >
-            {/* Entry, exit and net margin are the strip's (`DecisionStrip`); what is left here is how
-                the margin is made up and how efficient the flip is. */}
-            <MetricGrid>
-              <Metric label={t('mkt.grossMargin')} value={formatPrice(analysis?.flipAnalysis.grossMargin)} />
-              <Metric
-                label={t('mkt.efficiencyScore')}
-                value={`${formatPercent(analysis?.flipAnalysis.efficiencyScore)} · ${tHealth(t, analysis?.flipAnalysis.efficiencyLabel) || '—'}`}
-                hint={cachedFigureHint}
-              />
-            </MetricGrid>
-            <ConfidenceNote confidence={analysis?.flipAnalysis.confidenceSummary} />
-          </AnalyticsPanel>
-<AnalyticsPanel
-            title={t('trades.analysis.trend')}
-            info={t('mki.trendSummary')}
-            phase={analysisPhase}
-            errorMessage={analysisError}
-            headerAside={
-              <div className="flex items-center gap-2">
-                <MarketStatus tone={getTrendTone(analysis?.trend.direction)}>
-                  {tHealth(t, analysis?.trend.direction) || t('trades.row.building')}
-                </MarketStatus>
-                <ConfidenceBadge confidence={analysis?.trend.confidenceSummary} />
-              </div>
-            }
-          >
-            <MetricGrid>
-              <Metric label={t('mkt.direction')} value={tHealth(t, analysis?.trend.direction) || '—'} />
-              <Metric label={t('mkt.confidence')} value={formatPercent(analysis?.trend.confidence)} />
-            </MetricGrid>
-            {/* Slopes live on Charts › Trend quality only (layout pass §1). */}
-            <div className="flex flex-col gap-1">
-              <span className="font-mono text-xs text-ink-dim">
-                {t('mkt.summary')}
-              </span>
-              <p className="text-xs leading-relaxed text-ink-soft">
-                {analysis ? tTrendSummary(t, analysis.trend) : '—'}
-              </p>
-            </div>
-            <ConfidenceNote confidence={analysis?.trend.confidenceSummary} />
-          </AnalyticsPanel>
-        </div>
-        <div className="flex min-w-0 flex-col gap-5 xl:col-start-2 xl:row-span-2 xl:row-start-1 min-[112.5rem]:row-span-1">
-<AnalyticsPanel
-            title={t('a11y.liquidityDetail')}
-            info={t('mki.liquidity')}
-            phase={analysisPhase}
-            errorMessage={analysisError}
-            headerAside={
-              <div className="flex items-center gap-2">
-                <MarketStatus tone="blue">
-                  {analysis?.liquidityDetail.state ?? t('mkt.profiling')}
-                </MarketStatus>
-                <ConfidenceBadge confidence={analysis?.liquidityDetail.confidenceSummary} />
-              </div>
-            }
-          >
-            <MetricGrid>
-              <Metric label={t('mkt.state')} value={analysis?.liquidityDetail.state ?? '—'} />
-              <Metric label={t('mkt.sellersWithin')} value={formatNumber(analysis?.liquidityDetail.sellersWithinTwoPt, 0)} />
-              <Metric
-                label={t('mkt.undercutVelocity')}
-                value={`${formatNumber(analysis?.liquidityDetail.undercutVelocity, 2)} / h`}
-              />
-            </MetricGrid>
-            {/* Demand ratio, quantity-weighted demand and liquidity were in the grid above AND in
-                a signal board below it — the same three numbers twice, once as text and once as a
-                bar. `SignalMeter` carries label, value and proportion in one row, so they are
-                stated once. */}
-            <div className="flex flex-col gap-3">
-              <SignalMeter
-                label={t('mkt.demandRatio')}
-                value={formatNumber(analysis?.liquidityDetail.demandRatio, 2)}
-                fill={ratioToUnitInterval(analysis?.liquidityDetail.demandRatio)}
-                tone="blue"
-              />
-              <SignalMeter
-                label={t('mkt.qtyWeightedDemand')}
-                value={formatPercent(analysis?.liquidityDetail.quantityWeightedDemand)}
-                fill={toUnitInterval(analysis?.liquidityDetail.quantityWeightedDemand)}
-                tone="green"
-              />
-              <SignalMeter
-                label={t('mkt.liquidityScore')}
-                value={formatPercent(analysis?.liquidityDetail.liquidityScore)}
-                fill={toUnitInterval(analysis?.liquidityDetail.liquidityScore)}
-                tone="cyan"
-              />
-            </div>
-            <ConfidenceNote confidence={analysis?.liquidityDetail.confidenceSummary} />
-          </AnalyticsPanel>
-<AnalyticsPanel
-            title={t('a11y.manipulationRisk')}
-            info={t('mki.risk')}
-            phase={analysisPhase}
-            errorMessage={analysisError}
-            headerAside={
-              <div className="flex items-center gap-2">
-                <MarketStatus tone={getRiskTone(analysis?.manipulationRisk.riskLevel)}>
-                  {tHealth(t, analysis?.manipulationRisk.riskLevel) || t('trades.row.building')}
-                </MarketStatus>
-                <ConfidenceBadge confidence={analysis?.manipulationRisk.confidenceSummary} />
-              </div>
-            }
-          >
-            <MetricGrid>
-              <Metric label={t('mkt.riskLevel')} value={tHealth(t, analysis?.manipulationRisk.riskLevel) || '—'} />
-              <Metric label={t('mkt.activeSignals')} value={formatNumber(analysis?.manipulationRisk.activeSignals, 0)} />
-              <Metric label={t('mkt.efficiencyPenalty')} value={formatPercent(analysis?.manipulationRisk.efficiencyPenaltyPct)} />
-            </MetricGrid>
-            <SignalMeter
-              label={t('mkt.penaltyApplied')}
-              value={formatPercent(analysis?.manipulationRisk.efficiencyPenaltyPct)}
-              fill={toUnitInterval(analysis?.manipulationRisk.efficiencyPenaltyPct)}
-              tone="red"
-            />
-            <ConfidenceNote confidence={analysis?.manipulationRisk.confidenceSummary} />
-            <div className="grid gap-2 sm:grid-cols-2">
-              {(analysis?.manipulationRisk.signals ?? []).map((signal) => (
-                <div
-                  key={signal.key}
-                  // An ACTIVE manipulation signal is the thing you came to this panel to find,
-                  // so it takes the red frame; a clear one stays neutral and recedes.
-                  className={`flex min-w-0 flex-col gap-1 rounded-md border px-2.5 py-2 ${
-                    signal.active
-                      ? 'border-accent-red/30 bg-accent-red/8'
-                      : 'border-line bg-bg-base'
-                  }`}
-                >
-                  <span className="font-mono text-xs text-ink-dim">{tHealth(t, signal.label)}</span>
-                  <span
-                    className={`font-mono text-xs font-semibold ${
- signal.active ? 'text-accent-red' : 'text-ink-dim'
- }`}
-                  >
-                    {signal.active ? t('mkt.signal.active') : t('mkt.signal.clear')}
-                  </span>
-                  <p className="text-2xs leading-relaxed text-ink-dim">
-                    {tSignalDetail(t, signal.detail)}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </AnalyticsPanel>
-<AnalyticsPanel
-            title={t('a11y.eventContext')}
-            info={t('mki.worldstate')}
-            phase={analysisPhase}
-            errorMessage={analysisError}
-            headerAside={
-              <div className="flex items-center gap-2">
-                <MarketStatus tone="amber">
-                  {eventContextEntries.length} {eventContextEntries.length === 1 ? 'match' : 'matches'}
-                </MarketStatus>
-                <ConfidenceBadge confidence={eventContextConfidence} />
-              </div>
-            }
-          >
-            {/* A timeline: each entry carries a warm left edge so the column reads as a
-                sequence of things happening, not a bag of cards. */}
-            {eventContextEntries.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                {eventContextEntries.map((entry) => (
-                  <div
-                    key={`${entry.label}-${entry.impact}`}
-                    className="flex min-w-0 flex-col gap-1 rounded-md border border-line border-l-[3px] border-l-accent-amber/70 bg-bg-base px-2.5 py-2"
-                  >
-                    <span className="font-mono text-xs text-ink-dim">{entry.label}</span>
-                    <p className="text-xs leading-relaxed text-ink-soft">{entry.impact}</p>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1">
-                <span className="font-mono text-xs text-ink-dim">{t('mkt.noActiveContext')}</span>
-                <p className="text-xs leading-relaxed text-ink-soft">{t('mkt.noActiveBody')}</p>
-              </div>
-            )}
-            <ConfidenceNote confidence={eventContextConfidence} />
-          </AnalyticsPanel>
-        </div>
-        <div className="flex min-w-0 flex-col gap-5 xl:col-start-1 xl:row-start-2 min-[112.5rem]:col-start-3 min-[112.5rem]:row-start-1">
-<AnalyticsPanel
+        <ErrorBoundary label="Price 24h">
+          <PricePanel />
+        </ErrorBoundary>
+        <ErrorBoundary label="Market health">
+          <MarketHealthPanel events={eventContextEntries} />
+        </ErrorBoundary>
+        {setVsParts ? (
+          <div className={`min-w-0 ${farmRoute ? '' : 'xl:col-span-2'}`}>
+            <ErrorBoundary label="Set vs parts">
+              <SetVsPartsPanel model={setVsParts} setName={headerName ?? selectedItem?.name ?? ''} />
+            </ErrorBoundary>
+          </div>
+        ) : null}
+        {farmRoute ? (
+          <div className={`min-w-0 ${setVsParts ? '' : 'xl:col-span-2'}`}>
+            <ErrorBoundary label="Farm it instead">
+              <FarmInsteadPanel route={farmRoute} itemName={headerName ?? selectedItem?.name ?? ''} />
+            </ErrorBoundary>
+          </div>
+        ) : null}
+        <div
+          className={`min-w-0 xl:col-span-full ${
+            setVsParts || farmRoute ? '' : 'min-[112.5rem]:col-span-2'
+          }`}
+        >
+          <AnalyticsPanel
+            className="h-full"
             title={t('a11y.timeOfDayLiquidity')}
             info={t('mki.timeOfDay')}
             phase={analysisPhase}
@@ -2740,168 +2533,17 @@ function AnalysisTab() {
           </AnalyticsPanel>
         </div>
       </div>
-<AnalyticsPanel
-            title={
-              analysis?.supplyContext.mode === 'set-components'
-                ? t('mkt.setComponents')
-                : analysis?.supplyContext.mode === 'drop-sources'
-                  ? t('mkt.dropSources')
-                  : t('mkt.dropSourcesOrSetComponents')
-            }
-            info={t('mki.supply')}
-            phase={analysisPhase}
-            errorMessage={analysisError}
-            headerAside={
-              <div className="flex items-center gap-2">
-                <ConfidenceBadge confidence={analysis?.supplyContext.confidenceSummary} />
-                {/* Adding a set one part at a time is six clicks through six inputs for the same
-                    decision. This takes whatever is in the boxes — which default to the
-                    recommended entry — and watches the whole set at those prices. */}
-                {analysis?.supplyContext.mode === 'set-components'
-                && (analysis?.supplyContext.components?.length ?? 0) > 0 ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="h-7 border-line px-2.5 text-xs"
-                    onClick={() => {
-                      for (const component of analysis?.supplyContext.components ?? []) {
-                        if (component.itemKey === null) {
-                          continue;
-                        }
-                        const target = Number.parseInt(
-                          componentTargets[component.slug] || '0',
-                          10,
-                        );
-                        addExplicitItemToWatchlist(
-                          {
-                            itemId: 0,
-                            wfmId: component.itemKey,
-                            name: component.name,
-                            slug: component.slug,
-                            maxRank: null,
-                            itemFamily: null,
-                            imagePath: component.imagePath,
-                            bulkTradable: false,
-                          },
-                          component.variantKey,
-                          component.variantLabel,
-                          target,
-                        );
-                        markWatchlistAddFeedback(
-                          component.slug,
-                          setWatchlistAddFeedback,
-                          watchlistAddFeedbackTimeoutsRef,
-                        );
-                      }
-                    }}
-                  >
-                    {t('wl.addAll')}
-                  </Button>
-                ) : null}
-              </div>
-            }
-          >
-            {analysis?.supplyContext.mode === 'set-components' ? (
-              <div className="flex flex-col gap-1.5">
-                {(analysis?.supplyContext.components ?? []).map((component) => {
-                  const imageUrl = resolveWfmAssetUrl(component.imagePath, component.slug);
-                  const targetValue = componentTargets[component.slug] ?? '';
-                  const watchlistItem: WfmAutocompleteItem | null =
-                    component.itemKey !== null
-                      ? {
-                          itemId: 0,
-                          wfmId: component.itemKey,
-                          name: component.name,
-                          slug: component.slug,
-                          maxRank: null,
-                          itemFamily: null,
-                          imagePath: component.imagePath,
-                          bulkTradable: false,
-                        }
-                      : null;
 
-                  // A row, not a stacked copy block. The three numbers are the same three on
-                  // every component, so fixed columns let you compare down the list — which is
-                  // the actual question ("which part is dragging the set?"). Prose lines could
-                  // only be read one component at a time.
-                  return (
-                    <div
-                      key={component.slug}
-                      className="flex items-center gap-2.5 rounded-md border border-line bg-bg-base px-2.5 py-2"
-                    >
-                      <ItemThumb src={imageUrl ?? null} fallback={component.name.slice(0, 1)} size="size-8" />
-
-                      {/* Wraps rather than truncating, and `pr-3` keeps the wrapped line clear
-                          of the columns to its right — component names are long enough that a
-                          single line ran straight into the numbers. */}
-                      <div className="min-w-0 flex-1 pr-3">
-                        <div className="text-xs leading-snug font-medium text-balance text-ink">
-                          {resolveLocalizedName(itemNameMap, component)}
-                        </div>
-                      </div>
-
-                      {/* Quantity reads as a count, not a suffix on the name. It is the first
-                          thing that tells you how much of the set this part is. */}
-                      <span className="shrink-0 rounded border border-line-strong px-1.5 py-px font-mono text-2xs tabular-nums text-ink-soft">
-                        ×{component.quantityInSet}
-                      </span>
-
-                      <Metric
-                        label={t('mkt.currentLowest')}
-                        value={formatPrice(component.currentLowestPrice)}
-                        className="w-20 shrink-0"
-                      />
-                      <Metric
-                        label={t('mkt.recommendedEntry')}
-                        value={formatPrice(component.recommendedEntryPrice)}
-                        className="w-24 shrink-0"
-                      />
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Input
-                          type="number"
-                          min="0"
-                          step="1"
-                          aria-label={t('wl.targetPriceFor', { item: component.name })}
-                          className="h-7 w-20 tabular-nums"
-                          value={targetValue}
-                          onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                            setComponentTargets((current) => ({
-                              ...current,
-                              [component.slug]: event.target.value,
-                            }))
-                          }
-                        />
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          className="h-7 shrink-0 border-line px-2 text-xs"
-                          disabled={!watchlistItem}
-                          onClick={() => {
-                            if (!watchlistItem) {
-                              return;
-                            }
-                            addExplicitItemToWatchlist(
-                              watchlistItem,
-                              component.variantKey,
-                              component.variantLabel,
-                              Number.parseInt(targetValue || '0', 10),
-                            );
-                            markWatchlistAddFeedback(
-                              component.slug,
-                              setWatchlistAddFeedback,
-                              watchlistAddFeedbackTimeoutsRef,
-                            );
-                          }}
-                        >
-                          {watchlistAddFeedback[component.slug] ? t('wl.added') : t('common.add')}
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : analysis?.supplyContext.mode === 'drop-sources' ? (
+      {/* Reference, not a decision, last: where a part drops (every source; Farm it instead above
+          shows only the relics you hold), then the item's own details. */}
+      <div className={`grid grid-cols-1 items-start gap-5 ${displayDropSources.length > 0 ? 'xl:grid-cols-2' : ''}`}>
+      {analysis?.supplyContext.mode === 'drop-sources' && displayDropSources.length > 0 ? (
+        <AnalyticsPanel
+          title={t('mkt.dropSources')}
+          info={t('mki.supply')}
+          phase={analysisPhase}
+          errorMessage={analysisError}
+        >
               <div className="flex flex-col gap-1.5">
                 {displayDropSources.map((source) => {
                   // Relic sources carry the relic's name in `location`; era art replaces WFM's.
@@ -2951,16 +2593,8 @@ function AnalysisTab() {
                   );
                 })}
               </div>
-            ) : (
-              <div className="flex flex-col gap-1">
-                <span className="font-mono text-xs text-ink-dim">{t('mkt.noSupplyContext')}</span>
-                <p className="text-xs leading-relaxed text-ink-soft">{t('mkt.noSupplyBody')}</p>
-              </div>
-            )}
-            <ConfidenceNote confidence={analysis?.supplyContext.confidenceSummary} />
-          </AnalyticsPanel>
-
-      {/* Reference, not a decision: description, stats and dates go last. */}
+        </AnalyticsPanel>
+      ) : null}
 <AnalyticsPanel
                 title={t('a11y.itemDetails')}
                 info={t('mki.reference')}
@@ -2976,32 +2610,7 @@ function AnalysisTab() {
                   ) : null
                 }
               >
-                <div className="flex min-w-0 items-center gap-3">
-                  <ItemThumb
-                    src={itemImageUrl ?? null}
-                    fallback={(effectiveItemDetails?.name ?? selectedItem?.name ?? '?').slice(0, 1)}
-                    size="size-12"
-                  />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="truncate text-sm font-semibold text-ink">
-                      {effectiveItemDetails?.name ?? selectedItem?.name ?? '—'}
-                    </span>
-                    {effectiveItemDetails?.wikiLink ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        static
-                        className="-ml-1.5 h-6 self-start px-1.5 text-xs text-accent-blue hover:bg-accent-blue/10 hover:text-accent-blue"
-                        onClick={() => {
-                          void handleOpenExternalLink(effectiveItemDetails.wikiLink);
-                        }}
-                      >
-                        <i className="ti ti-external-link" aria-hidden="true" />
-                        {t('mkt.openWiki')}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
+                {/* Art, name and the wiki link are the page heading's now. */}
                 {effectiveItemDetails?.description ? (
                   <div className="flex flex-col gap-1.5">
                     <span className="font-mono text-xs text-ink-dim">{t('mkt.description')}</span>
@@ -3073,6 +2682,7 @@ function AnalysisTab() {
                   ))}
                 </div>
               </AnalyticsPanel>
+      </div>
       </>
     </PageContent>
     </>

@@ -44,14 +44,20 @@ import { OpportunitiesOverview } from './Overview';
 import { ManualInventory } from './ManualInventory';
 import { SetPlanner } from './SetPlanner';
 import { ownedRelicHintsByDrop } from '../../lib/setCards';
-import { buildFarmParts, sortFarmParts, type FarmPart, type FarmPartSort } from '../../lib/farmParts';
+import {
+  buildFarmParts,
+  farmSearchSets,
+  sortFarmParts,
+  type FarmPart,
+  type FarmPartSort,
+} from '../../lib/farmParts';
 import {
   PLANNER_SUMMARY_THRESHOLD,
   type PlannerSetEntry,
   type SetPlannerGate,
 } from './setPlannerModel';
 import { FarmNow, type FarmNowSuggestion } from './FarmNow';
-import type { FarmNowGate } from './farmNowModel';
+import { effectiveFarmGate, relicCountsKnown, type FarmNowGate } from './farmNowModel';
 import {
   clearWatchlistAddFeedbackTimeouts,
   markWatchlistAddFeedback,
@@ -1354,16 +1360,36 @@ export function InventoryPage() {
     [plannerEntries, farmNowScan, ownedRelics, partDucats],
   );
 
-  // Search over the part, the set it finishes and the relics that drop it; then the chosen sort.
-  // Parts no relic of yours drops go to their own section, in the same order.
+  /**
+   * A search looks past your started sets (user, 2026-12-12): every part a relic drops, in every
+   * set the scan knows, held or not, so a set you hold none of can still be farmed. Built only
+   * while something is typed; the default list stays `farmParts`.
+   */
+  const farmSearching = farmNowSearch.trim().length > 0;
+  const farmSearchParts = useMemo(
+    () =>
+      farmSearching
+        ? buildFarmParts(
+            farmSearchSets(plannerScanSource?.results ?? [], plannerEntries),
+            farmNowScan?.relicRoiResults ?? [],
+            ownedRelics,
+            partDucats,
+            'all',
+          )
+        : [],
+    [farmSearching, plannerScanSource, plannerEntries, farmNowScan, ownedRelics, partDucats],
+  );
+
+  // Search over the part, the set it finishes and every relic that drops it; then the chosen
+  // sort. Parts no relic of yours drops go to their own section, in the same order.
   const displayedFarmParts = useMemo(() => {
     const query = farmNowSearch.trim();
     const rows = query
-      ? farmParts.filter(
+      ? farmSearchParts.filter(
           (part) =>
             matchesItem(query, part.component) ||
             matchesItem(query, { name: part.set.name, slug: part.set.slug }) ||
-            part.relics.some((line) => matchesItem(query, line.relic)),
+            part.dropsFrom.some((line) => matchesItem(query, { name: line.label, slug: line.slug })),
         )
       : farmParts;
     const sorted = sortFarmParts(rows, farmNowSort);
@@ -1378,41 +1404,50 @@ export function InventoryPage() {
           : farmNowSort,
       ),
     };
-  }, [farmParts, farmNowSearch, farmNowSort, matchesItem]);
+  }, [farmParts, farmSearchParts, farmNowSearch, farmNowSort, matchesItem]);
 
   /**
-   * Autofill for the search: the parts you are missing and the relics that drop them, parts
-   * first (searching for a part you need is the common case). Built from the same list the cards
-   * render, so a suggestion can never point at a card that does not exist.
+   * Autofill for the search, over the same parts a search lists: sets first (one row that shows
+   * all its parts), then parts, then relics. A suggestion can never point at a card that does not
+   * exist.
    */
   const farmNowSuggestions = useMemo<FarmNowSuggestion[]>(() => {
     const query = farmNowSearch.trim();
     if (query.length < 2) {
       return [];
     }
+    const sets = new Map<string, FarmNowSuggestion>();
     const parts = new Map<string, FarmNowSuggestion>();
     const relics = new Map<string, FarmNowSuggestion>();
-    for (const part of farmParts) {
-      const partName = localizeName(part.component);
-      if (matchesItem(query, part.component) && !parts.has(partName)) {
-        parts.set(partName, {
-          label: partName,
-          kind: 'drop',
-          detail: localizeName({ name: part.set.name, slug: part.set.slug }),
+    for (const part of farmSearchParts) {
+      const setItem = { name: part.set.name, slug: part.set.slug };
+      const setName = localizeName(setItem);
+      if (matchesItem(query, setItem) && !sets.has(setName)) {
+        sets.set(setName, {
+          label: setName,
+          kind: 'set',
+          detail: `${part.set.held}/${part.set.total}`,
         });
       }
-      for (const line of part.relics) {
-        if (matchesItem(query, line.relic) && !relics.has(line.label)) {
+      const partName = localizeName(part.component);
+      if (matchesItem(query, part.component) && !parts.has(partName)) {
+        parts.set(partName, { label: partName, kind: 'drop', detail: setName });
+      }
+      for (const line of part.dropsFrom) {
+        if (matchesItem(query, { name: line.label, slug: line.slug }) && !relics.has(line.label)) {
           relics.set(line.label, {
             label: line.label,
             kind: 'relic',
-            detail: t('opp.ownedTimes', { n: line.count }),
+            detail:
+              line.owned > 0
+                ? t('opp.ownedTimes', { n: line.owned })
+                : t(line.isUnvaulted ? 'scan.unvaulted' : 'scan.vaulted'),
           });
         }
       }
     }
-    return [...parts.values(), ...relics.values()].slice(0, 8);
-  }, [farmNowSearch, farmParts, localizeName, t, matchesItem]);
+    return [...sets.values(), ...parts.values(), ...relics.values()].slice(0, 8);
+  }, [farmNowSearch, farmSearchParts, localizeName, t, matchesItem]);
 
   /**
    * Farm on a part card: a session cycling the relics you hold that drop **this part**, best
@@ -2053,15 +2088,22 @@ export function InventoryPage() {
             lastScan={farmNowLastScan}
             relicsRefreshing={ownedRelicsRefreshing}
             onRunScan={() => setActivePage('scanners')}
-            gate={farmNowGate}
+            gate={effectiveFarmGate(farmNowGate, farmSearching)}
+            searching={farmSearching}
+            relicCountsKnown={relicCountsKnown(farmNowGate)}
             errorMessage={farmNowError}
             parts={displayedFarmParts.withRelics}
             buyOnly={displayedFarmParts.buyOnly}
             missingTotal={farmParts.length}
             activeFarmingRelicSlug={activeFarmingRelicSlug}
             onFarmPart={beginFarmingPart}
+            // A searched part you already hold all of still watches one copy.
             onWatchPart={(part) =>
-              handleAddMissingComponentToWatchlist(part.component, part.set.slug, part.missingQuantity)
+              handleAddMissingComponentToWatchlist(
+                part.component,
+                part.set.slug,
+                Math.max(part.missingQuantity, 1),
+              )
             }
             isWatching={(part) => Boolean(watchlistAddFeedback[`${part.set.slug}:${part.component.slug}`])}
             onOpenScanners={() => setActivePage('scanners')}

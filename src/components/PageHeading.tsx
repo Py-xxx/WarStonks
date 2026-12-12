@@ -20,6 +20,8 @@ import type { PageId } from '../types';
 export function PageHeading({
   page,
   titleKey,
+  title,
+  leading,
   aside,
   meta,
   actions,
@@ -28,16 +30,22 @@ export function PageHeading({
   page?: PageId;
   /** Escape hatch for a page whose heading is not its nav label. */
   titleKey?: TranslationKey;
+  /** A heading that is data, not a label: Market › Overview titles itself with the item open
+   *  (redesign 2026-12), where the sidebar already says "Market". Wins over `titleKey`/`page`. */
+  title?: string;
+  /** Before the title block, bottom-aligned with it: Market's item art. */
+  leading?: React.ReactNode;
   aside?: React.ReactNode;
   /** One line under the title: counts and freshness. 13px `ink-dim`. */
   meta?: React.ReactNode;
   actions?: React.ReactNode;
 }) {
   const { t } = useTranslation();
-  const label = titleKey ? t(titleKey) : page ? t(`nav.${page}` as TranslationKey) : '';
+  const label = title ?? (titleKey ? t(titleKey) : page ? t(`nav.${page}` as TranslationKey) : '');
 
   return (
     <div className="flex flex-wrap items-end gap-x-4 gap-y-2 px-5 pt-5">
+      {leading ? <div className="shrink-0">{leading}</div> : null}
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex min-w-0 items-center gap-3">
           <h1 className="truncate text-3xl font-bold tracking-[-0.025em] text-ink">{label}</h1>

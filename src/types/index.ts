@@ -1363,6 +1363,28 @@ export interface ItemAnalysisResponse {
   supplyContext: ItemSupplyContext;
   /** The one verdict: the action card the analytics build makes, vetoes included. */
   actionCard: AnalyticsActionCard;
+  /** Where the cheapest listing sits in the last 30 days of daily prices. */
+  priceRange30d: PriceRange30d;
+  /** How long the item has traded; `isNew` warns that the numbers describe a launch. */
+  marketAge: MarketAge;
+}
+
+export interface PriceRange30d {
+  /** Lowest and highest daily median in the window. */
+  low: number | null;
+  high: number | null;
+  median: number | null;
+  /** Share of the days (0–100) priced above the cheapest listing now; null with too few days. */
+  cheaperThanPct: number | null;
+  days: number;
+}
+
+export interface MarketAge {
+  firstTradeAt: string | null;
+  /** Days since release, or since the first trade seen; null when unknown. */
+  ageDays: number | null;
+  /** Under three weeks old: prices open high and fall, so trends and margins overstate. */
+  isNew: boolean;
 }
 
 export interface ArbitrageScannerComponentEntry {
