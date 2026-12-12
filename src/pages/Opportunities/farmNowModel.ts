@@ -10,14 +10,13 @@
 import type { FarmPartRelic, FarmPartSort } from '../../lib/farmParts.ts';
 
 /**
- * The card's relic lines in the order the sort reads them. Under Plat profit / Most ducats the
- * card's figure is the best relic's whole-run value, so that relic goes first and the figure
- * names the line under it; otherwise the best chance of the part comes first (`buildFarmParts`).
+ * The card's relic lines in the order the sort reads them. Under Plat profit the card's figure is
+ * the best relic's whole-run value, so that relic goes first and the figure names the line under
+ * it; otherwise the best chance of the part comes first (`buildFarmParts`).
  */
 export function orderRelicLines(lines: FarmPartRelic[], sort: FarmPartSort): FarmPartRelic[] {
-  if (sort !== 'plat' && sort !== 'ducats') return lines;
-  const value = (line: FarmPartRelic) =>
-    (sort === 'plat' ? line.platPerRun : line.ducatsPerRun) ?? Number.NEGATIVE_INFINITY;
+  if (sort !== 'plat') return lines;
+  const value = (line: FarmPartRelic) => line.platPerRun ?? Number.NEGATIVE_INFINITY;
   return [...lines].sort((left, right) => {
     const delta = value(right) - value(left);
     return (Number.isNaN(delta) ? 0 : delta) || right.chance - left.chance;

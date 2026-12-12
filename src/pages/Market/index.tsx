@@ -1,26 +1,21 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import {
   getWfmAutocompleteItems,
-  getItemAnalytics,
-  getItemAnalyticsCached,
   getItemDetailSummary,
-  stopMarketTracking,
 } from '../../lib/tauriClient';
-import { formatAxisDateTime, formatShortLocalDate, formatShortLocalDateTime } from '../../lib/dateTime';
+import { formatShortLocalDate, formatShortLocalDateTime } from '../../lib/dateTime';
 import { formatMarketErrorMessage } from '../../lib/marketErrorHandling';
 import { resolveRelicAssetUrl, resolveWfmAssetUrl } from '../../lib/wfmAssets';
 import { splitStatHighlightRange } from '../../lib/statHighlight';
-import { timedInvoke } from '../../lib/perfLog';
 import { Button } from '@/components/ui/button';
-import { getConfidenceTone, clampNumber } from './posture';
+import { getConfidenceTone } from './posture';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Select } from '@/components/ui/select';
 import { Metric, MetricGrid } from '@/components/ui/metric';
 import { ItemThumb } from '../../components/ListRow';
-import { MarketChip, MarketStatus } from './parts';
+import { MarketStatus } from './parts';
 
-import { SKELETON_PULSE, Skeleton } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Panel, PanelHeader, PanelTitle } from '@/components/ui/panel';
 import { InfoHint } from '../../components/InfoHint';
 import { PageContent } from '../../components/PageContent';
@@ -29,19 +24,17 @@ import { tActive, useTranslation } from '../../i18n';
 import type { TranslateFn } from '../../i18n';
 import { resolveLocalizedName } from '../../lib/itemNames';
 import { parseWarframeMarkupLines, splitWarframeMarkupLines } from '../../lib/warframeMarkup';
-import { parseVaultTraderPayload } from '../../lib/worldState';
+import { normalizeMatchValue, useItemEventContext } from './eventContext';
 import {
   tConfidence,
-  tEntryRationale,
-  tExitRationale,
-  tHealth,
 } from '../../lib/healthLabels';
 import type { TranslationKey } from '../../i18n/en';
 import { useAppStore } from '../../stores/useAppStore';
 import { PricePanel, SellersPanel } from './DashboardPanels';
 import { DecisionCard } from './DecisionCard';
 import { MarketHealthPanel } from './MarketHealthPanel';
-import { MarketItemArt, MarketItemMeta, MarketPriceCluster } from './MarketHeader';
+import { MarketItemHeading } from './MarketHeader';
+import { ChartsTab } from './charts/ChartsTab';
 import { FarmInsteadPanel, SetVsPartsPanel, useFarmRoute } from './RoutePanels';
 import { useOwnedItems } from './useOwnedItems';
 import { buildSetVsParts } from '../../lib/marketRoutes';
@@ -54,67 +47,11 @@ import {
 } from '../../lib/timeOfDayLocal';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import type {
-  AnalyticsChartPoint,
   ItemAnalysisResponse,
-  ItemAnalyticsResponse,
   ItemDetailSummary,
   MarketConfidenceSummary,
   WfmAutocompleteItem,
 } from '../../types';
-
-type ChartDomainKey = '48h' | '7d' | '30d' | '90d';
-type ChartBucketKey = '1h' | '3h' | '6h' | '12h' | '24h' | '7d' | '14d';
-type ChartSeriesKey = 'median' | 'lowest' | 'movingAverage' | 'average' | 'entryZone' | 'exitZone';
-type ChartMode = 'line' | 'candlestick';
-
-/**
- * A chart-shaped placeholder for the plot area.
- *
- * Deliberately not the `Skeleton` primitive's generic blocks: this stands in for a line chart, and
- * a stack of grey bars reads as a table loading, not a chart. It renders the same gridlines and a
- * pulsing area silhouette so the shape on screen is the shape that arrives.
- *
- * It sits INSIDE the plot only. The previous version was `absolute inset-0` over the whole card,
- * so it greyed out the range/bucket selects and the series toggles — controls that are usable
- * while the chart loads, and that you often want to change *because* it is loading.
- */
-/**
- * A chart-shaped placeholder — gridlines, an area and a line.
- *
- * Deliberately **not** built on `Skeleton`: that primitive composes rectangles, and no arrangement
- * of rectangles reads as a line chart (`ELEMENTS.md` §3 records this as the one sanctioned
- * exception). It pulses on the same 2s cycle so it belongs to the same family.
- */
-function ChartSkeleton() {
-  return (
-    <div className={`h-[404px] w-full px-2 py-3 ${SKELETON_PULSE}`} aria-hidden="true">
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="size-full">
-        {[8, 16, 24, 32].map((y) => (
-          <line
-            key={y}
-            x1="0"
-            y1={y}
-            x2="100"
-            y2={y}
-            stroke="var(--color-line)"
-            strokeWidth={0.3}
-          />
-        ))}
-        <path
-          d="M0 30 L12 26 L24 28 L36 18 L48 21 L60 12 L72 15 L84 8 L100 11 L100 40 L0 40 Z"
-          fill="var(--color-bg-elevated)"
-        />
-        <path
-          d="M0 30 L12 26 L24 28 L36 18 L48 21 L60 12 L72 15 L84 8 L100 11"
-          fill="none"
-          stroke="var(--color-line-strong)"
-          strokeWidth={0.6}
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
-    </div>
-  );
-}
 
 const RefreshIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -124,123 +61,6 @@ const RefreshIcon = () => (
 
 
 
-
-interface MockBucketPoint {
-  timestamp: number;
-  open: number | null;
-  close: number | null;
-  low: number | null;
-  high: number | null;
-  lowest: number | null;
-  median: number | null;
-  average: number | null;
-  movingAverage: number | null;
-  entryZone: number | null;
-  exitZone: number | null;
-  volume: number;
-}
-
-interface ChartSeriesOption {
-  key: ChartSeriesKey;
-  label: TranslationKey;
-  /** A `var(--color-chart-*)` reference, passed straight to SVG `stroke`/`fill`. */
-  color: string;
-}
-
-
-
-function buildMarketSelectionIdentity(
-  itemId: number | null,
-  variantKey: string | null,
-  sellerMode: string,
-) {
-  if (!itemId || !variantKey) {
-    return null;
-  }
-
-  return `${itemId}:${variantKey}:${sellerMode}`;
-}
-
-const DOMAIN_OPTIONS: Array<{ key: ChartDomainKey; label: TranslationKey; hours: number }> = [
-  { key: '48h', label: 'mkt.domain48h', hours: 48 },
-  { key: '7d', label: 'mkt.domain7d', hours: 24 * 7 },
-  { key: '30d', label: 'mkt.domain30d', hours: 24 * 30 },
-  { key: '90d', label: 'mkt.domain90d', hours: 24 * 90 },
-];
-
-const BUCKET_OPTIONS_BY_DOMAIN: Record<ChartDomainKey, ChartBucketKey[]> = {
-  '48h': ['1h', '3h', '6h', '12h', '24h'],
-  '7d': ['3h', '6h', '12h', '24h'],
-  '30d': ['12h', '24h', '7d'],
-  '90d': ['24h', '7d', '14d'],
-};
-
-/**
- * **This is also a bug fix.** Each series used to carry a `colorClass` rendered as
- * `market-chart-line-${colorClass}` and `market-chart-marker-${colorClass}` — and **none of those
- * classes exist in `legacy.css`.** `.market-chart-line` set `fill: none; stroke-width: 3` and no
- * `stroke`, and SVG's initial stroke is `none`, so **every price line was drawing invisibly**; the
- * markers had no `fill` either, so they fell back to black on a near-black panel. The chart has
- * been rendering its gridlines, bands, candles and volume bars over an empty plot.
- *
- * Colours are now a value on the series, passed straight to the SVG attribute, so a series cannot
- * exist without one.
- */
-/** The toolbar's field labels — mono micro-caps, matching every other label on this page. */
-const CHART_LABEL = 'font-mono text-xs text-ink-dim';
-
-const SERIES_OPTIONS: ChartSeriesOption[] = [
-  { key: 'median', label: 'mkt.median', color: 'var(--color-chart-median)' },
-  { key: 'lowest', label: 'mkt.lowest', color: 'var(--color-chart-lowest)' },
-  { key: 'movingAverage', label: 'mkt.sma', color: 'var(--color-chart-sma)' },
-  { key: 'average', label: 'mkt.series.avgPrice', color: 'var(--color-chart-average)' },
-  { key: 'entryZone', label: 'mkt.entryZone', color: 'var(--color-chart-entry)' },
-  { key: 'exitZone', label: 'mkt.exitZone', color: 'var(--color-chart-exit)' },
-];
-
-const DEFAULT_SERIES_TOGGLES: Record<ChartSeriesKey, boolean> = {
-  median: true,
-  lowest: true,
-  movingAverage: false,
-  average: false,
-  entryZone: true,
-  exitZone: true,
-};
-
-function roundTo(value: number, digits: number): number {
-  const factor = 10 ** digits;
-  return Math.round(value * factor) / factor;
-}
-
-function buildChartPoints(points: AnalyticsChartPoint[]): MockBucketPoint[] {
-  return points
-    .map((point) => {
-      const timestamp = new Date(point.bucketAt).getTime();
-      if (Number.isNaN(timestamp)) {
-        return null;
-      }
-
-      return {
-        timestamp,
-        open: point.openPrice,
-        close: point.closedPrice,
-        low: point.lowPrice,
-        high: point.highPrice,
-        lowest: point.lowestSell,
-        median: point.medianSell,
-        average: point.averagePrice,
-        movingAverage: point.movingAvg,
-        entryZone: point.entryZone,
-        exitZone: point.exitZone,
-        volume: point.volume,
-      };
-    })
-    .filter((point): point is MockBucketPoint => point !== null);
-}
-
-function formatChartTimestamp(timestamp: number, _domain: ChartDomainKey): string {
-  return formatShortLocalDateTime(new Date(timestamp).toISOString());
-}
 
 function renderStatHighlightLine(line: string): ReactNode {
   // Render Warframe's own color markup (e.g. `<DT_FIRE_COLOR>Heat</DT_FIRE_COLOR>`) as colored
@@ -286,648 +106,12 @@ function renderStatHighlightLine(line: string): ReactNode {
 
 
 
-function buildSeriesPath(
-  points: MockBucketPoint[],
-  valueKey: keyof Pick<MockBucketPoint, 'lowest' | 'median' | 'movingAverage' | 'average' | 'entryZone' | 'exitZone'>,
-  chartWidth: number,
-  chartHeight: number,
-  minValue: number,
-  maxValue: number,
-): string {
-  const drawablePoints = points
-    .map((point, index) => ({
-      index,
-      value: point[valueKey],
-    }))
-    .filter((point): point is { index: number; value: number } => point.value !== null);
-
-  if (!drawablePoints.length) {
-    return '';
-  }
-
-  const valueRange = Math.max(1, maxValue - minValue);
-  return drawablePoints
-    .map((point, pathIndex) => {
-      const x = points.length === 1 ? chartWidth / 2 : (point.index / (points.length - 1)) * chartWidth;
-      const y = chartHeight - ((point.value - minValue) / valueRange) * chartHeight;
-      return `${pathIndex === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
-    })
-    .join(' ');
-}
-
-function getChartBounds(points: MockBucketPoint[]) {
-  const values = points.flatMap((point) => [
-    point.low,
-    point.high,
-    point.lowest,
-    point.median,
-    point.average,
-    point.movingAverage,
-    point.entryZone,
-    point.exitZone,
-  ]);
-  const numericValues = values.filter((value): value is number => value !== null);
-
-  if (!numericValues.length) {
-    return { minValue: 0, maxValue: 100 };
-  }
-
-  const rawMin = Math.min(...numericValues);
-  const rawMax = Math.max(...numericValues);
-  const padding = Math.max(2, ((rawMax - rawMin) || 1) * 0.12);
-  return {
-    minValue: rawMin - padding,
-    maxValue: rawMax + padding,
-  };
-}
-
-function renderChartY(value: number, chartHeight: number, minValue: number, maxValue: number): number {
-  const valueRange = Math.max(1, maxValue - minValue);
-  return chartHeight - ((value - minValue) / valueRange) * chartHeight;
-}
-
-function buildZoneBandRect(
-  low: number | null | undefined,
-  high: number | null | undefined,
-  chartHeight: number,
-  minValue: number,
-  maxValue: number,
-) {
-  if (low === null || low === undefined || high === null || high === undefined) {
-    return null;
-  }
-
-  const top = renderChartY(high, chartHeight, minValue, maxValue);
-  const bottom = renderChartY(low, chartHeight, minValue, maxValue);
-  return {
-    y: Math.min(top, bottom),
-    height: Math.max(8, Math.abs(bottom - top)),
-  };
-}
-
-function StaticAnalyticsChart({
-  itemName,
-  analytics,
-  loading,
-  errorMessage,
-  domain,
-  bucket,
-  onDomainChange,
-  onBucketChange,
-}: {
-  itemName: string;
-  analytics: ItemAnalyticsResponse | null;
-  loading: boolean;
-  errorMessage: string | null;
-  domain: ChartDomainKey;
-  bucket: ChartBucketKey;
-  onDomainChange: (value: ChartDomainKey) => void;
-  onBucketChange: (value: ChartBucketKey) => void;
-}) {
-  const { t } = useTranslation();
-  const [chartMode, setChartMode] = useState<ChartMode>('line');
-  const [seriesToggles, setSeriesToggles] = useState<Record<ChartSeriesKey, boolean>>(DEFAULT_SERIES_TOGGLES);
-  const [hoveredPointIndex, setHoveredPointIndex] = useState<number | null>(null);
-
-  const bucketOptions = BUCKET_OPTIONS_BY_DOMAIN[domain];
-  const points = buildChartPoints(analytics?.chartPoints ?? []);
-  const plotWidth = 900;
-  const pricePlotHeight = 252;
-  const volumePlotHeight = 92;
-  const xAxisHeight = 24;
-  const volumeTop = pricePlotHeight + 18;
-  const totalPlotHeight = volumeTop + volumePlotHeight;
-  const { minValue, maxValue } = getChartBounds(points);
-  const valueRange = Math.max(1, maxValue - minValue);
-  const tickValues = Array.from({ length: 5 }, (_, index) =>
-    roundTo(maxValue - (index / 4) * valueRange, 1),
-  );
-  // Shared x-axis ticks so the vertical gridlines and the time labels sit on the SAME
-  // positions (previously gridlines were evenly spaced but labels were at sampled data
-  // indices, so they never lined up).
-  const xAxisTickCount = Math.min(Math.max(points.length, 1), 6);
-  const xAxisTicks = Array.from({ length: xAxisTickCount }, (_, index) => {
-    const fraction = xAxisTickCount <= 1 ? 0.5 : index / (xAxisTickCount - 1);
-    const dataIndex = Math.round(fraction * Math.max(0, points.length - 1));
-    return {
-      x: fraction * plotWidth,
-      timestamp: points[dataIndex]?.timestamp ?? '',
-      anchor: (index === 0
-        ? 'start'
-        : index === xAxisTickCount - 1
-          ? 'end'
-          : 'middle') as 'start' | 'middle' | 'end',
-    };
-  });
-  const visibleSeries = SERIES_OPTIONS.filter((option) => seriesToggles[option.key]);
-  const visibleLineSeries = visibleSeries.filter(
-    (series) => series.key !== 'entryZone' && series.key !== 'exitZone',
-  );
-  const volumeMax = Math.max(...points.map((point) => point.volume), 1);
-  const entryBand = buildZoneBandRect(
-    analytics?.entryExitZoneOverview.entryZoneLow,
-    analytics?.entryExitZoneOverview.entryZoneHigh,
-    pricePlotHeight,
-    minValue,
-    maxValue,
-  );
-  const chartLoading = loading;
-  const exitBand = buildZoneBandRect(
-    analytics?.entryExitZoneOverview.exitZoneLow,
-    analytics?.entryExitZoneOverview.exitZoneHigh,
-    pricePlotHeight,
-    minValue,
-    maxValue,
-  );
-  const activePointIndex =
-    hoveredPointIndex !== null && hoveredPointIndex >= 0 && hoveredPointIndex < points.length
-      ? hoveredPointIndex
-      : null;
-  const activePoint = activePointIndex !== null ? points[activePointIndex] : null;
-  const activePointX =
-    activePointIndex !== null
-      ? points.length === 1
-        ? plotWidth / 2
-        : (activePointIndex / (points.length - 1)) * plotWidth
-      : null;
-  const hoverCardOnRight = activePointX === null ? true : activePointX < plotWidth / 2;
-
-  useEffect(() => {
-    if (hoveredPointIndex !== null && hoveredPointIndex >= points.length) {
-      setHoveredPointIndex(null);
-    }
-  }, [hoveredPointIndex, points.length]);
-
-  function toggleSeries(key: ChartSeriesKey) {
-    setSeriesToggles((current) => ({
-      ...current,
-      [key]: !current[key],
-    }));
-  }
-
-  function handleChartPointerMove(event: ReactMouseEvent<SVGSVGElement>) {
-    if (points.length === 0) {
-      return;
-    }
-
-    const bounds = event.currentTarget.getBoundingClientRect();
-    if (bounds.width <= 0) {
-      return;
-    }
-
-    const ratio = clampNumber((event.clientX - bounds.left) / bounds.width, 0, 1);
-    const nextIndex = points.length === 1 ? 0 : Math.round(ratio * (points.length - 1));
-    setHoveredPointIndex(nextIndex);
-  }
-
-  function handleChartPointerLeave() {
-    setHoveredPointIndex(null);
-  }
-
-  return (
-    <Panel className="gap-0">
-      <PanelHeader className="min-h-0 flex-wrap gap-3 border-b-0 px-4 pt-4 pb-0">
-        {/* No eyebrow — the panel's title is the noun, with nothing above it. This one still
-            carried "Price chart" over the item name. */}
-        <PanelTitle variant="heading" className="flex items-center gap-1.5">
-          <span className="truncate">{itemName}</span>
-          <InfoHint text={t('mki.chart')} />
-        </PanelTitle>
-
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5">
-            <span className={CHART_LABEL}>{t('market.toolbar.range')}</span>
-            <Select
-              className="h-7 w-24"
-              value={domain}
-              onValueChange={onDomainChange}
-              options={DOMAIN_OPTIONS.map((option) => ({
-                value: option.key,
-                label: t(option.label as TranslationKey),
-              }))}
-            />
-          </label>
-          <label className="flex items-center gap-1.5">
-            <span className={CHART_LABEL}>{t('market.toolbar.bucket')}</span>
-            <Select
-              className="h-7 w-20"
-              value={bucket}
-              onValueChange={onBucketChange}
-              options={bucketOptions.map((option) => ({ value: option, label: option }))}
-            />
-          </label>
-          {/* The segmented group from the watchlist rows — the app's one treatment for a
-              two-option mode switch. */}
-          <div className="flex items-center gap-0.5 rounded-md bg-bg-base p-0.5" role="group">
-            {(
-              [
-                ['line', t('mkt.chartModeLine')],
-                ['candlestick', t('mkt.chartModeCandles')],
-              ] as const
-            ).map(([mode, label]) => (
-              <Button
-                key={mode}
-                variant="ghost"
-                size="sm"
-                static
-                aria-pressed={chartMode === mode}
-                onClick={() => setChartMode(mode)}
-                className={`h-6 rounded-sm px-2 text-xs ${
- chartMode === mode ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
- }`}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        </div>
-      </PanelHeader>
-      <div className="flex min-w-0 flex-col gap-3 p-4">
-        <div className="flex min-w-0 flex-col gap-2">
-          {/* The static O/H/L/C strip is gone. Only candlestick mode has open/high/low/close,
-              so in the default line view it rendered "O — H — L — C — — (—)" permanently, and
-              the hover readout already gives those four per point in candle mode. */}
-          {/* Legend and control in one: the swatch IS the series colour, so toggling a series
-              off dims the chip that names it. An off series keeps its swatch at low opacity
-              rather than losing it, so the legend never changes width. */}
-          <div className="flex flex-wrap items-center gap-1">
-            {SERIES_OPTIONS.map((option) => {
-              const on = seriesToggles[option.key];
-              return (
-                <Button
-                  key={option.key}
-                  variant="ghost"
-                  size="sm"
-                  static
-                  aria-pressed={on}
-                  onClick={() => toggleSeries(option.key)}
-                  className={`h-6 gap-1.5 rounded px-1.5 text-2xs ${
- on ? 'text-ink' : 'text-ink-faint hover:text-ink-dim'
- }`}
-                >
-                  <span
-                    className="size-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: option.color, opacity: on ? 1 : 0.35 }}
-                    aria-hidden="true"
-                  />
-                  {t(option.label)}
-                </Button>
-              );
-            })}
-          </div>
-
-          {/* 66px axis gutter + the plot. `min-h` matches the SVG's fixed 404px so the surface
-              does not resize between the skeleton, an error and real data. */}
-          <div className="grid min-h-[404px] items-stretch gap-2.5 rounded-lg border border-line bg-bg-base p-3 [grid-template-columns:66px_1fr]">
-            <div className="relative font-mono text-xs text-ink-dim">
-              {/* Each tick is absolutely positioned at the exact fraction of its matching SVG
-                  gridline, so labels track the lines however the chart stretches. */}
-              {tickValues.map((value, index) => (
-                <span
-                  key={value}
-                  className="absolute right-0 -translate-y-1/2 whitespace-nowrap tabular-nums"
-                  style={{
-                    top: `${((index / 4) * pricePlotHeight) / (totalPlotHeight + xAxisHeight) * 100}%`,
-                  }}
-                >
-                  {formatPrice(value)}
-                </span>
-              ))}
-            </div>
-            {chartLoading ? (
-              <ChartSkeleton />
-            ) : errorMessage ? (
-              <p className="grid place-items-center text-center text-xs text-accent-red">
-                {errorMessage}
-              </p>
-            ) : points.length === 0 ? (
-              <p className="grid place-items-center text-center text-xs text-ink-dim">
-                {t('mkt.noChartHistory')}
-              </p>
-            ) : (
-              <div className="relative min-w-0">
-                {activePoint ? (
-                  // Flips to whichever side the cursor is NOT on, so the readout never covers
-                  // the point it describes. `bg-overlay` because it floats above the plot —
-                  // `bg-elevated` is 1.04:1 against a panel and would not read as a layer.
-                  <div
-                    className={`pointer-events-none absolute top-3 z-(--z-raised) grid gap-2 rounded-lg border border-white/12 bg-bg-overlay p-3 shadow-float ${
-                      hoverCardOnRight ? 'right-3' : 'left-3'
-                    }`}
-                  >
-                    <div className="grid gap-0.5">
-                      <span className="font-mono text-xs text-ink-dim">
-                        {t('mkt.hoveredBucket')}
-                      </span>
-                      <span className="font-mono text-xs text-ink">
-                        {formatChartTimestamp(activePoint.timestamp, domain)}
-                      </span>
-                    </div>
-                    <div className="grid gap-1">
-                      <span className="font-mono text-xs text-ink-faint">
-                        {t('mkt.market')}
-                      </span>
-                      <div className="grid gap-0.5">
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.lowest')}</span><span>{formatPrice(activePoint.lowest)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.highest')}</span><span>{formatPrice(activePoint.high)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.median')}</span><span>{formatPrice(activePoint.median)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.average')}</span><span>{formatPrice(activePoint.average)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.volume')}</span><span>{formatNumber(activePoint.volume, 0)}</span></span>
-                      </div>
-                    </div>
-                    <div className="grid gap-1 border-t border-line pt-2">
-                      <span className="font-mono text-xs text-ink-faint">
-                        {t('mkt.levels')}
-                      </span>
-                      <div className="grid gap-0.5">
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.open')}</span><span>{formatPrice(activePoint.open)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.close')}</span><span>{formatPrice(activePoint.close)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.sma')}</span><span>{formatPrice(activePoint.movingAverage)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.entry')}</span><span>{formatPrice(activePoint.entryZone)}</span></span>
-                        <span className="flex items-baseline justify-between gap-6 font-mono text-xs tabular-nums [&>span:first-child]:text-ink-dim [&>span:last-child]:text-ink"><span>{t('mkt.exit')}</span><span>{formatPrice(activePoint.exitZone)}</span></span>
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-                <svg
-                  className="block h-[404px] w-full"
-                  viewBox={`0 0 ${plotWidth} ${totalPlotHeight + xAxisHeight}`}
-                  preserveAspectRatio="none"
-                  aria-label={t('market.graphAria')}
-                  onMouseMove={handleChartPointerMove}
-                  onMouseLeave={handleChartPointerLeave}
-                >
-                  {Array.from({ length: 5 }, (_, index) => {
-                    const y = (index / 4) * pricePlotHeight;
-                    return (
-                      <line
-                        key={`h-${index}`}
-                        stroke="var(--color-line)"
-                        strokeWidth={1}
-                        x1="0"
-                        y1={y}
-                        x2={plotWidth}
-                        y2={y}
-                      />
-                    );
-                  })}
-                  {xAxisTicks.map((tick, index) => (
-                    <line
-                      key={`v-${index}`}
-                      stroke="var(--color-line)"
-                      strokeWidth={1}
-                      strokeDasharray="4 6"
-                      x1={tick.x}
-                      y1="0"
-                      x2={tick.x}
-                      y2={totalPlotHeight}
-                    />
-                  ))}
-                  {/* Separates the price plot from the volume histogram beneath it. */}
-                  <line
-                    stroke="var(--color-line-strong)"
-                    strokeWidth={1}
-                    strokeDasharray="6 6"
-                    x1="0"
-                    y1={volumeTop - 8}
-                    x2={plotWidth}
-                    y2={volumeTop - 8}
-                  />
-
-                  {seriesToggles.entryZone && entryBand ? (
-                    <rect
-                      fill="color-mix(in srgb, var(--color-chart-entry) 12%, transparent)"
-                      stroke="color-mix(in srgb, var(--color-chart-entry) 42%, transparent)"
-                      strokeWidth={1}
-                      x="0"
-                      y={entryBand.y}
-                      width={plotWidth}
-                      height={entryBand.height}
-                      rx="8"
-                    />
-                  ) : null}
-                  {seriesToggles.exitZone && exitBand ? (
-                    <rect
-                      fill="color-mix(in srgb, var(--color-chart-exit) 12%, transparent)"
-                      stroke="color-mix(in srgb, var(--color-chart-exit) 42%, transparent)"
-                      strokeWidth={1}
-                      x="0"
-                      y={exitBand.y}
-                      width={plotWidth}
-                      height={exitBand.height}
-                      rx="8"
-                    />
-                  ) : null}
-
-                  {activePointX !== null ? (
-                    <line
-                      stroke="color-mix(in srgb, var(--color-accent-blue) 46%, transparent)"
-                      strokeWidth={1.3}
-                      strokeDasharray="5 6"
-                      x1={activePointX}
-                      y1="0"
-                      x2={activePointX}
-                      y2={totalPlotHeight}
-                    />
-                  ) : null}
-
-                  {chartMode === 'candlestick'
-                    ? points.map((point, index) => {
-                        if (
-                          point.open === null ||
-                          point.close === null ||
-                          point.low === null ||
-                          point.high === null
-                        ) {
-                          return null;
-                        }
-
-                        const step = points.length === 1 ? plotWidth : plotWidth / Math.max(1, points.length - 1);
-                        const candleWidth = Math.max(6, Math.min(22, step * 0.45));
-                        const x = points.length === 1 ? plotWidth / 2 : (index / (points.length - 1)) * plotWidth;
-                        const openY = renderChartY(point.open, pricePlotHeight, minValue, maxValue);
-                        const closeY = renderChartY(point.close, pricePlotHeight, minValue, maxValue);
-                        const highY = renderChartY(point.high, pricePlotHeight, minValue, maxValue);
-                        const lowY = renderChartY(point.low, pricePlotHeight, minValue, maxValue);
-                        const bodyY = Math.min(openY, closeY);
-                        const bodyHeight = Math.max(3, Math.abs(closeY - openY));
-                        const isUp = point.close >= point.open;
-
-                        return (
-                          <g key={point.timestamp}>
-                            <line
-                              stroke={isUp ? 'var(--color-accent-green)' : 'var(--color-accent-red)'}
-                              strokeWidth={activePointIndex === index ? 2 : 1.2}
-                              opacity={activePointIndex === index ? 1 : 0.8}
-                              x1={x}
-                              y1={highY}
-                              x2={x}
-                              y2={lowY}
-                            />
-                            <rect
-                              fill={isUp ? 'var(--color-accent-green)' : 'var(--color-accent-red)'}
-                              opacity={activePointIndex === index ? 1 : 0.72}
-                              x={x - candleWidth / 2}
-                              y={bodyY}
-                              width={candleWidth}
-                              height={bodyHeight}
-                              rx="2"
-                            />
-                          </g>
-                        );
-                      })
-                    : null}
-
-                  {visibleLineSeries.map((series) => (
-                    <path
-                      key={series.key}
-                      fill="none"
-                      stroke={series.color}
-                      strokeWidth={2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      // `preserveAspectRatio="none"` stretches the viewBox, which would stretch
-                      // the stroke with it. This keeps every series the same visible weight at
-                      // any panel width.
-                      vectorEffect="non-scaling-stroke"
-                      d={buildSeriesPath(points, series.key, plotWidth, pricePlotHeight, minValue, maxValue)}
-                    />
-                  ))}
-
-                  {visibleSeries
-                    .filter((series) => series.key === 'median' || series.key === 'lowest')
-                    .flatMap((series) =>
-                      points.map((point, index) => {
-                        const value = point[series.key];
-                        if (value === null) {
-                          return null;
-                        }
-                        const x = points.length === 1 ? plotWidth / 2 : (index / (points.length - 1)) * plotWidth;
-                        const y = renderChartY(value, pricePlotHeight, minValue, maxValue);
-                        return (
-                          <circle
-                            key={`${series.key}-${point.timestamp}`}
-                            fill={series.color}
-                            // A ring in the panel's own ground, so overlapping markers stay
-                            // countable. They had no `fill` at all before and fell back to black.
-                            stroke="var(--color-bg-panel)"
-                            strokeWidth={activePointIndex === index ? 2.2 : 1.5}
-                            cx={x}
-                            cy={y}
-                            r={activePointIndex === index ? 5.25 : 3.5}
-                          />
-                        );
-                      }),
-                    )}
-
-                  {visibleLineSeries
-                    .filter((series) => series.key !== 'median' && series.key !== 'lowest')
-                    .map((series) => {
-                      if (activePoint === null) {
-                        return null;
-                      }
-                      const value = activePoint[series.key];
-                      if (value === null || activePointX === null) {
-                        return null;
-                      }
-                      return (
-                        <circle
-                          key={`active-${series.key}-${activePoint.timestamp}`}
-                          fill={series.color}
-                          stroke="var(--color-bg-panel)"
-                          strokeWidth={2.2}
-                          cx={activePointX}
-                          cy={renderChartY(value, pricePlotHeight, minValue, maxValue)}
-                          r="4.25"
-                        />
-                      );
-                    })}
-
-                  {points.map((point, index) => {
-                    const step = points.length === 1 ? plotWidth : plotWidth / Math.max(1, points.length);
-                    const width = Math.max(8, Math.min(24, step * 0.7));
-                    const x = points.length === 1 ? (plotWidth - width) / 2 : (index / points.length) * plotWidth + (step - width) / 2;
-                    const height = Math.max(4, (point.volume / Math.max(volumeMax, 1)) * volumePlotHeight);
-                    const isUp =
-                      point.close !== null && point.open !== null ? point.close >= point.open : point.volume > 0;
-
-                    return (
-                      <rect
-                        key={`volume-${point.timestamp}`}
-                        fill={isUp ? 'var(--color-accent-green)' : 'var(--color-accent-red)'}
-                        opacity={activePointIndex === index ? 0.7 : 0.32}
-                        x={x}
-                        y={totalPlotHeight - height}
-                        width={width}
-                        height={height}
-                        rx="3"
-                      />
-                    );
-                  })}
-                </svg>
-                {/* HTML, not SVG text: `preserveAspectRatio="none"` stretched the letters with
-                    the plot. Each label hangs inward from its gridline at the two ends. */}
-                {xAxisTicks.map((tick, index) => {
-                  if (!tick.timestamp) {
-                    return null;
-                  }
-                  const label = formatAxisDateTime(new Date(tick.timestamp).toISOString());
-                  return (
-                    <span
-                      key={`x-${index}-${tick.timestamp}`}
-                      className={`pointer-events-none absolute flex flex-col font-mono text-2xs leading-3 whitespace-nowrap text-ink-dim tabular-nums ${
- tick.anchor === 'start'
- ? 'items-start'
- : tick.anchor === 'end'
- ? '-translate-x-full items-end'
- : '-translate-x-1/2 items-center'
- }`}
-                      style={{
-                        left: `${(tick.x / plotWidth) * 100}%`,
-                        top: `${(totalPlotHeight / (totalPlotHeight + xAxisHeight)) * 100}%`,
-                      }}
-                    >
-                      <span>{label.date}</span>
-                      <span>{label.time}</span>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* The latest bucket, so the panel states a current value without needing a hover. */}
-          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-2xs tabular-nums text-ink-dim">
-            <span>
-              {t('mkt.median')} <span className="text-ink">{formatPrice(points[points.length - 1]?.median ?? null)}</span>
-            </span>
-            <span>
-              {t('mkt.lowest')} <span className="text-ink">{formatPrice(points[points.length - 1]?.lowest ?? null)}</span>
-            </span>
-            <span>
-              {t('mkt.volume')} <span className="text-ink">{formatNumber(points[points.length - 1]?.volume ?? null, 0)}</span>
-            </span>
-          </div>
-        </div>
-      </div>
-    </Panel>
-  );
-}
-
 function formatNumber(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || Number.isNaN(value)) {
     return '—';
   }
 
   return Number.isInteger(value) ? `${value}` : value.toFixed(digits);
-}
-
-function formatPrice(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return '—';
-  }
-
-  return `${Math.round(value)} pt`;
 }
 
 function formatPercent(value: number | null | undefined): string {
@@ -1282,29 +466,6 @@ function buildItemDetailSections(detail: ItemDetailSummary | null, t: TranslateF
   return sections;
 }
 
-function normalizeMatchValue(value: string | null | undefined): string | null {
-  if (!value) {
-    return null;
-  }
-
-  const normalized = value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ');
-
-  return normalized || null;
-}
-
-function containsItemMatch(haystack: string | null | undefined, needles: string[]): boolean {
-  const normalizedHaystack = normalizeMatchValue(haystack);
-  if (!normalizedHaystack) {
-    return false;
-  }
-
-  return needles.some((needle) => normalizedHaystack.includes(needle));
-}
-
 interface DisplayDropSource {
   key: string;
   location: string;
@@ -1407,11 +568,6 @@ function buildDisplayDropSources(
   return [...uniqueRelics.values(), ...otherSources];
 }
 
-interface EventContextEntry {
-  label: string;
-  impact: string;
-}
-
 function ConfidenceBadge({
   confidence,
 }: {
@@ -1441,117 +597,6 @@ function ConfidenceNote({
   return (
     <p className="text-2xs leading-relaxed text-ink-dim">{confidence.reasons.join(' · ')}</p>
   );
-}
-
-function buildEventContextEntries(
-  t: TranslateFn,
-  analysis: ItemAnalysisResponse | null,
-  eventData: {
-    alerts: ReturnType<typeof useAppStore.getState>['worldStateAlerts'];
-    events: ReturnType<typeof useAppStore.getState>['worldStateEvents'];
-    invasions: ReturnType<typeof useAppStore.getState>['worldStateInvasions'];
-    syndicateMissions: ReturnType<typeof useAppStore.getState>['worldStateSyndicateMissions'];
-    voidTrader: ReturnType<typeof useAppStore.getState>['worldStateVoidTrader'];
-    flashSales: ReturnType<typeof useAppStore.getState>['worldStateFlashSales'];
-    vaultTraderPayload: unknown;
-  },
-): EventContextEntry[] {
-  if (!analysis) {
-    return [];
-  }
-
-  const matchNeedles = [
-    normalizeMatchValue(analysis.itemDetails.name),
-    normalizeMatchValue(analysis.itemDetails.slug.replace(/_/g, ' ')),
-  ].filter((value): value is string => Boolean(value));
-
-  const entries: EventContextEntry[] = [];
-
-  for (const alert of eventData.alerts) {
-    const rewardItems = alert.mission?.reward?.items ?? [];
-    if (rewardItems.some((item) => containsItemMatch(item, matchNeedles))) {
-      entries.push({
-        label: t('mkt.event.alertReward'),
-        impact: t('mkev.alertImpact', { node: alert.mission?.node ?? t('mkt.unknownNode') }),
-      });
-    }
-  }
-
-  for (const event of eventData.events) {
-    const rewardItems = event.rewards.flatMap((reward) => reward.items);
-    if (rewardItems.some((item) => containsItemMatch(item, matchNeedles))) {
-      entries.push({
-        label: t('mkt.event.activeEvent'),
-        impact: t('mkev.eventImpact', { event: event.description }),
-      });
-    }
-  }
-
-  for (const invasion of eventData.invasions) {
-    const rewardItems = [
-      ...(invasion.attacker.reward?.items ?? []),
-      ...(invasion.defender.reward?.items ?? []),
-    ];
-    if (rewardItems.some((item) => containsItemMatch(item, matchNeedles))) {
-      entries.push({
-        label: t('mkt.event.invasionReward'),
-        impact: t('mkev.invasionImpact', { node: invasion.node ?? t('mkt.unknownNode') }),
-      });
-    }
-  }
-
-  for (const mission of eventData.syndicateMissions) {
-    const rewardItems = mission.jobs.flatMap((job) => job.rewardPool);
-    if (rewardItems.some((item) => containsItemMatch(item, matchNeedles))) {
-      entries.push({
-        label: t('mkt.event.syndicateMission'),
-        impact: t('mkev.syndicateImpact', { syndicate: mission.syndicate ?? t('mkt.syndicate') }),
-      });
-    }
-  }
-
-  if (
-    eventData.voidTrader?.inventory.some((entry) =>
-      containsItemMatch(entry.item, matchNeedles),
-    )
-  ) {
-    entries.push({
-      label: t('mkt.event.voidTrader'),
-      impact: t('mkev.baroImpact'),
-    });
-  }
-
-  if (
-    eventData.flashSales.some((entry) =>
-      containsItemMatch(entry.item, matchNeedles),
-    )
-  ) {
-    entries.push({
-      label: t('mkt.event.flashSale'),
-      impact: t('mkev.flashImpact'),
-    });
-  }
-
-  // Varzia doesn't sell the relics themselves as a searchable item — she sells the warframe/
-  // weapon whose relics she's carrying that cycle (see `parseVaultTraderPayload`). This is
-  // matched by SLUG, not fuzzy name matching like the other event sources above: her item's own
-  // slug is the affected set bundle, but every one of that set's COMPONENT slugs is affected too
-  // (e.g. selling "Titania Prime" puts titania_prime_set, titania_prime_blueprint,
-  // titania_prime_neuroptics_blueprint, titania_prime_chassis_blueprint, and
-  // titania_prime_systems_blueprint all in extra relic supply) — `affectedSlugs` already carries
-  // that full expansion from the backend, which has the catalog's set_parts data to build it.
-  const vaultTrader = parseVaultTraderPayload(eventData.vaultTraderPayload);
-  if (
-    vaultTrader?.active &&
-    vaultTrader.tradeableItems.some((entry) => entry.affectedSlugs.includes(analysis.itemDetails.slug))
-  ) {
-    entries.push({
-      label: t('mkt.event.vaultTrader'),
-      impact: t('mkev.varziaImpact'),
-    });
-  }
-
-  return entries;
 }
 
 function EmptyAnalyticsState({
@@ -1712,390 +757,6 @@ function AnalyticsPanel({
   );
 }
 
-function AnalyticsTab() {
-  const { t } = useTranslation();
-  const pageContentRef = useRef<HTMLDivElement | null>(null);
-  const analyticsIdentityRef = useRef<string | null>(null);
-  const selectedItem = useAppStore((state) => state.quickView.selectedItem);
-  const itemNameMap = useAppStore((state) => state.itemNameMap);
-  const marketVariants = useAppStore((state) => state.marketVariants);
-  const marketVariantsLoading = useAppStore((state) => state.marketVariantsLoading);
-  const marketVariantsError = useAppStore((state) => state.marketVariantsError);
-  const loadQuickViewItem = useAppStore((state) => state.loadQuickViewItem);
-  const sellerMode = useAppStore((state) => state.sellerMode);
-  const selectedMarketVariantKey = useAppStore((state) => state.selectedMarketVariantKey);
-  const [analytics, setAnalytics] = useState<ItemAnalyticsResponse | null>(null);
-  /* Read by wave 1's late-arriving callback: once the live wave has set `loading` false its
-     result is authoritative, and the cached one must be discarded rather than overwrite it. */
-  const loadingRef = useRef(false);
-  const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [refreshNonce, setRefreshNonce] = useState(0);
-  /* `refreshNonce` persists once bumped, so its value cannot say whether THIS run is a refresh.
-     Comparing against the previous one can. */
-  const lastRefreshNonceRef = useRef(0);
-  const [trendTab, setTrendTab] = useState<'lowestSell' | 'medianSell' | 'weightedAvg'>('lowestSell');
-  const [chartDomain, setChartDomain] = useState<ChartDomainKey>('48h');
-  const [chartBucket, setChartBucket] = useState<ChartBucketKey>('1h');
-  // Panels used to be gated behind an 85ms staggered `revealedPanels` map. That existed to make
-  // one all-at-once payload *look* progressive. The backend now genuinely answers in two waves
-  // (cached, then live), so the stagger would only delay real data behind a fake animation.
-  
-
-  useEffect(() => {
-    pageContentRef.current?.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [selectedItem?.itemId, selectedMarketVariantKey]);
-
-  useEffect(() => {
-    const allowedBuckets = BUCKET_OPTIONS_BY_DOMAIN[chartDomain];
-    if (!allowedBuckets.includes(chartBucket)) {
-      setChartBucket(allowedBuckets[0]);
-    }
-  }, [chartDomain, chartBucket]);
-
-  useEffect(() => {
-    if (!selectedItem || !selectedMarketVariantKey || !selectedItem.wfmId) {
-      analyticsIdentityRef.current = null;
-      setAnalytics(null);
-      setLoading(false);
-      setErrorMessage(null);
-      return;
-    }
-
-    let isMounted = true;
-    const itemKey = selectedItem.wfmId;
-    const selectionIdentity = buildMarketSelectionIdentity(
-      selectedItem.itemId,
-      selectedMarketVariantKey,
-      sellerMode,
-    );
-    const canKeepCurrentSnapshot =
-      Boolean(selectionIdentity)
-      && analyticsIdentityRef.current === selectionIdentity
-      && analytics !== null;
-    const isForcedRefresh = refreshNonce !== lastRefreshNonceRef.current;
-    lastRefreshNonceRef.current = refreshNonce;
-    setLoading(true);
-    loadingRef.current = true;
-    setErrorMessage(null);
-    if (!canKeepCurrentSnapshot) {
-      setAnalytics(null);
-    }
-
-    // Wave 1: SQLite only, no WFM calls. The Charts tab used to wait on two sequential
-    // rate-limited requests with nothing on screen; this paints the last known chart in
-    // milliseconds and the live wave below replaces it.
-    //
-    // Dropped if the live result already landed, if the selection moved on, or if the range or
-    // bucket changed — cached data must never overwrite fresher data.
-    // Skipped on an explicit Refresh: there is already a chart on screen, and repainting it from
-    // cache first would show the user older data than they are looking at.
-    if (!isForcedRefresh) {
-      void timedInvoke<ItemAnalyticsResponse>('analytics:cached', () =>
-        getItemAnalyticsCached(
-          itemKey,
-          selectedItem.slug,
-          selectedMarketVariantKey,
-          sellerMode,
-          chartDomain,
-          chartBucket,
-        ),
-      )
-        .then((cachedResponse) => {
-          if (!isMounted || !loadingRef.current) {
-            return;
-          }
-          analyticsIdentityRef.current = selectionIdentity;
-          setAnalytics(cachedResponse);
-        })
-        // A cache miss is the normal state for an item never opened. Not an error.
-        .catch(() => undefined);
-    }
-
-    void timedInvoke('analytics:live', () =>
-      getItemAnalytics(
-        itemKey,
-        selectedItem.slug,
-        selectedMarketVariantKey,
-        sellerMode,
-        chartDomain,
-        chartBucket,
-        isForcedRefresh,
-      ),
-    )
-      .then((response) => {
-        if (!isMounted) {
-          return;
-        }
-        analyticsIdentityRef.current = selectionIdentity;
-        setAnalytics(response);
-        loadingRef.current = false;
-        setLoading(false);
-        setErrorMessage(null);
-      })
-      .catch((error) => {
-        if (!isMounted) {
-          return;
-        }
-        const friendlyMessage = formatMarketErrorMessage(
-          canKeepCurrentSnapshot ? 'market-analytics-refresh' : 'market-analytics-load',
-          error,
-        );
-        if (!canKeepCurrentSnapshot) {
-          analyticsIdentityRef.current = null;
-          setAnalytics(null);
-        }
-        loadingRef.current = false;
-        setLoading(false);
-        setErrorMessage(friendlyMessage);
-      });
-
-    return () => {
-      isMounted = false;
-      void stopMarketTracking(
-        itemKey,
-        selectedItem.slug,
-        selectedMarketVariantKey,
-        'analytics',
-      ).catch(() => undefined);
-    };
-  }, [selectedItem, selectedMarketVariantKey, refreshNonce, chartDomain, chartBucket, sellerMode]);
-
-  const trendMetrics =
-    analytics?.trendQualityBreakdown.tabs[trendTab] ??
-    analytics?.trendQualityBreakdown.tabs.lowestSell;
-  const analyticsPanelError = analytics ? null : errorMessage;
-  /**
-   * `idle` when nothing is selected, so the panels render as inert shells rather than being
-   * replaced by a single empty sentence — the page should look like the interface it is while it
-   * waits for input. `ready` the moment data exists, which is what makes the fill-in progressive:
-   * the cached build lands first and panels populate from it, then the live build replaces it.
-   */
-  const analyticsPhase: PanelPhase = !selectedItem ? 'idle' : analytics ? 'ready' : 'loading';
-
-  // NOTE: no early return for "nothing selected". The panels below are null-safe and render as
-  // inert shells in `idle`, so the page shows the interface you are about to use instead of
-  // replacing it with one sentence. The prompt to pick an item is a notice above the grid.
-
-  // While item variants are still loading we deliberately fall through to the real
-  // analytics layout below. Every panel (and the chart) is null-safe and shows its
-  // own loading state, so the surface looks
-  // exactly like the loaded version with content pending — no separate skeleton.
-
-  /* Item name and the provenance stamp in the heading meta (layout pass §2); Charts' own stamp
-     row is gone. */
-  const heading = (
-    <PageHeading
-      page="market"
-      meta={
-        selectedItem ? (
-          <>
-            {resolveLocalizedName(itemNameMap, selectedItem)} · {t('mkt.fresh.computed')}{' '}
-            {formatRelativeTimestamp(analytics?.computedAt ?? null)}
-          </>
-        ) : null
-      }
-      actions={
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-ink-dim hover:text-ink"
-          disabled={!selectedItem}
-          aria-label={t('market.refreshAnalytics')}
-          title={t('market.refreshAnalytics')}
-          onClick={() => setRefreshNonce((value) => value + 1)}
-        >
-          <RefreshIcon />
-        </Button>
-      }
-    />
-  );
-
-  if (marketVariantsError && marketVariants.length === 0 && !selectedMarketVariantKey) {
-    return (
-      <>
-      {heading}
-      <PageContent>
-        <EmptyAnalyticsState
-          title={t('a11y.analyticsFailed')}
-          body={marketVariantsError}
-          actionLabel={t('common.retry')}
-          onAction={() => {
-            if (selectedItem) {
-              void loadQuickViewItem(selectedItem);
-            }
-          }}
-        />
-      </PageContent>
-      </>
-    );
-  }
-
-  if (marketVariants.length > 1 && !selectedMarketVariantKey) {
-    return (
-      <>
-      {heading}
-      <PageContent>
-        <EmptyAnalyticsState body={t('mkb.pickRankCharts')} />
-        {marketVariantsError ? <MarketInlineNotice tone="error" message={marketVariantsError} /> : null}
-      </PageContent>
-      </>
-    );
-  }
-
-  return (
-    <>
-    {heading}
-    <PageContent ref={pageContentRef} stack gap={5}>
-      {errorMessage && analytics ? (
-        <MarketInlineNotice tone="warning" message={errorMessage} />
-      ) : null}
-      {errorMessage && !analytics && !loading ? (
-        <EmptyAnalyticsState
-          title={t('a11y.analyticsFailed')}
-          body={errorMessage}
-          actionLabel={t('common.retry')}
-          onAction={() => setRefreshNonce((value) => value + 1)}
-        />
-      ) : null}
-      {/* Always rendered — see the note in AnalysisTab. Panels are null-safe and draw as inert
-          shells in `idle`, so the interface stays on screen while it waits for a selection. */}
-      <>
-      <StaticAnalyticsChart
-        itemName={selectedItem ? resolveLocalizedName(itemNameMap, selectedItem) : ''}
-        analytics={analytics}
-        loading={loading || marketVariantsLoading}
-        errorMessage={analyticsPanelError}
-        domain={chartDomain}
-        bucket={chartBucket}
-        onDomainChange={setChartDomain}
-        onBucketChange={setChartBucket}
-      />
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-            <AnalyticsPanel
-              title={t('a11y.entryExitOverview')}
-              info={t('mki.zones')}
-              phase={analyticsPhase}
-              errorMessage={analyticsPanelError}
-              headerAside={<ConfidenceBadge confidence={analytics?.entryExitZoneOverview.confidenceSummary} />}
-            >
-              <MetricGrid>
-                <Metric label={t('mkt.currentLowest')} value={formatPrice(analytics?.entryExitZoneOverview.currentLowestPrice)} />
-                <Metric label={t('mkt.medianLowest')} value={formatPrice(analytics?.entryExitZoneOverview.currentMedianLowestPrice)} />
-                <Metric
-                  label={t('mkt.fairValueBand')}
-                  value={`${formatPrice(analytics?.entryExitZoneOverview.fairValueLow)} - ${formatPrice(analytics?.entryExitZoneOverview.fairValueHigh)}`}
-                />
-                <Metric label={t('mkt.zoneQuality')} value={tHealth(t, analytics?.entryExitZoneOverview.zoneQuality) || '—'} />
-              </MetricGrid>
-              <div className="flex flex-col gap-1">
-                <span className="font-mono text-xs text-ink-dim">{t('mkt.entryZone')}</span>
-                <span className="font-mono text-sm font-semibold tabular-nums text-ink">
-                  {formatPrice(analytics?.entryExitZoneOverview.entryZoneLow)} - {formatPrice(analytics?.entryExitZoneOverview.entryZoneHigh)}
-                </span>
-                <p className="text-xs leading-relaxed text-ink-dim">{tEntryRationale(t, analytics?.entryExitZoneOverview.entryRationale, analytics?.entryExitZoneOverview.confidenceSummary) || '—'}</p>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="font-mono text-xs text-ink-dim">{t('mkt.exitZone')}</span>
-                <span className="font-mono text-sm font-semibold tabular-nums text-ink">
-                  {formatPrice(analytics?.entryExitZoneOverview.exitZoneLow)} - {formatPrice(analytics?.entryExitZoneOverview.exitZoneHigh)}
-                </span>
-                <p className="text-xs leading-relaxed text-ink-dim">{tExitRationale(t, analytics?.entryExitZoneOverview.exitRationale, analytics?.entryExitZoneOverview.confidenceSummary) || '—'}</p>
-              </div>
-              <ConfidenceNote confidence={analytics?.entryExitZoneOverview.confidenceSummary} />
-            </AnalyticsPanel>
-
-            <AnalyticsPanel
-              title={t('a11y.orderbookPressure')}
-              info={t('mki.orderbook')}
-              phase={analyticsPhase}
-              errorMessage={analyticsPanelError}
-              headerAside={<ConfidenceBadge confidence={analytics?.orderbookPressure.confidenceSummary} />}
-            >
-              {/* Cheapest sell is Overview's "Cheapest now"; the highest buy stays here (and is the
-                strip's Top bid). */}
-              <MetricGrid>
-                <Metric label={t('mkt.highestBuy')} value={formatPrice(analytics?.orderbookPressure.highestBuy)} />
-                <Metric
-                  label={t('mkt.spread')}
-                  value={`${formatPrice(analytics?.orderbookPressure.spread)} · ${formatPercent(analytics?.orderbookPressure.spreadPct)}`}
-                />
-                <Metric label={t('mkt.pressure')} value={tHealth(t, analytics?.orderbookPressure.pressureLabel) || '—'} />
-              </MetricGrid>
-              <MetricGrid columns={3}>
-                <Metric label={t('mkt.entryDepth')} value={t('mkt.visibleQuantity', { n: formatNumber(analytics?.orderbookPressure.entryDepth, 0) })} />
-                <Metric label={t('mkt.exitDepth')} value={t('mkt.visibleQuantity', { n: formatNumber(analytics?.orderbookPressure.exitDepth, 0) })} />
-              </MetricGrid>
-              <ConfidenceNote confidence={analytics?.orderbookPressure.confidenceSummary} />
-            </AnalyticsPanel>
-
-            {/* The third of three panels in a two-column grid: full width rather than alone on
-                half a row (the action card used to fill the other half). */}
-            <AnalyticsPanel
-              className="xl:col-span-2"
-              title={t('a11y.trendQualityBreakdown')}
-              info={t('mki.trend')}
-              phase={analyticsPhase}
-              errorMessage={analyticsPanelError}
-              headerAside={<ConfidenceBadge confidence={analytics?.trendQualityBreakdown.confidenceSummary} />}
-            >
-              {/* The segmented group, same as the chart's mode switch — this page had two
-                  different treatments for "pick one of N". */}
-              <div className="flex items-center gap-0.5 self-start rounded-md bg-bg-base p-0.5" role="group">
-                {(['lowestSell', 'medianSell', 'weightedAvg'] as const).map((key) => (
-                  <Button
-                    key={key}
-                    variant="ghost"
-                    size="sm"
-                    static
-                    aria-pressed={trendTab === key}
-                    onClick={() => setTrendTab(key)}
-                    className={`h-6 rounded-sm px-2 text-xs ${
- trendTab === key ? 'bg-bg-elevated text-ink' : 'text-ink-dim hover:text-ink'
- }`}
-                  >
-                    {key === 'lowestSell'
-                      ? t('mkt.trend.lowestSell')
-                      : key === 'medianSell'
-                        ? t('mkt.trend.medianLowest')
-                        : t('mkt.trend.weightedAvg')}
-                  </Button>
-                ))}
-              </div>
-              <MetricGrid>
-                <Metric label={t('mkt.slope1h')} value={formatPercent(trendMetrics?.slope1h)} />
-                <Metric label={t('mkt.slope3h')} value={formatPercent(trendMetrics?.slope3h)} />
-                <Metric label={t('mkt.slope6h')} value={formatPercent(trendMetrics?.slope6h)} />
-                <Metric label={t('mkt.confidence')} value={formatPercent(trendMetrics?.confidence)} />
-              </MetricGrid>
-              <div className="flex flex-col gap-1">
-                <span className="font-mono text-xs text-ink-dim">{t('mkt.crossSignal')}</span>
-                <p className="text-xs leading-relaxed text-ink-soft">{tHealth(t, trendMetrics?.crossSignal) || '—'}</p>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="font-mono text-xs text-ink-dim">{t('mkt.reversal')}</span>
-                <p className="text-xs leading-relaxed text-ink-soft">{tHealth(t, trendMetrics?.reversal) || '—'}</p>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {(trendMetrics?.confirmingSignals ?? []).map((signal) => (
-                  <MarketChip key={signal} tone="blue">{tHealth(t, signal)}</MarketChip>
-                ))}
-              </div>
-              <MetricGrid columns={3}>
-                <Metric label={t('mkt.stability')} value={formatPercent(analytics?.trendQualityBreakdown.stability)} />
-                <Metric label={t('mkt.volatility')} value={formatPercent(analytics?.trendQualityBreakdown.volatility)} />
-                <Metric label={t('mkt.noise')} value={formatPercent(analytics?.trendQualityBreakdown.noise)} />
-              </MetricGrid>
-              <ConfidenceNote confidence={analytics?.trendQualityBreakdown.confidenceSummary} />
-            </AnalyticsPanel>
-
-          </div>
-      </>
-    </PageContent>
-    </>
-  );
-}
-
 function AnalysisTab() {
   const { t } = useTranslation();
   const pageContentRef = useRef<HTMLDivElement | null>(null);
@@ -2132,13 +793,6 @@ function AnalysisTab() {
     <MarketStatus tone="amber">{t('mkt.fresh.cachedFigure')}</MarketStatus>
   ) : undefined;
   const loadSelectedMarketAnalysis = useAppStore((state) => state.loadSelectedMarketAnalysis);
-  const worldStateAlerts = useAppStore((state) => state.worldStateAlerts);
-  const worldStateEvents = useAppStore((state) => state.worldStateEvents);
-  const worldStateInvasions = useAppStore((state) => state.worldStateInvasions);
-  const worldStateSyndicateMissions = useAppStore((state) => state.worldStateSyndicateMissions);
-  const worldStateVoidTrader = useAppStore((state) => state.worldStateVoidTrader);
-  const worldStateFlashSales = useAppStore((state) => state.worldStateFlashSales);
-  const worldStateVaultTrader = useAppStore((state) => state.worldStateExtra['vault-trader'].payload);
   const [itemDetails, setItemDetails] = useState<ItemDetailSummary | null>(null);
   const [, setItemDetailsLoading] = useState(false);
   const [itemDetailsError, setItemDetailsError] = useState<string | null>(null);
@@ -2225,15 +879,6 @@ function AnalysisTab() {
     };
   }, [selectedItem, selectedMarketVariantKey, loadSelectedMarketAnalysis]);
 
-  const eventContextEntries = buildEventContextEntries(t, analysis, {
-    alerts: worldStateAlerts,
-    events: worldStateEvents,
-    invasions: worldStateInvasions,
-    syndicateMissions: worldStateSyndicateMissions,
-    voidTrader: worldStateVoidTrader,
-    flashSales: worldStateFlashSales,
-    vaultTraderPayload: worldStateVaultTrader,
-  });
 
   /* Local reads for the redesign's route panels: owned items (planner inventory) and the last
      relic scan. Neither makes a request. */
@@ -2247,7 +892,6 @@ function AnalysisTab() {
     : null;
   const farmRoute = useFarmRoute(analysis ? routeItem : null, ownedItems);
   const quickSellOrders = useAppStore((state) => state.quickView.sellOrders);
-  const sparklinePoints = useAppStore((state) => state.quickView.sparklinePoints);
   const setVsParts = buildSetVsParts(
     analysis?.supplyContext,
     ownedItems,
@@ -2265,10 +909,7 @@ function AnalysisTab() {
      and what it cannot say on its own is that they are about to change. */
   const headerDetails = itemDetails ?? analysis?.itemDetails ?? null;
   const headerName = selectedItem ? resolveLocalizedName(itemNameMap, selectedItem) : null;
-  const cheapestNow = quickSellOrders.length > 0 ? Math.min(...quickSellOrders.map((order) => order.platinum)) : null;
-  const change24h =
-    sparklinePoints.length > 1 ? sparklinePoints[sparklinePoints.length - 1] - sparklinePoints[0] : null;
-  const marketAge = analysis?.marketAge ?? null;
+  const eventContextEntries = useItemEventContext(analysis);
   /* With an item open the heading is the item and its price (redesign 2026-12): the sidebar
      already says Market. The provenance stamp, refresh and the badges for what moves the price
      sit in the meta line. */
@@ -2288,40 +929,20 @@ function AnalysisTab() {
     </Button>
   );
   const heading = selectedItem ? (
-    <PageHeading
-      title={headerName ?? undefined}
-      leading={
-        <MarketItemArt
-          src={resolveWfmAssetUrl(headerDetails?.imagePath ?? selectedItem.imagePath, selectedItem.slug) ?? null}
-          name={headerName ?? ''}
-        />
+    <MarketItemHeading
+      details={headerDetails}
+      analysis={analysis}
+      stamp={
+        <>
+          {t('mkt.fresh.computed')} {formatRelativeTimestamp(analysis?.computedAt ?? null)}
+          {showingCachedFigures && analysisLoading ? ` · ${t('mkt.fresh.updating')}` : ''}
+        </>
       }
-      meta={
-        <MarketItemMeta
-          details={headerDetails}
-          stamp={
-            <>
-              {t('mkt.fresh.computed')} {formatRelativeTimestamp(analysis?.computedAt ?? null)}
-              {showingCachedFigures && analysisLoading ? ` · ${t('mkt.fresh.updating')}` : ''}
-            </>
-          }
-          refreshing={analysisLoading}
-          onRefresh={() => {
-            void loadSelectedMarketAnalysis({ force: true });
-          }}
-          refreshLabel={t('market.refreshAnalysis')}
-          events={eventContextEntries}
-          marketAge={marketAge}
-        />
-      }
-      actions={
-        <MarketPriceCluster
-          cheapest={cheapestNow}
-          change24h={change24h}
-          topBid={analysis?.headline.topBid ?? null}
-          sold48h={analysis?.headline.sold48h ?? null}
-        />
-      }
+      refreshing={analysisLoading}
+      onRefresh={() => {
+        void loadSelectedMarketAnalysis({ force: true });
+      }}
+      refreshLabel={t('market.refreshAnalysis')}
     />
   ) : (
     <PageHeading page="market" actions={refreshButton} />
@@ -2709,7 +1330,7 @@ export function MarketPage() {
           trade posture — every one of which the Summary panels render in full, further down the
           same page. It was a preview of the page it sat on: that made sense on Home, where it
           linked here, and is pure duplication now that it lives here. */}
-      {marketSubTab === 'analytics' ? <AnalyticsTab /> : <AnalysisTab />}
+      {marketSubTab === 'analytics' ? <ChartsTab /> : <AnalysisTab />}
     </>
   );
 }

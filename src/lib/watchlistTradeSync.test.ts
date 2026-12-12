@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { TradeSellOrder, WatchlistItem } from '../types';
 import {
+  applyWatchlistBuys,
   buildTradeBuyOrderVariantKey,
   findMissingWatchlistBuyOrderIds,
   indexTradeBuyOrdersByVariant,
@@ -33,7 +34,9 @@ function createBuyOrder(input: Partial<TradeSellOrder> & Pick<TradeSellOrder, 'o
   };
 }
 
-function createWatchlistItem(input: Pick<WatchlistItem, 'id' | 'slug' | 'variantKey'>): WatchlistItem {
+function createWatchlistItem(
+  input: Pick<WatchlistItem, 'id' | 'slug' | 'variantKey'> & { quantity?: number },
+): WatchlistItem {
   return {
     id: input.id,
     itemId: 1,
@@ -64,7 +67,7 @@ function createWatchlistItem(input: Pick<WatchlistItem, 'id' | 'slug' | 'variant
     lastError: null,
     ignoredUserKeys: [],
     linkedBuyOrderId: null,
-  quantity: 1,
+    quantity: input.quantity ?? 1,
   };
 }
 
@@ -96,4 +99,41 @@ test('findMissingWatchlistBuyOrderIds only returns watchlist rows without matchi
   ];
 
   assert.deepEqual(findMissingWatchlistBuyOrderIds(watchlist, buyOrders), ['other']);
+});
+
+test('applyWatchlistBuys fulfils a single-unit want and lowers a larger one', () => {
+  const watchlist = [
+    createWatchlistItem({ id: 'one', slug: 'wisp_prime_systems', variantKey: 'base' }),
+    createWatchlistItem({ id: 'three', slug: 'wisp_prime_chassis', variantKey: 'base', quantity: 3 }),
+  ];
+  const outcome = applyWatchlistBuys(watchlist, [
+    { slug: 'wisp_prime_systems', rank: null, quantity: 1, unitPrice: 8 },
+    { slug: 'wisp_prime_chassis', rank: null, quantity: 1, unitPrice: 12 },
+  ]);
+  assert.equal(outcome.changed, true);
+  assert.deepEqual(outcome.fulfilledIds, ['one']);
+  assert.equal(outcome.watchlist.find((item) => item.id === 'three')?.quantity, 2);
+});
+
+test('applyWatchlistBuys adds up several purchases of one item, and stops at zero', () => {
+  const watchlist = [createWatchlistItem({ id: 'three', slug: 'wisp_prime_chassis', variantKey: 'base', quantity: 3 })];
+  const twice = applyWatchlistBuys(watchlist, [
+    { slug: 'wisp_prime_chassis', rank: null, quantity: 1, unitPrice: 12 },
+    { slug: 'wisp_prime_chassis', rank: null, quantity: 1, unitPrice: 12 },
+  ]);
+  assert.equal(twice.watchlist[0].quantity, 1);
+  assert.deepEqual(twice.fulfilledIds, []);
+  const more = applyWatchlistBuys(watchlist, [{ slug: 'wisp_prime_chassis', rank: null, quantity: 5, unitPrice: 12 }]);
+  assert.deepEqual(more.fulfilledIds, ['three']);
+});
+
+test('applyWatchlistBuys needs the same variant', () => {
+  const watchlist = [createWatchlistItem({ id: 'maxed', slug: 'primed_flow', variantKey: 'rank:10' })];
+  const outcome = applyWatchlistBuys(watchlist, [{ slug: 'primed_flow', rank: 0, quantity: 1, unitPrice: 20 }]);
+  assert.equal(outcome.changed, false);
+  assert.equal(outcome.watchlist, watchlist);
+  assert.equal(
+    applyWatchlistBuys(watchlist, [{ slug: 'primed_flow', rank: 10, quantity: 1, unitPrice: 90 }]).fulfilledIds[0],
+    'maxed',
+  );
 });

@@ -8,6 +8,7 @@ mod error_log;
 // The item catalog. Identity is the WFM item id (`item_key`), never a positional rowid, which
 // was the root cause of a class of "price shown under the wrong item" bugs in the predecessor
 // of this module. See the module doc comment for the full design rationale.
+mod event_history;
 mod hourly_trade_history;
 mod inventory_overlay;
 mod item_catalog_v2;
@@ -162,6 +163,7 @@ pub fn run() {
             market_observatory::refresh_market_tracking,
             market_observatory::get_item_variants_for_market,
             market_observatory::get_item_detail_summary,
+            event_history::get_item_event_history,
             market_observatory::get_item_analytics,
             market_observatory::get_item_analytics_cached,
             market_observatory::get_item_analysis,

@@ -719,6 +719,26 @@ pub async fn get_worldstate_vault_trader(app: tauri::AppHandle) -> Result<VaultT
             }
         }
 
+        // Market › Charts marks past rotations: remember this one and the slugs it touches.
+        if let Some(started_at) = activation.as_deref() {
+            let slugs: Vec<String> = tradeable_items
+                .iter()
+                .flat_map(|item| item.affected_slugs.iter().cloned())
+                .collect();
+            if !slugs.is_empty() {
+                crate::event_history::record_seen_event(
+                    &app,
+                    &crate::event_history::SeenEvent {
+                        kind: crate::event_history::KIND_PRIME_RESURGENCE,
+                        event_id: started_at,
+                        started_at,
+                        ended_at: expiry.as_deref(),
+                        slugs: &slugs,
+                    },
+                );
+            }
+        }
+
         Ok(VaultTraderInfo { active, location, activation, expiry, tradeable_items })
     }).await
 }
@@ -868,6 +888,31 @@ fn fetch_worldstate_void_trader_inner(app: tauri::AppHandle) -> Result<VoidTrade
         .context("failed to parse WFStat void trader response JSON")?;
 
     let catalog_connection = crate::item_catalog_v2::open_catalog_v2_readonly(&app).ok();
+
+    // Market › Charts marks Baro's past visits on the items he sold. Only a visit with stock counts
+    // (between visits the payload lists nothing), keyed by its id so refetches share one row.
+    if let (Some(catalog), Some(started_at)) = (catalog_connection.as_ref(), payload.activation.as_deref()) {
+        let slugs: Vec<String> = payload
+            .inventory
+            .iter()
+            .filter_map(|entry| resolve_catalog_item_key_and_slug_by_name(catalog, &entry.item).ok().flatten())
+            .map(|(_, slug)| slug)
+            .collect();
+        if !slugs.is_empty() {
+            let event_id = payload.id.clone().unwrap_or_else(|| started_at.to_string());
+            crate::event_history::record_seen_event(
+                &app,
+                &crate::event_history::SeenEvent {
+                    kind: crate::event_history::KIND_BARO,
+                    event_id: &event_id,
+                    started_at,
+                    ended_at: payload.expiry.as_deref(),
+                    slugs: &slugs,
+                },
+            );
+        }
+    }
+
     let mut inventory = payload
         .inventory
         .into_iter()

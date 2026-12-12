@@ -6765,7 +6765,8 @@ pub(crate) fn apply_detected_trade_entries(
 
     // Last, and deliberately after everything that persists: the trade is recorded whatever
     // happens to the listing.
-    settle_listings_for_detected_trades(app, &recorded);
+    let bought = watchlist_bought_items(&recorded, session_started_at);
+    settle_listings_for_detected_trades(app, &recorded, bought);
 
     Ok(DetectedTradeOutcome {
         added: new_entries.len() as i64,
@@ -6807,7 +6808,19 @@ pub(crate) fn rebuild_owned_set_components_from_trade_log(app: &tauri::AppHandle
 /// Always on. Matching is strict enough that the failure mode is "nothing happened", and the
 /// user then closes the listing by hand exactly as before — so there is nothing to opt out of.
 /// Reads the user's live listings once for the whole batch rather than per row.
-fn settle_listings_for_detected_trades(app: &tauri::AppHandle, entries: &[PortfolioTradeLogEntry]) {
+///
+/// `bought` goes to the watchlist once the listings are settled (or could not be): emitting after
+/// the buy order is closed means a watchlist refresh that follows cannot read the old order back.
+fn settle_listings_for_detected_trades(
+    app: &tauri::AppHandle,
+    entries: &[PortfolioTradeLogEntry],
+    bought: Vec<WatchlistBoughtItem>,
+) {
+    let emit_bought = |app: &tauri::AppHandle, bought: &[WatchlistBoughtItem]| {
+        if !bought.is_empty() {
+            let _ = app.emit(WATCHLIST_BOUGHT_EVENT, bought);
+        }
+    };
     if entries.is_empty() {
         return;
     }
@@ -6851,6 +6864,7 @@ fn settle_listings_for_detected_trades(app: &tauri::AppHandle, entries: &[Portfo
                 entries.iter().map(describe).collect::<Vec<_>>().join("; ")
             ),
         );
+        emit_bought(app, &bought);
         return;
     }
     crate::error_log::log_feature_event_best_effort(
@@ -6881,6 +6895,7 @@ fn settle_listings_for_detected_trades(app: &tauri::AppHandle, entries: &[Portfo
                     "could not load your listings to settle detected trades",
                     &error,
                 );
+                emit_bought(&app, &bought);
                 return;
             }
         };
@@ -6905,6 +6920,7 @@ fn settle_listings_for_detected_trades(app: &tauri::AppHandle, entries: &[Portfo
                 &seller_mode,
             );
         }
+        emit_bought(&app, &bought);
     });
 }
 
@@ -7769,6 +7785,48 @@ const UNDERPRICED_LISTING_EVENT: &str = "wfm-underpriced-listing";
 /// frontend can refresh that listing's health immediately instead of waiting for the poll.
 const TRADE_HEALTH_STALE_EVENT: &str = "wfm-trade-health-stale";
 const TRADE_DETECTED_EVENT: &str = "wfm-trade-detected";
+/// Emitted once a detected purchase's buy order has been settled, so the watchlist can lower
+/// what it still wants of that item (or drop it). The watchlist lives in the frontend, so the
+/// backend can only say what was bought.
+const WATCHLIST_BOUGHT_EVENT: &str = "wfm-watchlist-bought";
+
+/// One item a detected purchase brought in, as the watchlist needs it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WatchlistBoughtItem {
+    slug: String,
+    rank: Option<i64>,
+    quantity: i64,
+    unit_price: i64,
+}
+
+/// The purchases among freshly detected rows that the watchlist should count. Only trades made
+/// during this session: an import backfills history the watchlist has already lived through, so
+/// it must not take units off a watchlist entry a second time.
+fn watchlist_bought_items(
+    entries: &[PortfolioTradeLogEntry],
+    session_started_at: Option<&OffsetDateTime>,
+) -> Vec<WatchlistBoughtItem> {
+    let Some(session_started_at) = session_started_at else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter(|entry| entry.order_type.trim().eq_ignore_ascii_case("buy"))
+        .filter(|entry| !entry.slug.trim().is_empty())
+        .filter(|entry| {
+            parse_timestamp(&entry.closed_at)
+                .map(|closed_at| closed_at >= *session_started_at)
+                .unwrap_or(false)
+        })
+        .map(|entry| WatchlistBoughtItem {
+            slug: entry.slug.trim().to_string(),
+            rank: entry.rank,
+            quantity: entry.quantity.max(1),
+            unit_price: entry.platinum.max(0),
+        })
+        .collect()
+}
 
 /// The discount needed to flag a listing scales with the item's value: cheap items must be
 /// discounted hard before they're worth a ping, while expensive items fire on a shallower
@@ -11306,7 +11364,7 @@ mod tests {
         PortfolioTradeLogEntry, StoredTradeLogRecord, TradeSetComponentRecord,
         TradeSetRootRecord,
         WfmProfileClosedOrder, WfmProfileClosedOrderItem, WfmProfileClosedOrderItemName,
-        WfmProfileStatisticsPayload,
+        WfmProfileStatisticsPayload, watchlist_bought_items, WatchlistBoughtItem,
     };
     use crate::market_observatory::CachedTradeHealthContext;
     use crate::settings::DiscordTradeNotificationItem;
@@ -12589,6 +12647,32 @@ mod tests {
             profit_formula: None,
             duplicate_risk: false,
         }
+    }
+
+    #[test]
+    fn the_watchlist_hears_of_purchases_made_this_session_only() {
+        let session = parse_timestamp("2026-12-12T10:00:00.000+00:00").unwrap();
+        let mut bought = log_entry("b-1", "wisp_prime_systems", "alecaframe", "2026-12-12T10:05:00.000+00:00");
+        bought.quantity = 2;
+        bought.rank = Some(0);
+        let mut sale = log_entry("s-1", "wisp_prime_chassis", "alecaframe", "2026-12-12T10:06:00.000+00:00");
+        sale.order_type = "sell".to_string();
+        let before = log_entry("b-0", "wisp_prime_neuroptics", "alecaframe", "2026-12-12T09:59:00.000+00:00");
+        let mut unnamed = log_entry("b-2", "", "alecaframe", "2026-12-12T10:07:00.000+00:00");
+        unnamed.slug = "  ".to_string();
+        let entries = vec![bought, sale, before, unnamed];
+
+        assert_eq!(
+            watchlist_bought_items(&entries, Some(&session)),
+            vec![WatchlistBoughtItem {
+                slug: "wisp_prime_systems".to_string(),
+                rank: Some(0),
+                quantity: 2,
+                unit_price: 7,
+            }]
+        );
+        // An import has no session start: its rows are history the watchlist already lived through.
+        assert!(watchlist_bought_items(&entries, None).is_empty());
     }
 
     /// One physical trade seen by both sources usually arrives in a SINGLE sync, so the two

@@ -53,9 +53,8 @@ export interface FarmPartRelic {
   refinement: RefinementKey;
   /** Per-run chance of this part at `refinement`, as a percentage. */
   chance: number;
-  /** Expected platinum / ducats from one run of this relic, every drop counted (`relicRunValue`). */
+  /** Expected platinum from one run of this relic, every drop counted (`relicRunValue`). */
   platPerRun: number | null;
-  ducatsPerRun: number | null;
 }
 
 /** A relic that drops the part, whether you hold it or not: what a 0-relic card lists. */
@@ -89,12 +88,11 @@ export interface FarmPart {
   /** The best `FarmPartRelic.platPerRun` among the relics you hold that drop it: what the Plat
    *  profit sort ranks by. A whole relic's run, not this part's share of it. */
   platPerRun: number | null;
-  /** The same for ducats (Most ducats). */
-  ducatsPerRun: number | null;
 }
 
-export type FarmPartSort = 'closest' | 'odds' | 'profit' | 'plat' | 'ducats';
-export const FARM_PART_SORTS: FarmPartSort[] = ['closest', 'odds', 'profit', 'plat', 'ducats'];
+/** Most ducats moved to the Ducats page's relic list (user, 2026-12-12). */
+export type FarmPartSort = 'closest' | 'odds' | 'profit' | 'plat';
+export const FARM_PART_SORTS: FarmPartSort[] = ['closest', 'odds', 'profit', 'plat'];
 
 function dropKeys(item: { itemKey: string | null; slug: string | null }): string[] {
   return [
@@ -270,7 +268,6 @@ export function buildFarmParts(
           runsForTarget: null,
           ducats: ducatsBySlug.get(state.component.slug) ?? null,
           platPerRun: null,
-          ducatsPerRun: null,
         });
       } else {
         existing.missingQuantity += state.missingQuantity;
@@ -317,7 +314,6 @@ export function buildFarmParts(
         refinement: best.refinement,
         chance: best.chance,
         platPerRun: relicRunValue(relic, owned, dropSellPrice),
-        ducatsPerRun: relicRunValue(relic, owned, (candidate) => ducatsBySlug.get(candidate.slug) ?? null),
       });
     }
   }
@@ -364,7 +360,6 @@ export function buildFarmParts(
       values.reduce<number | null>((best, value) =>
         value !== null && (best === null || value > best) ? value : best, null);
     part.platPerRun = bestOf(part.relics.map((line) => line.platPerRun));
-    part.ducatsPerRun = bestOf(part.relics.map((line) => line.ducatsPerRun));
   }
 
   return [...parts.values()];
@@ -382,7 +377,6 @@ export function sortFarmParts(parts: FarmPart[], sort: FarmPartSort): FarmPart[]
     if (sort === 'odds') primary = nullsLast(right.atLeastOne) - nullsLast(left.atLeastOne);
     if (sort === 'profit') primary = nullsLast(right.set.profit) - nullsLast(left.set.profit);
     if (sort === 'plat') primary = nullsLast(right.platPerRun) - nullsLast(left.platPerRun);
-    if (sort === 'ducats') primary = nullsLast(right.ducatsPerRun) - nullsLast(left.ducatsPerRun);
     // `-Infinity - -Infinity` is NaN: treat two unknowns as a tie.
     if (Number.isNaN(primary)) primary = 0;
     const fallback = closest(left, right);

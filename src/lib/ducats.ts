@@ -1,4 +1,4 @@
-import type { DucatBoard, DucatBoardPart, DucatBoardSet } from '../types';
+import type { DucatBoard, DucatBoardPart, DucatBoardRelicRefinement, DucatBoardSet } from '../types';
 
 /**
  * Scoring for the Ducats page (model v2, `.claude/design/ducats-inventory.md`). Two questions, one
@@ -255,6 +255,14 @@ function scoredLine(
   };
 }
 
+/** What a spare copy could sell for: alone, or as its share of the set. */
+function spareReadings(set: DucatBoardSet, part: DucatBoardPart): Array<[OwnedValueBasis, number | null]> {
+  return [
+    ['alone', part.sellPrice],
+    ['setShare', setShareEach(set, part)],
+  ];
+}
+
 const ACTION_ORDER: Record<OwnedAction, number> = { ducat: 0, keep: 1, unpriced: 2 };
 
 function compareLines(a: OwnedDucatLine, b: OwnedDucatLine): number {
@@ -320,10 +328,7 @@ export function buildOwnedGroup(
     }
     if (spares > 0) {
       lines.push(
-        scoredLine(`${part.itemKey}:spare`, 'part', part, spares, part.ducats, [
-          ['alone', part.sellPrice],
-          ['setShare', setShareEach(set, part)],
-        ], 'worthMore'),
+        scoredLine(`${part.itemKey}:spare`, 'part', part, spares, part.ducats, spareReadings(set, part), 'worthMore'),
       );
     }
   }
@@ -375,22 +380,30 @@ function compareGroups(a: OwnedDucatGroup, b: OwnedDucatGroup): number {
   );
 }
 
-export function buildOwnedDucatGroups(board: DucatBoard): OwnedDucatGroup[] {
-  // A part listed under more than one set belongs to the one that sells for most: the cautious
-  // home, since ducats cannot be turned back into a part. (No current prime part is shared.)
-  const home = new Map<string, { setKey: string; price: number }>();
+/**
+ * Each part's home set. A part listed under more than one set belongs to the one that sells for
+ * most: the cautious home, since ducats cannot be turned back into a part. (No current prime part
+ * is shared.)
+ */
+function partHomes(board: DucatBoard): Map<string, { set: DucatBoardSet; price: number }> {
+  const home = new Map<string, { set: DucatBoardSet; price: number }>();
   for (const set of board.sets) {
     const price = set.sellPrice ?? -1;
     for (const part of set.parts) {
       const current = home.get(part.itemKey);
       if (!current || price > current.price) {
-        home.set(part.itemKey, { setKey: set.itemKey, price });
+        home.set(part.itemKey, { set, price });
       }
     }
   }
+  return home;
+}
+
+export function buildOwnedDucatGroups(board: DucatBoard): OwnedDucatGroup[] {
+  const home = partHomes(board);
   const groups: OwnedDucatGroup[] = [];
   for (const set of board.sets) {
-    const group = buildOwnedGroup(set, (part) => home.get(part.itemKey)?.setKey === set.itemKey);
+    const group = buildOwnedGroup(set, (part) => home.get(part.itemKey)?.set.itemKey === set.itemKey);
     if (group) {
       groups.push(group);
     }
@@ -497,4 +510,78 @@ export function buildBuyDucatRows(board: DucatBoard): BuyDucatRow[] {
     }
   }
   return [...rows.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+}
+
+// ── Relics ──────────────────────────────────────────────────────────────────────────────────
+
+export interface RelicDucatRow {
+  key: string;
+  slug: string;
+  /** `Lith A1`. */
+  name: string;
+  refinement: DucatBoardRelicRefinement['refinement'];
+  /** Copies held at this refinement. */
+  count: number;
+  /** Expected ducats from one run, counting only drops worth ducating: Σ chance × ducats. */
+  ducatsPerRun: number;
+}
+
+/**
+ * Which relics you hold, at the refinement you hold them, crack into the most ducats.
+ *
+ * A drop counts only when it is worth ducating by Owned's own rule: a fresh copy is a spare, so
+ * its worth is the best of selling it alone or its set share, net of the trade, and it needs 5+
+ * ducats per plat. An expensive drop counts 0 (you would sell it), an unpriced one too (no way to
+ * tell it is cheap), and so does anything Baro does not take (Forma). Then, per refinement held,
+ * `Σ chance × ducats`, so drop chance weighs every part.
+ *
+ * One row per relic and refinement: 1 Radiant and 17 Intact of one relic are two rows, because
+ * they run at different odds. Rows that would yield nothing are left out. Best first.
+ */
+export function buildRelicDucatRows(board: DucatBoard): RelicDucatRow[] {
+  if (!board.relics) {
+    return [];
+  }
+  const homes = partHomes(board);
+  const ducatsBySlug = new Map<string, number>();
+  for (const set of board.sets) {
+    for (const part of set.parts) {
+      if (part.ducats === null || homes.get(part.itemKey)?.set !== set) {
+        continue;
+      }
+      let worth: number | null = null;
+      for (const [, raw] of spareReadings(set, part)) {
+        if (raw !== null && Number.isFinite(raw)) {
+          worth = Math.max(worth ?? 0, netOfTrade(raw));
+        }
+      }
+      if (worth !== null && part.ducats / worth >= DUCAT_FAIR_RATIO) {
+        ducatsBySlug.set(part.slug, part.ducats);
+      }
+    }
+  }
+
+  const rows: RelicDucatRow[] = [];
+  for (const relic of board.relics) {
+    for (const held of relic.refinements) {
+      let perRun = 0;
+      for (const reward of held.rewards) {
+        perRun += (reward.chance / 100) * (ducatsBySlug.get(reward.slug) ?? 0);
+      }
+      if (perRun <= 0 || held.count <= 0) {
+        continue;
+      }
+      rows.push({
+        key: `${relic.slug}:${held.refinement}`,
+        slug: relic.slug,
+        name: relic.name,
+        refinement: held.refinement,
+        count: held.count,
+        ducatsPerRun: Math.round(perRun * 10) / 10,
+      });
+    }
+  }
+  return rows.sort(
+    (a, b) => b.ducatsPerRun - a.ducatsPerRun || b.count - a.count || a.name.localeCompare(b.name),
+  );
 }

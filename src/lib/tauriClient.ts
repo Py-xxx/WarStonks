@@ -5,6 +5,7 @@
 
 import { wfmLangCode, type AppLanguage } from './language';
 import type {
+  WatchlistBoughtItem,
   ArbitrageScannerProgress,
   ArbitrageScannerSetEntry,
   ArbitrageScannerState,
@@ -25,6 +26,7 @@ import type {
   ItemAnalysisResponse,
   ItemAnalyticsResponse,
   ItemDetailSummary,
+  ItemEventRecord,
   MarketSnapshot,
   MarketTrackingSource,
   MarketVariant,
@@ -281,6 +283,21 @@ export async function subscribeToTradeDetected(
   return listen<TradeDetectedEvent>('wfm-trade-detected', (event) => {
     if (event.payload) {
       onDetected(event.payload);
+    }
+  });
+}
+
+/** What a detected purchase brought in, sent once its buy order has been settled. */
+export async function subscribeToWatchlistBought(
+  onBought: (items: WatchlistBoughtItem[]) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) {
+    return () => undefined;
+  }
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<WatchlistBoughtItem[]>('wfm-watchlist-bought', (event) => {
+    if (Array.isArray(event.payload) && event.payload.length > 0) {
+      onBought(event.payload);
     }
   });
 }
@@ -1104,6 +1121,11 @@ export async function getItemAnalytics(
     bucketSizeKey,
     force,
   });
+}
+
+/** Past and current world events that touched this item (local history, no request). */
+export async function getItemEventHistory(slug: string): Promise<ItemEventRecord[]> {
+  return invoke<ItemEventRecord[]>('get_item_event_history', { slug });
 }
 
 export async function getItemDetailSummary(

@@ -62,8 +62,8 @@ const ARBITRAGE_SCANNER_STALE_MINUTES: i64 = 2;
 const ARBITRAGE_SCANNER_HEARTBEAT_SECONDS: u64 = 3;
 // Bump whenever the entry/exit zone or pricing math changes so cached analytics
 // recompute instead of serving values from the old formula. v6: recency/volume-weighted
-// zone anchors + regime guard.
-const ANALYTICS_CACHE_VERSION: i64 = 8;
+// zone anchors + regime guard. v9: `warmup_points` for Market › Charts' indicators.
+const ANALYTICS_CACHE_VERSION: i64 = 9;
 /// Version of the rules in `build_action_card`, stored on every `recommendation_outcomes` row so
 /// the track record only grades suggestions the current rules made. 1 = zone, book and confidence
 /// only. 2 = plus the risk, edge and liquidity vetoes (layout pass 2026-12, which folded the
@@ -433,6 +433,12 @@ pub struct ItemAnalyticsResponse {
     pub source_stats_fetched_at: Option<String>,
     pub current_snapshot: Option<MarketSnapshot>,
     pub chart_points: Vec<AnalyticsChartPoint>,
+    /// Up to `INDICATOR_WARMUP_BUCKETS` buckets just before the range, from the statistics already
+    /// loaded for it, so Market › Charts can start a 20-bucket indicator at the range's left edge.
+    /// Empty for 48h and 90d (their statistics hold nothing older). `default`: analytics cached
+    /// before this field existed still parse.
+    #[serde(default)]
+    pub warmup_points: Vec<AnalyticsChartPoint>,
     pub entry_exit_zone_overview: EntryExitZoneOverview,
     pub orderbook_pressure: OrderbookPressureSummary,
     pub trend_quality_breakdown: TrendQualityBreakdown,
@@ -1441,6 +1447,7 @@ pub(crate) fn initialize_market_observatory_schema(connection: &Connection) -> R
     crate::price_history::ensure_schema(connection)?;
     ensure_outcome_rule_version_column(connection)?;
     crate::hourly_trade_history::ensure_schema(connection)?;
+    crate::event_history::ensure_schema(connection)?;
 
     Ok(())
 }
@@ -4631,14 +4638,42 @@ fn resample_rows(
     bucket_size_key: AnalyticsBucketSizeKey,
 ) -> Vec<AnalyticsChartPoint> {
     let cutoff = now_utc() - domain_key.lookback();
+    resample_rows_between(rows, live_buy_rows, cutoff, None, bucket_size_key)
+}
+
+/// Buckets of indicator warm-up Market › Charts asks for: MACD's 26 + 9 − 1, the longest.
+const INDICATOR_WARMUP_BUCKETS: i32 = 34;
+
+/// The buckets just before the range, for indicator warm-up (see `warmup_points`). Only whole
+/// buckets that end before the range's first bucket starts, so none of them is drawn twice.
+fn resample_warmup_rows(
+    rows: &[InternalStatsRow],
+    live_buy_rows: &[InternalStatsRow],
+    domain_key: AnalyticsDomainKey,
+    bucket_size_key: AnalyticsBucketSizeKey,
+) -> Vec<AnalyticsChartPoint> {
+    let range_start = now_utc() - domain_key.lookback();
+    let first_visible_bucket = floor_timestamp(range_start, bucket_size_key);
+    let from = first_visible_bucket - bucket_size_key.duration() * INDICATOR_WARMUP_BUCKETS;
+    resample_rows_between(rows, live_buy_rows, from, Some(first_visible_bucket), bucket_size_key)
+}
+
+fn resample_rows_between(
+    rows: &[InternalStatsRow],
+    live_buy_rows: &[InternalStatsRow],
+    cutoff: OffsetDateTime,
+    until: Option<OffsetDateTime>,
+    bucket_size_key: AnalyticsBucketSizeKey,
+) -> Vec<AnalyticsChartPoint> {
+    let in_window = |row: &&InternalStatsRow| row.bucket_at >= cutoff && until.map_or(true, |end| row.bucket_at < end);
     let filtered_rows = rows
         .iter()
-        .filter(|row| row.bucket_at >= cutoff)
+        .filter(in_window)
         .cloned()
         .collect::<Vec<_>>();
     let filtered_live_buy = live_buy_rows
         .iter()
-        .filter(|row| row.bucket_at >= cutoff)
+        .filter(in_window)
         .cloned()
         .collect::<Vec<_>>();
 
@@ -10920,6 +10955,16 @@ fn build_item_analytics_with_context(
     } else {
         Vec::new()
     };
+    let warmup_points = if chart_detail == ChartDetail::Full {
+        resample_warmup_rows(
+            &chart_closed_rows,
+            &chart_live_buy_rows,
+            analytics_domain_key,
+            analytics_bucket_size_key,
+        )
+    } else {
+        Vec::new()
+    };
     perf.mark("chart-points");
 
     let recent_snapshots = recent_snapshots(&connection, &item_key, &variant_key, &seller_mode, 12)?;
@@ -10955,6 +11000,7 @@ fn build_item_analytics_with_context(
         source_stats_fetched_at: latest_stats_fetched_at,
         current_snapshot: Some(snapshot.clone()),
         chart_points,
+        warmup_points,
         entry_exit_zone_overview: zone_overview,
         orderbook_pressure,
         trend_quality_breakdown,
@@ -13484,6 +13530,54 @@ mod tests {
             donch_top: None,
             donch_bot: None,
         }
+    }
+
+    #[test]
+    fn warmup_buckets_end_where_the_range_begins() {
+        // 60 daily rows ending today: a 30-day chart has ~30 older days to warm up from.
+        let today = super::floor_timestamp(super::now_utc(), AnalyticsBucketSizeKey::TwentyFourHours);
+        let rows: Vec<InternalStatsRow> = (0..60)
+            .map(|day| {
+                let at = (today - time::Duration::days(day))
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .unwrap();
+                stats_row(&at, 2.0, Some(50.0))
+            })
+            .collect();
+        let visible = super::resample_rows(
+            &rows,
+            &[],
+            super::AnalyticsDomainKey::ThirtyDays,
+            AnalyticsBucketSizeKey::TwentyFourHours,
+        );
+        let warmup = super::resample_warmup_rows(
+            &rows,
+            &[],
+            super::AnalyticsDomainKey::ThirtyDays,
+            AnalyticsBucketSizeKey::TwentyFourHours,
+        );
+        assert!(!warmup.is_empty() && warmup.len() <= super::INDICATOR_WARMUP_BUCKETS as usize);
+        let first_visible = visible.first().unwrap().bucket_at.clone();
+        assert!(
+            warmup.iter().all(|point| point.bucket_at < first_visible),
+            "no warm-up bucket is also a visible one"
+        );
+        // 48h statistics hold nothing older than the range: no warm-up, never invented.
+        let hourly: Vec<InternalStatsRow> = (0..48)
+            .map(|hour| {
+                let at = (super::now_utc() - time::Duration::hours(hour))
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .unwrap();
+                stats_row(&at, 1.0, Some(50.0))
+            })
+            .collect();
+        assert!(super::resample_warmup_rows(
+            &hourly,
+            &[],
+            super::AnalyticsDomainKey::FortyEightHours,
+            AnalyticsBucketSizeKey::OneHour,
+        )
+        .is_empty());
     }
 
     #[test]

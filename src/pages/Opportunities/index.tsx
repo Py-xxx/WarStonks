@@ -1399,7 +1399,7 @@ export function InventoryPage() {
         rows.filter((part) => part.relics.length === 0),
         // Odds and the per-run sorts mean nothing without relics: those rows keep the
         // closest-first order.
-        farmNowSort === 'odds' || farmNowSort === 'plat' || farmNowSort === 'ducats'
+        farmNowSort === 'odds' || farmNowSort === 'plat'
           ? 'closest'
           : farmNowSort,
       ),

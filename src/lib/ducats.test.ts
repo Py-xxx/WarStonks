@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   buildBuyDucatRows,
   buildOwnedDucatGroups,
+  buildRelicDucatRows,
   completeSetCount,
   depthFactor,
   ducatBand,
@@ -109,7 +110,7 @@ function wispSet(
 }
 
 function board(...sets: DucatBoardSet[]): DucatBoard {
-  return { computedAt: '2026-12-11T00:00:00Z', sets };
+  return { computedAt: '2026-12-11T00:00:00Z', sets, relics: null };
 }
 
 function onlyGroup(set: DucatBoardSet): OwnedDucatGroup {
@@ -375,4 +376,57 @@ test('parts shared by two sets appear once in the buy list', () => {
   const a: DucatBoardSet = { ...frameSet(), itemKey: 'a', buyPrice: null, parts: [shared] };
   const b: DucatBoardSet = { ...frameSet(), itemKey: 'b', buyPrice: null, parts: [shared] };
   assert.equal(buildBuyDucatRows(board(a, b)).length, 1);
+});
+
+// ── Relics ──────────────────────────────────────────────────────────────────────────────────
+
+test('relics: ducats per run count drop chance, and only drops worth ducating', () => {
+  const relics: DucatBoard['relics'] = [
+    {
+      slug: 'lith_a1_relic',
+      name: 'Lith A1',
+      refinements: [
+        {
+          refinement: 'intact',
+          count: 17,
+          rewards: [
+            { slug: 'receiver', chance: 25.33 }, // Braton receiver: 45 ducats for ~2p net
+            { slug: 'wisp-set:bp', chance: 2 }, // 100 ducats, but sells for 39p: you would sell it
+            { slug: 'forma_blueprint', chance: 25.33 }, // Baro does not take it
+          ],
+        },
+        {
+          refinement: 'radiant',
+          count: 1,
+          rewards: [
+            { slug: 'receiver', chance: 16.67 },
+            { slug: 'wisp-set:bp', chance: 10 },
+          ],
+        },
+      ],
+    },
+    {
+      slug: 'meso_b2_relic',
+      name: 'Meso B2',
+      refinements: [{ refinement: 'intact', count: 3, rewards: [{ slug: 'wisp-set:neuro', chance: 11 }] }],
+    },
+    {
+      slug: 'neo_c3_relic',
+      name: 'Neo C3',
+      refinements: [{ refinement: 'intact', count: 5, rewards: [{ slug: 'wisp-set:bp', chance: 25.33 }] }],
+    },
+  ];
+  const rows = buildRelicDucatRows({ ...board(bratonSet(), wispSet()), relics });
+  assert.deepEqual(
+    rows.map((row) => [row.key, row.count, row.ducatsPerRun]),
+    [
+      ['lith_a1_relic:intact', 17, 11.4], // 25.33% × 45
+      ['lith_a1_relic:radiant', 1, 7.5], // 16.67% × 45; the 10% Wisp blueprint adds nothing
+      ['meso_b2_relic:intact', 3, 5], // 11% × 45
+    ],
+  );
+});
+
+test('relics: none until the relic inventory has synced', () => {
+  assert.deepEqual(buildRelicDucatRows(board(bratonSet())), []);
 });

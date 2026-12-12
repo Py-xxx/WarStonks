@@ -78,7 +78,6 @@ const SORT_LABEL: Record<FarmPartSort, TranslationKey> = {
   odds: 'farm.sortOdds',
   profit: 'farm.sortProfit',
   plat: 'farm.sortPlat',
-  ducats: 'farm.sortDucats',
 };
 
 /** The card's big figure follows the sort where the sort has a figure of its own; otherwise it
@@ -88,13 +87,6 @@ function cardFigure(
   sort: FarmPartSort,
   t: ReturnType<typeof useTranslation>['t'],
 ): { label: string; value: string; tone: 'neutral' | 'green' | 'red' } {
-  if (sort === 'ducats') {
-    return {
-      label: t('farm.ducatsPerRun'),
-      value: part.ducatsPerRun === null ? '—' : part.ducatsPerRun.toFixed(1),
-      tone: 'neutral',
-    };
-  }
   if (sort === 'plat') {
     return {
       label: t('farm.platPerRun'),
@@ -501,7 +493,8 @@ export function FarmNow(props: FarmNowProps) {
               role="combobox"
               aria-expanded={props.suggestOpen && props.suggestions.length > 0}
               aria-autocomplete="list"
-              className="h-8 pl-7"
+              // The browser's own clear button would stack on top of ours; ours is the one kept.
+              className="h-8 pl-7 [&::-webkit-search-cancel-button]:hidden"
               placeholder={t('farm.searchParts')}
               value={props.search}
               spellCheck={false}

@@ -101,6 +101,7 @@ import {
   selectPreferredWatchlistOrder,
 } from '../lib/watchlist';
 import {
+  applyWatchlistBuys,
   buildTradeBuyOrderVariantKey,
   indexTradeBuyOrdersByVariant,
 } from '../lib/watchlistTradeSync';
@@ -158,7 +159,6 @@ import type {
   ItemAnalysisResponse,
   MarketVariant,
   TradeOverview,
-  TradeDetectedBuy,
   WalletSnapshot,
   AlecaframeInventory,
   WfmAutocompleteItem,
@@ -167,6 +167,7 @@ import type {
   FarmingSessionRun,
   WfmTopSellOrder,
   NotificationSettings,
+  WatchlistBoughtItem,
 } from '../types';
 import {
   fireAlertNotification,
@@ -176,6 +177,12 @@ import {
 import { loadAutoScanEnabled, saveAutoScanEnabled } from '../lib/autoScan';
 import { type AppLanguage, loadLanguage, saveLanguage, wfmLangCode, wfstatLangCode } from '../lib/language';
 import { englishNameKey } from '../lib/itemNames';
+import {
+  CHART_SETTINGS_STORAGE_KEY,
+  parseChartSettings,
+  serializeChartSettings,
+  type ChartSettings,
+} from '../lib/chartSettings';
 import { tActive, tUserMessage } from '../i18n';
 import { buildFarmingRelic, parseRelicTierCode, rankByTargetOdds } from '../lib/farmingSession';
 import {
@@ -481,6 +488,23 @@ function writePersistedWatchlistState(
   }
 }
 
+/** Market › Charts: what the chart draws and your presets, the same for every item. */
+function readPersistedChartSettings(): ChartSettings {
+  try {
+    return parseChartSettings(window.localStorage.getItem(CHART_SETTINGS_STORAGE_KEY));
+  } catch {
+    return parseChartSettings(null);
+  }
+}
+
+function writePersistedChartSettings(settings: ChartSettings): void {
+  try {
+    window.localStorage.setItem(CHART_SETTINGS_STORAGE_KEY, serializeChartSettings(settings));
+  } catch (error) {
+    console.error('[charts] failed to persist chart settings', error);
+  }
+}
+
 const RECENT_ITEMS_STORAGE_KEY = 'warstonks.recentItems.v1';
 const RECENT_ITEMS_LIMIT = 8;
 
@@ -515,6 +539,27 @@ function writePersistedRecentItems(items: WfmAutocompleteItem[]): void {
  */
 const WATCHLIST_QUANTITY_SYNC_DELAY_MS = 3_000;
 const watchlistQuantitySyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** `slug:variantKey` of watchlist entries a purchase fulfilled, with when that stops mattering. */
+const watchlistBoughtOut = new Map<string, number>();
+/** Long enough for any overview already in flight when the order was settled to land. */
+const WATCHLIST_BOUGHT_OUT_MS = 2 * 60 * 1000;
+
+function noteWatchlistBoughtOut(key: string) {
+  watchlistBoughtOut.set(key, Date.now() + WATCHLIST_BOUGHT_OUT_MS);
+}
+
+function wasWatchlistBoughtOut(key: string): boolean {
+  const until = watchlistBoughtOut.get(key);
+  if (until === undefined) {
+    return false;
+  }
+  if (until <= Date.now()) {
+    watchlistBoughtOut.delete(key);
+    return false;
+  }
+  return true;
+}
 
 const FARMING_SESSION_STORAGE_KEY = 'warstonks.farmingSession.v1';
 
@@ -1289,6 +1334,11 @@ function mergeWatchlistWithTradeBuyOrders(
 
   for (const order of buyOrders) {
     const variantKey = buildTradeBuyOrderVariantKey(order.rank);
+    // A watchlist entry just fulfilled by a purchase must not come back from an overview fetched
+    // before its buy order was settled.
+    if (wasWatchlistBoughtOut(`${order.slug}:${variantKey}`)) {
+      continue;
+    }
     const existingIndex = nextWatchlist.findIndex(
       (item) => item.slug === order.slug && item.variantKey === variantKey,
     );
@@ -1629,6 +1679,9 @@ interface AppStore {
   navigationBack: NavigationSnapshot | null;
   goBack: () => void;
   recentItems: WfmAutocompleteItem[];
+  chartSettings: ChartSettings;
+  /** Applies `update` to the chart settings and saves the result. */
+  updateChartSettings: (update: (current: ChartSettings) => ChartSettings) => void;
   toasts: AppToast[];
   pushToast: (message: string, tone?: AppToast['tone']) => void;
   dismissToast: (id: string) => void;
@@ -1817,7 +1870,9 @@ interface AppStore {
     price: number,
     quantity?: number,
   ) => Promise<{ confirmationMessage: string }>;
-  handleDetectedTradeBuys: (buys: TradeDetectedBuy[]) => Promise<void>;
+  /** A detected purchase (`wfm-watchlist-bought`): lowers what the watchlist still wants, and
+   *  drops entries it covers in full. Local only; the backend has already settled the order. */
+  applyDetectedWatchlistBuys: (buys: WatchlistBoughtItem[]) => void;
   dismissAlert: (id: string) => void;
   clearAllAlerts: () => void;
   markAlertNoResponse: (id: string) => void;
@@ -1993,6 +2048,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   navigationBack: null,
   recentItems: readPersistedRecentItems(),
+  chartSettings: readPersistedChartSettings(),
+  updateChartSettings: (update) => {
+    const next = update(get().chartSettings);
+    if (next === get().chartSettings) return;
+    set({ chartSettings: next });
+    writePersistedChartSettings(next);
+  },
   toasts: [],
   underpricedListings: [],
   underpricedAlert: null,
@@ -3800,33 +3862,32 @@ export const useAppStore = create<AppStore>((set, get) => ({
       throw new Error(formatHomeErrorMessage('watchlist-mark-bought', error));
     }
   },
-  handleDetectedTradeBuys: async (buys) => {
+  applyDetectedWatchlistBuys: (buys) => {
     if (!buys.length) {
       return;
     }
-
-    const processed = new Set<string>();
-    for (const buy of buys) {
-      const latestState = get();
-      const pricePerUnit = Math.max(1, Math.round(buy.platinum / Math.max(1, buy.quantity)));
-      const matches = latestState.watchlist.filter((entry) => {
-        if (entry.slug !== buy.slug) {
-          return false;
-        }
-        return deriveVariantRankFromKey(entry.variantKey) === buy.rank;
-      });
-
-      for (const match of matches) {
-        if (processed.has(match.id)) {
-          continue;
-        }
-        try {
-          await get().markWatchlistItemBought(match.id, pricePerUnit);
-          processed.add(match.id);
-        } catch (error) {
-          console.error('[watchlist] failed to auto-handle detected buy', error);
-        }
+    const outcome = applyWatchlistBuys(get().watchlist, buys);
+    if (!outcome.changed) {
+      return;
+    }
+    const fulfilled = new Set(outcome.fulfilledIds);
+    for (const item of outcome.watchlist) {
+      if (fulfilled.has(item.id)) {
+        noteWatchlistBoughtOut(`${item.slug}:${item.variantKey}`);
       }
+    }
+    // Unlink fulfilled entries first: `removeWatchlistItem` closes a linked buy order, and the
+    // backend has already settled this one. Closing it again would fail or, worse, close a newer
+    // order for the same item.
+    const nextWatchlist = outcome.watchlist.map((item) =>
+      fulfilled.has(item.id) && item.linkedBuyOrderId ? { ...item, linkedBuyOrderId: null } : item,
+    );
+    set((state) => {
+      writePersistedWatchlistState(nextWatchlist, state.selectedWatchlistId);
+      return { watchlist: nextWatchlist };
+    });
+    for (const id of outcome.fulfilledIds) {
+      get().removeWatchlistItem(id);
     }
   },
   dismissAlert: (id) =>

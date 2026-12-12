@@ -187,17 +187,11 @@ test('plat and ducats per run rank relics: every drop, averaged over the copies 
   const bySlug = new Map(parts.map((part) => [part.component.slug, part]));
   assert.equal(bySlug.get('a')?.platPerRun, 2.2);
   assert.equal(bySlug.get('b')?.platPerRun, 4);
-  // Ducats: Intact 10% × 45 + 50% × 15 = 12, Exceptional 20% × 45 + 40% × 15 = 15,
-  // (3 × 12 + 15) / 4 = 12.75 → 12.8. b: 10% × 100 = 10. The two sorts disagree.
-  assert.equal(bySlug.get('a')?.ducatsPerRun, 12.8);
-  assert.equal(bySlug.get('b')?.ducatsPerRun, 10);
   // No relic you hold drops c: nothing to run, so nothing per run and no catalog ducats.
   assert.equal(bySlug.get('c')?.platPerRun, null);
-  assert.equal(bySlug.get('c')?.ducatsPerRun, null);
   assert.equal(bySlug.get('c')?.ducats, null);
 
   assert.deepEqual(sortFarmParts(parts, 'plat').map((p) => p.component.slug), ['b', 'a', 'c']);
-  assert.deepEqual(sortFarmParts(parts, 'ducats').map((p) => p.component.slug), ['a', 'b', 'c']);
 });
 
 test('a relic held at two refinements lists each, never the total at the best one', () => {

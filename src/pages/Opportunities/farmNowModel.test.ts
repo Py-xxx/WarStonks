@@ -42,12 +42,11 @@ test('relic counts are unknown only when they never loaded or failed', () => {
   assert.equal(relicCountsKnown({ kind: 'ready' }), true);
 });
 
-test('plat and ducats sorts put the relic worth the most per run first; other sorts keep chance order', () => {
-  const line = (label: string, chance: number, plat: number | null, ducats: number | null) =>
-    ({ label, chance, platPerRun: plat, ducatsPerRun: ducats }) as FarmPartRelic;
+test('the plat sort puts the relic worth the most per run first; other sorts keep chance order', () => {
+  const line = (label: string, chance: number, plat: number | null) =>
+    ({ label, chance, platPerRun: plat }) as FarmPartRelic;
   // Built in chance order, as buildFarmParts leaves them.
-  const lines = [line('A', 20, 1.5, 30), line('B', 10, 6, 12), line('C', 5, null, null)];
+  const lines = [line('A', 20, 1.5), line('B', 10, 6), line('C', 5, null)];
   assert.deepEqual(orderRelicLines(lines, 'plat').map((l) => l.label), ['B', 'A', 'C']);
-  assert.deepEqual(orderRelicLines(lines, 'ducats').map((l) => l.label), ['A', 'B', 'C']);
   assert.deepEqual(orderRelicLines(lines, 'odds').map((l) => l.label), ['A', 'B', 'C']);
 });

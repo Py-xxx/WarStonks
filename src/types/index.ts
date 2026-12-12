@@ -420,11 +420,12 @@ export interface DetectedTradeOutcome {
   lastUpdatedAt: string | null;
 }
 
-export interface TradeDetectedBuy {
+/** One item a detected purchase brought in (`wfm-watchlist-bought`). */
+export interface WatchlistBoughtItem {
   slug: string;
   rank: number | null;
   quantity: number;
-  platinum: number;
+  unitPrice: number;
 }
 
 export interface WfstatEventRewardCountedItem {
@@ -1142,6 +1143,8 @@ export interface ItemAnalyticsResponse {
   sourceStatsFetchedAt: string | null;
   currentSnapshot: MarketSnapshot | null;
   chartPoints: AnalyticsChartPoint[];
+  /** Buckets just before the range, for indicator warm-up; empty for 48h and 90d. */
+  warmupPoints?: AnalyticsChartPoint[];
   entryExitZoneOverview: EntryExitZoneOverview;
   orderbookPressure: OrderbookPressureSummary;
   trendQualityBreakdown: TrendQualityBreakdown;
@@ -1854,7 +1857,39 @@ export interface DucatBoardSet {
   parts: DucatBoardPart[];
 }
 
+export interface DucatBoardRelicReward {
+  /** Warframe.Market slug of the drop. */
+  slug: string;
+  /** Per-run chance at this refinement, as a percentage. */
+  chance: number;
+}
+
+export interface DucatBoardRelicRefinement {
+  refinement: 'intact' | 'exceptional' | 'flawless' | 'radiant';
+  /** Copies held at this refinement; never 0. */
+  count: number;
+  rewards: DucatBoardRelicReward[];
+}
+
+/** A relic you hold, with the reward table of each refinement you hold it at. */
+export interface DucatBoardRelic {
+  /** `lith_a1_relic`. */
+  slug: string;
+  /** `Lith A1`. */
+  name: string;
+  refinements: DucatBoardRelicRefinement[];
+}
+
 export interface DucatBoard {
   computedAt: string;
   sets: DucatBoardSet[];
+  /** The relics you hold; null when the relic inventory has never been synced. */
+  relics: DucatBoardRelic[] | null;
+}
+
+/** A world event that touched an item, as `event_history.rs` remembers it (Market › Charts). */
+export interface ItemEventRecord {
+  kind: 'baro' | 'primeResurgence' | string;
+  startedAt: string;
+  endedAt: string | null;
 }

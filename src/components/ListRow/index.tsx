@@ -117,9 +117,14 @@ export function DetailGroup({
  * simply omits `aside`, and the chevron closes up against the head.
  *
  * Both the head and the chevron toggle, so the row stays operable from the keyboard either way.
+ *
+ * **Static** (no `onToggle`, Ducats 2026-12-12): no chevron, no button, and the body always shows,
+ * at a tighter padding. For rows whose detail is the point (a set's parts, each marked ducat or
+ * keep) or rows with nothing to open; a row that hides its detail behind a click it always needs
+ * is just a slower list.
  */
 export function ListRow({
-  expanded,
+  expanded = false,
   onToggle,
   head,
   aside,
@@ -127,16 +132,17 @@ export function ListRow({
   tone,
   children,
 }: {
-  expanded: boolean;
-  onToggle: () => void;
+  expanded?: boolean;
+  /** Omit for a static row. */
+  onToggle?: () => void;
   head: React.ReactNode;
   aside?: React.ReactNode;
   /** `aria-label` for the chevron. The head button is labelled by its own contents. */
-  toggleLabel: string;
+  toggleLabel?: string;
   /** A left edge in an accent, for rows that carry a status worth seeing before you read them.
    *  `red` arrived with the Ducats page, whose rows carry a three-way verdict. */
   tone?: 'green' | 'amber' | 'red';
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   const toneClass =
     tone === 'green'
@@ -146,6 +152,20 @@ export function ListRow({
         : tone === 'red'
           ? 'border-l-[3px] border-l-accent-red'
           : '';
+
+  if (!onToggle) {
+    return (
+      <article className={`overflow-hidden rounded-lg border border-line bg-bg-elevated ${toneClass}`}>
+        <div className="flex min-w-0 items-center gap-3 px-3 py-2">
+          {head}
+          {aside ? <div className="flex shrink-0 items-center">{aside}</div> : null}
+        </div>
+        {children ? (
+          <div className="flex flex-col gap-1 border-t border-line px-3 py-2">{children}</div>
+        ) : null}
+      </article>
+    );
+  }
 
   return (
     <article

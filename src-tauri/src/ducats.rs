@@ -15,6 +15,8 @@
 //!   (count × chance at each refinement), from `owned_relic_inventory_cache` and the catalog's
 //!   relic reward tables. The scoring uses it to decide whether a part you are building a set
 //!   with can be replaced by cracking, or should be kept.
+//! - **Held relics**: each relic you hold, per refinement held, with that refinement's reward
+//!   table, for the "relics for ducats" list (`buildRelicDucatRows` scores it).
 //!
 //! The scoring (set-aware owned valuation, ducats per plat, colour bands) lives in
 //! `src/lib/ducats.ts`, where it is pure and tested, and where the bands can change without a
@@ -68,11 +70,43 @@ pub struct DucatBoardSet {
     pub parts: Vec<DucatBoardPart>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DucatBoardRelicReward {
+    /// Warframe.Market slug of the drop.
+    pub slug: String,
+    /// Per-run chance at this refinement, as a percent.
+    pub chance: f64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DucatBoardRelicRefinement {
+    /// `intact` / `exceptional` / `flawless` / `radiant`.
+    pub refinement: String,
+    /// Copies held at this refinement; never 0.
+    pub count: i64,
+    pub rewards: Vec<DucatBoardRelicReward>,
+}
+
+/// A relic you hold, with the reward table of each refinement you hold it at.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DucatBoardRelic {
+    /// `lith_a1_relic`.
+    pub slug: String,
+    /// `Lith A1`.
+    pub name: String,
+    pub refinements: Vec<DucatBoardRelicRefinement>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DucatBoard {
     pub computed_at: String,
     pub sets: Vec<DucatBoardSet>,
+    /// The relics you hold; `None` when the relic inventory has never been synced.
+    pub relics: Option<Vec<DucatBoardRelic>>,
 }
 
 struct CatalogPart {
@@ -163,13 +197,13 @@ fn load_owned(observatory: &Connection) -> Result<HashMap<String, i64>> {
     Ok(owned)
 }
 
-/// Expected copies per reward slug from the relics you hold: for each relic, the count at each
-/// refinement × the reward's chance there. `None` when the relic inventory has never been synced
-/// (no meta row): the board must not read "never synced" as "holds no relics".
-fn load_relic_copies(
+/// The relics you hold, one entry per relic, each refinement you hold with its reward table.
+/// `None` when the relic inventory has never been synced (no meta row): the board must not read
+/// "never synced" as "holds no relics". A relic the catalog cannot place is left out.
+fn load_held_relics(
     catalog: &Connection,
     observatory: &Connection,
-) -> Result<Option<HashMap<String, f64>>> {
+) -> Result<Option<Vec<DucatBoardRelic>>> {
     let synced: Option<String> = observatory
         .query_row(
             "SELECT updated_at FROM owned_relic_inventory_meta
@@ -185,7 +219,7 @@ fn load_relic_copies(
         "SELECT relic_tier, relic_code, intact_count, exceptional_count, flawless_count, radiant_count
          FROM owned_relic_inventory_cache",
     )?;
-    let relics = statement
+    let rows = statement
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -200,11 +234,14 @@ fn load_relic_copies(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
-    let mut copies = HashMap::<String, f64>::new();
-    for (tier, code, counts) in relics {
+    let mut relics = Vec::new();
+    for (tier, code, counts) in rows {
         if counts.iter().all(|(_, count)| *count == 0) {
             continue;
         }
+        let tier_label = title_case(tier.trim());
+        let code_label = code.trim().to_ascii_uppercase();
+        let name = format!("{tier_label} {code_label}");
         // Same lookup the relic inventory uses: "Lith A1 Relic" within its tier.
         let relic_key: Option<String> = catalog
             .query_row(
@@ -218,40 +255,84 @@ fn load_relic_copies(
         let Some(relic_key) = relic_key else {
             continue;
         };
+        let mut refinements = Vec::new();
         for (refinement, raw_json) in item_catalog_v2::load_relic_variant_raw_json(catalog, &relic_key)? {
             let refinement = refinement.trim().to_ascii_lowercase();
             let held = counts
                 .iter()
-                .find(|(name, _)| *name == refinement)
+                .find(|(key, _)| *key == refinement)
                 .map(|(_, count)| *count)
                 .unwrap_or(0);
             if held == 0 {
                 continue;
             }
-            add_reward_copies(&mut copies, &raw_json, held);
+            refinements.push(DucatBoardRelicRefinement {
+                refinement,
+                count: held,
+                rewards: parse_rewards(&raw_json),
+            });
         }
+        if refinements.is_empty() {
+            continue;
+        }
+        relics.push(DucatBoardRelic {
+            slug: format!(
+                "{}_{}_relic",
+                tier.trim().to_ascii_lowercase(),
+                code.trim().to_ascii_lowercase()
+            ),
+            name,
+            refinements,
+        });
     }
-    Ok(Some(copies))
+    Ok(Some(relics))
 }
 
-/// Adds `held × chance` for every reward in one relic variant's raw JSON. Chances are percents.
-fn add_reward_copies(copies: &mut HashMap<String, f64>, raw_json: &str, held: i64) {
+fn title_case(value: &str) -> String {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars.flat_map(char::to_lowercase)).collect(),
+        None => String::new(),
+    }
+}
+
+/// Every reward in one relic variant's raw JSON that names a Warframe.Market item, with its
+/// chance as a percent.
+fn parse_rewards(raw_json: &str) -> Vec<DucatBoardRelicReward> {
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(raw_json) else {
-        return;
+        return Vec::new();
     };
     let Some(rewards) = payload.get("rewards").and_then(|value| value.as_array()) else {
-        return;
+        return Vec::new();
     };
-    for reward in rewards {
-        let slug = reward
-            .pointer("/item/warframeMarket/urlName")
-            .and_then(|value| value.as_str());
-        let chance = reward.get("chance").and_then(|value| value.as_f64());
-        if let (Some(slug), Some(chance)) = (slug, chance) {
-            *copies.entry(slug.to_string()).or_insert(0.0) +=
-                held as f64 * (chance / 100.0).clamp(0.0, 1.0);
+    rewards
+        .iter()
+        .filter_map(|reward| {
+            let slug = reward
+                .pointer("/item/warframeMarket/urlName")
+                .and_then(|value| value.as_str())?;
+            let chance = reward.get("chance").and_then(|value| value.as_f64())?;
+            Some(DucatBoardRelicReward {
+                slug: slug.to_string(),
+                chance: chance.clamp(0.0, 100.0),
+            })
+        })
+        .collect()
+}
+
+/// Expected copies per reward slug from the relics you hold: for each relic, the count at each
+/// refinement × the reward's chance there.
+fn relic_copies(relics: &[DucatBoardRelic]) -> HashMap<String, f64> {
+    let mut copies = HashMap::<String, f64>::new();
+    for relic in relics {
+        for refinement in &relic.refinements {
+            for reward in &refinement.rewards {
+                *copies.entry(reward.slug.clone()).or_insert(0.0) +=
+                    refinement.count as f64 * reward.chance / 100.0;
+            }
         }
     }
+    copies
 }
 
 /// The first day inside the volume window, as `price_history_daily` spells days.
@@ -308,7 +389,8 @@ fn build_ducat_board_from(catalog: &Connection, observatory: &Connection) -> Res
     let window_start = volume_window_start(now);
     let window_days = days_in_window(observatory, &window_start)?;
     let owned = load_owned(observatory)?;
-    let relic_copies = load_relic_copies(catalog, observatory)?;
+    let held_relics = load_held_relics(catalog, observatory)?;
+    let relic_copies = held_relics.as_deref().map(relic_copies);
 
     let price_for = |item_key: &str| -> Result<(Option<f64>, Option<f64>, bool, Option<f64>)> {
         let prices = market_observatory::cached_item_prices(observatory, item_key)?;
@@ -370,6 +452,7 @@ fn build_ducat_board_from(catalog: &Connection, observatory: &Connection) -> Res
     Ok(DucatBoard {
         computed_at: now.format(&Rfc3339)?,
         sets,
+        relics: held_relics,
     })
 }
 
@@ -485,7 +568,18 @@ mod tests {
                  INSERT INTO owned_relic_inventory_cache VALUES ('lith', 'a1', 2, 0, 0, 3, 5);",
             )
             .unwrap();
-        let copies = load_relic_copies(&catalog, &observatory).unwrap().unwrap();
+        let relics = load_held_relics(&catalog, &observatory).unwrap().unwrap();
+        assert_eq!(relics.len(), 1);
+        assert_eq!(relics[0].name, "Lith A1");
+        assert_eq!(relics[0].slug, "lith_a1_relic");
+        // Only the refinements held, each with its own chances.
+        let held: Vec<(&str, i64, f64)> = relics[0]
+            .refinements
+            .iter()
+            .map(|entry| (entry.refinement.as_str(), entry.count, entry.rewards[0].chance))
+            .collect();
+        assert_eq!(held, vec![("intact", 2, 25.33), ("radiant", 3, 16.67)]);
+        let copies = relic_copies(&relics);
         // 2 × 25.33% + 3 × 16.67% = 1.0067
         let neuro = copies["wisp_prime_neuroptics_blueprint"];
         assert!((neuro - 1.0067).abs() < 1e-9, "{neuro}");
@@ -494,14 +588,14 @@ mod tests {
     #[test]
     fn relic_copies_are_unknown_until_the_relic_inventory_has_synced() {
         let (catalog, observatory) = relic_dbs();
-        assert!(load_relic_copies(&catalog, &observatory).unwrap().is_none());
+        assert!(load_held_relics(&catalog, &observatory).unwrap().is_none());
         observatory
             .execute(
                 "INSERT INTO owned_relic_inventory_meta VALUES ('owned_relic_inventory', '2026-12-11')",
                 [],
             )
             .unwrap();
-        assert_eq!(load_relic_copies(&catalog, &observatory).unwrap(), Some(HashMap::new()));
+        assert_eq!(load_held_relics(&catalog, &observatory).unwrap(), Some(Vec::new()));
     }
 
     #[test]

@@ -45,10 +45,14 @@ function TooltipContent({
   sideOffset = 6,
   align = 'center',
   alignOffset = 0,
+  anchor,
   children,
   ...props
 }: TooltipPrimitive.Popup.Props &
-  Pick<TooltipPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset'>) {
+  /* `anchor` places the tooltip against something other than its trigger: Market › Charts'
+     crosshair card anchors to a virtual point at the hovered bucket, so the library still does
+     the collision handling and flipping. */
+  Pick<TooltipPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor'>) {
   return (
     <TooltipPrimitive.Portal>
       {/* Portalled to the body, so no ancestor's `overflow` can clip it and no ancestor
@@ -59,6 +63,7 @@ function TooltipContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        anchor={anchor}
         className="z-(--z-tooltip)"
       >
         <TooltipPrimitive.Popup

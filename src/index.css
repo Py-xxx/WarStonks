@@ -81,6 +81,27 @@
   --color-chart-sma: #7ce0b6;
   --color-chart-entry: #f6c945;
   --color-chart-exit: #ff7c9c;
+  /* Market › Charts redesign (2026-12): the rest of the categorical set, from the approved
+     mockup. Two hues keep a meaning: `you` (violet, the app's own colour) for your trades, watch
+     target and listing, and `event` (amber, "may move the price", as Overview's badges) for world
+     events, Released and Vaulted. */
+  --color-chart-weighted: #d4b483;
+  --color-chart-top-buy: #4fd1c5;
+  --color-chart-ema-fast: #5fd4e6;
+  --color-chart-ema-slow: #3a8fb7;
+  --color-chart-bollinger: #c3a6ff;
+  --color-chart-donchian: #e0c3a0;
+  --color-chart-vwap: #ff9f5a;
+  --color-chart-rsi: #5fd4e6;
+  --color-chart-macd: #5fd4e6;
+  --color-chart-macd-signal: #ff9f5a;
+  --color-chart-fair: rgb(255 255 255 / 0.35);
+  --color-chart-volume: rgb(255 255 255 / 0.14);
+  --color-chart-volume-active: rgb(255 255 255 / 0.32);
+  --color-chart-volume-average: #9c9ca5;
+  --color-chart-grid: rgb(255 255 255 / 0.05);
+  --color-chart-you: var(--color-accent-primary-soft);
+  --color-chart-event: var(--color-accent-amber);
 
   /* Lines are white at low alpha, not solid hex: the same token has to read on the window, on a
      raised object and inside a well, and a solid grey only works on the ground it was picked

@@ -14,7 +14,11 @@ import { useTranslation } from '../../i18n';
 import { translate } from '../../i18n';
 import { openExternalUrl } from '../../lib/tauriClient';
 import { useAppStore } from '../../stores/useAppStore';
-import type { ItemDetailSummary, MarketAge } from '../../types';
+import type { ItemAnalysisResponse, ItemDetailSummary, MarketAge } from '../../types';
+import { PageHeading } from '../../components/PageHeading';
+import { resolveLocalizedName } from '../../lib/itemNames';
+import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
+import { useItemEventContext } from './eventContext';
 
 export interface MarketEventEntry {
   label: string;
@@ -166,5 +170,67 @@ export function MarketPriceCluster({
         <span className="text-xs text-ink-dim">{t('mkt.strip.sold48h')}</span>
       </div>
     </div>
+  );
+}
+
+/**
+ * The item heading Overview and Charts share: art, the item as the title, the meta line (facts,
+ * provenance stamp, refresh, event badges) and the price cluster. Charts' stamp and refresh are
+ * its own analytics'; the price figures are the same live ones Overview shows.
+ */
+export function MarketItemHeading({
+  details,
+  analysis,
+  stamp,
+  refreshing,
+  onRefresh,
+  refreshLabel,
+}: {
+  details: ItemDetailSummary | null;
+  analysis: ItemAnalysisResponse | null;
+  stamp: React.ReactNode;
+  refreshing: boolean;
+  onRefresh: () => void;
+  refreshLabel: string;
+}) {
+  const selectedItem = useAppStore((state) => state.quickView.selectedItem);
+  const itemNameMap = useAppStore((state) => state.itemNameMap);
+  const sellOrders = useAppStore((state) => state.quickView.sellOrders);
+  const sparklinePoints = useAppStore((state) => state.quickView.sparklinePoints);
+  const events = useItemEventContext(analysis);
+  if (!selectedItem) return null;
+  const name = resolveLocalizedName(itemNameMap, selectedItem);
+  const cheapest = sellOrders.length > 0 ? Math.min(...sellOrders.map((order) => order.platinum)) : null;
+  const change24h =
+    sparklinePoints.length > 1 ? sparklinePoints[sparklinePoints.length - 1] - sparklinePoints[0] : null;
+  return (
+    <PageHeading
+      title={name}
+      leading={
+        <MarketItemArt
+          src={resolveWfmAssetUrl(details?.imagePath ?? selectedItem.imagePath, selectedItem.slug) ?? null}
+          name={name}
+        />
+      }
+      meta={
+        <MarketItemMeta
+          details={details}
+          stamp={stamp}
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          refreshLabel={refreshLabel}
+          events={events}
+          marketAge={analysis?.marketAge ?? null}
+        />
+      }
+      actions={
+        <MarketPriceCluster
+          cheapest={cheapest}
+          change24h={change24h}
+          topBid={analysis?.headline.topBid ?? null}
+          sold48h={analysis?.headline.sold48h ?? null}
+        />
+      }
+    />
   );
 }

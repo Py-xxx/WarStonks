@@ -90,6 +90,11 @@ const MARKET_DATA_TABLES: &[&str] = &[
     // Weeks of hourly trade volume that WFM will not give back (it only serves the last 48 hours),
     // so unlike a cache it cannot be refetched after an import.
     "hourly_trade_history",
+    // World events seen on this machine (Baro, Prime Resurgence) and the items they touched, for
+    // Market › Charts' markers. Warframestat.us only serves the current event, so this history
+    // cannot be refetched either.
+    "worldstate_event_history",
+    "worldstate_event_items",
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -576,7 +581,9 @@ mod tests {
                  CREATE TABLE scanner_progress (scanner_key TEXT PRIMARY KEY, state TEXT);
                  CREATE TABLE opportunity_board_cache (cache_key TEXT PRIMARY KEY, payload TEXT);
                  CREATE TABLE trade_sell_order_cache (cache_key TEXT PRIMARY KEY, payload TEXT);
-                 CREATE TABLE hourly_trade_history (item_key TEXT NOT NULL, bucket_at TEXT NOT NULL, volume REAL NOT NULL);",
+                 CREATE TABLE hourly_trade_history (item_key TEXT NOT NULL, bucket_at TEXT NOT NULL, volume REAL NOT NULL);
+                 CREATE TABLE worldstate_event_history (kind TEXT NOT NULL, event_id TEXT NOT NULL, started_at TEXT NOT NULL);
+                 CREATE TABLE worldstate_event_items (kind TEXT NOT NULL, event_id TEXT NOT NULL, slug TEXT NOT NULL);",
             )
             .unwrap();
         connection
