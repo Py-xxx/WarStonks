@@ -8,6 +8,7 @@ import {
   emaCross,
   eventMarkers,
   lastReversal,
+  lateStart,
   layoutLevels,
   lineRuns,
   niceTicks,
@@ -91,6 +92,9 @@ test('stability matches the backend formula and bands volatility', () => {
 
 test('nice ticks and a domain never thinner than 4 pt', () => {
   assert.deepEqual(niceTicks(45, 80, 7), [45, 50, 55, 60, 65, 70, 75, 80]);
+  // Never a 2.5 step: whole platinum only.
+  assert.deepEqual(niceTicks(49, 66, 7), [50, 55, 60, 65]);
+  assert.ok(niceTicks(50.2, 53.8, 7).every(Number.isInteger));
   const domain = priceDomain([42, 43, null]);
   assert.ok(domain);
   assert.ok(domain.max - domain.min >= 4);
@@ -127,6 +131,54 @@ test('levels: equal prices merge, close ones fan out inside the axis', () => {
     assert.ok(laid[index].labelY - laid[index - 1].labelY >= 20 - 1e-9);
   }
   assert.equal(laid[1].anchorY, yOf(65));
+});
+
+test('cheapest now keeps its own row when a target sits at its price', () => {
+  const laid = layoutLevels(
+    [
+      { key: 'buyAt', price: 54 },
+      { key: 'cheapest', price: 54 },
+      { key: 'listing', price: 54.3 },
+    ],
+    (price) => 300 - price,
+    20,
+    0,
+    300,
+  );
+  assert.deepEqual(laid.map((level) => level.keys).sort(), [['buyAt', 'listing'], ['cheapest']]);
+  assert.ok(Math.abs(laid[0].labelY - laid[1].labelY) >= 20 - 1e-9);
+});
+
+test('zoomed: levels off the visible domain pin to the ladder edges, in price order', () => {
+  const yOf = (price: number) => 300 - (price - 48) * 20;
+  const laid = layoutLevels(
+    [
+      { key: 'fairHigh', price: 70 },
+      { key: 'sellAt', price: 65 },
+      { key: 'cheapest', price: 54 },
+      { key: 'fairLow', price: 30 },
+    ],
+    yOf,
+    20,
+    4,
+    296,
+    { min: 48, max: 62 },
+  );
+  assert.deepEqual(
+    laid.map((level) => [level.keys[0], level.pinned]),
+    [
+      ['fairHigh', 'up'],
+      ['sellAt', 'up'],
+      ['cheapest', null],
+      ['fairLow', 'down'],
+    ],
+  );
+  assert.equal(laid[0].labelY, 14);
+  assert.equal(laid[1].labelY, 34);
+  assert.equal(laid[2].anchorY, yOf(54));
+  assert.equal(laid[3].labelY, 286);
+  // Without bounds nothing is pinned.
+  assert.ok(layoutLevels([{ key: 'sellAt', price: 65 }], yOf, 20, 4, 296).every((level) => level.pinned === null));
 });
 
 test('a marker on a level price draws once, the level wins', () => {
@@ -206,4 +258,11 @@ test('spread stats: now, median, tightest', () => {
     median: 7,
     tightest: { points: 4, t: T0 + DAY },
   });
+});
+
+test('late start is where the last line begins, past the first bucket', () => {
+  assert.equal(lateStart([[null, null, 1, 2], [null, 3, 4, 5]]), 2);
+  assert.equal(lateStart([[1, 2], null]), null);
+  assert.equal(lateStart([[null, null], undefined]), null);
+  assert.equal(lateStart([]), null);
 });

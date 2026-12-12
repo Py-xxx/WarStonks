@@ -29,6 +29,7 @@ import {
 } from '../../../lib/tauriClient';
 import {
   computeIndicators,
+  lateStart,
   eventMarkers,
   summarizeRange,
   toBuckets,
@@ -41,6 +42,7 @@ import {
 import { latest } from '../../../lib/chartIndicators';
 import {
   LINE_KEYS,
+  setChartHeight,
   setDomain,
   togglePane,
   type ChartLineKey,
@@ -53,7 +55,7 @@ import { MarketItemHeading } from '../MarketHeader';
 import { BUCKET_MS, DOMAIN_LABEL, LINE_META, OVERLAY_META } from './chartLabels';
 import { ChartReadingPanel, OrderBookPanel, RangeStrip } from './ChartPanels';
 import { ChartToolbar, type ChartToolbarFacts, type IndicatorShortfall } from './ChartToolbar';
-import { PriceChart, Swatch, type ChartLevels, type ChartPhase } from './PriceChart';
+import { PriceChart, StartsLate, Swatch, type ChartLevels, type ChartPhase } from './PriceChart';
 
 const RECORDED_KINDS: ReadonlySet<string> = new Set(['baro', 'primeResurgence', 'primeAccess']);
 
@@ -283,9 +285,10 @@ export function ChartsTab() {
     const parts = formatAxisDateTime(new Date(time).toISOString());
     return hourly ? `${parts.date} · ${parts.time}` : parts.date;
   };
-  const formatTick = (time: number) => {
+  /** Ticks carry the time when they are under a day apart: on 48h, or zoomed into under 4 days. */
+  const formatTick = (time: number, spanMs: number) => {
     const parts = formatAxisDateTime(new Date(time).toISOString());
-    return domain === '48h' ? `${parts.date} ${parts.time}` : parts.date;
+    return domain === '48h' || spanMs < 4 * 86_400_000 ? `${parts.date} ${parts.time}` : parts.date;
   };
 
   const wantsMore =
@@ -293,7 +296,7 @@ export function ChartsTab() {
     (Object.keys(facts.overlayShortfall) as ChartOverlayKey[]).some((key) => settings.study.overlays[key] && facts.overlayShortfall[key] !== null);
   const onShowLonger = domain !== '90d' && wantsMore ? () => updateChartSettings((current) => setDomain(current, '90d')) : null;
 
-  const legend = (
+  const legend = (viewFrom: number) => (
     <>
       {LINE_KEYS.filter((key) => settings.study.lines[key]).map((key) => (
         <span key={key} className="flex items-center gap-1.5 text-xs text-ink-dim">
@@ -315,11 +318,24 @@ export function ChartsTab() {
                   : key === 'bollinger'
                     ? indicators.bollinger.value && latest(indicators.bollinger.value.middle)
                     : indicators.donchian.value && latest(indicators.donchian.value.middle);
+          const bands = key === 'bollinger' ? indicators.bollinger.value : key === 'donchian' ? indicators.donchian.value : null;
+          const late = lateStart(
+            key === 'ema'
+              ? [indicators.emaFast.value, indicators.emaSlow.value]
+              : key === 'sma'
+                ? [buckets.map((entry) => entry.sma)]
+                : key === 'vwap'
+                  ? [indicators.vwap.value]
+                  : [bands?.upper, bands?.middle, bands?.lower],
+          );
+          const need =
+            key === 'ema' ? indicators.emaSlow.need : key === 'sma' ? null : key === 'vwap' ? indicators.vwap.need : key === 'bollinger' ? indicators.bollinger.need : indicators.donchian.need;
           return (
             <span key={key} className="flex items-center gap-1.5 text-xs text-ink-dim">
               <Swatch color={OVERLAY_META[key].color} style={OVERLAY_META[key].dashed ? 'dashed' : 'solid'} />
               {t(OVERLAY_META[key].short)}
               <b className="font-semibold text-ink tabular-nums">{value !== null && value !== undefined ? Math.round(value) : '—'}</b>
+              {late !== null ? <StartsLate buckets={buckets} index={late} need={need} hasHistory={warmup.length > 0} from={viewFrom} /> : null}
             </span>
           );
         })}
@@ -437,6 +453,9 @@ export function ChartsTab() {
               onRemovePane={(pane) => updateChartSettings((current) => togglePane(current, pane, false).settings)}
               onShowLonger={onShowLonger}
               legend={legend}
+              hasHistory={warmup.length > 0}
+              onHeightChange={(key, px) => updateChartSettings((current) => setChartHeight(current, key, px))}
+              viewKey={`${selectedItem?.itemId ?? ''}:${variantKey ?? ''}:${domain}:${bucket}`}
             />
           </div>
         </Panel>

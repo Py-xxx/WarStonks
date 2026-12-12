@@ -8,8 +8,16 @@
  * Nothing here animates: the chart is redrawn when data arrives, never transitioned. The crosshair
  * card is the `Tooltip` primitive anchored to a virtual point at the hovered bucket, so the library
  * flips it at the edges; nothing is hand-positioned.
+ *
+ * Panes (2026-12): every pane's bottom edge is a `separator` you drag (or arrow-key) to resize it;
+ * double-click puts it back. Heights persist in `chartSettings.heights`, outside presets.
+ * Zoom: drag across the plot to view a span (`chartView.ts`). The x scale maps the span, the price
+ * axis refits to what is in view, and a level off it pins to the ladder's edge with ↑ or ↓.
+ * Reset zoom, Esc, or a new item, range or bucket (`viewKey`) ends it. Content is clipped to the
+ * plot so the rest of the range draws nowhere.
  */
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SKELETON_PULSE } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -17,6 +25,7 @@ import { useTranslation } from '../../../i18n';
 import { useElementWidth } from '../../../hooks/useElementWidth';
 import {
   distinctLines,
+  lateStart,
   layoutLevels,
   lineRuns,
   nearestBucket,
@@ -29,7 +38,17 @@ import {
   type TradeMarker,
 } from '../../../lib/chartModel';
 import { latest, type Line } from '../../../lib/chartIndicators';
-import type { ChartPaneKey, ChartSettings } from '../../../lib/chartSettings';
+import { HEIGHT_LIMITS, clampChartHeight, type ChartHeightKey, type ChartPaneKey, type ChartSettings } from '../../../lib/chartSettings';
+import {
+  X_AXIS_HEIGHT as X_AXIS,
+  chartLayout,
+  nudgeHeight,
+  pinOf,
+  zoomFromDrag,
+  zoomIndices,
+  type ChartZoom,
+  type PaneBox,
+} from '../../../lib/chartView';
 import { DASH, EVENT_LABEL, LEVEL_META, LINE_META, OVERLAY_META, PANE_META } from './chartLabels';
 
 export type ChartPhase = 'idle' | 'loading' | 'ready';
@@ -51,14 +70,11 @@ const LADDER_NARROW = 176;
 /** The ladder's own tick column, left of its rows. */
 const LADDER_TICKS = 38;
 const ROW_HEIGHT = 21;
-const X_AXIS = 22;
 const PRICE_TOP = 22;
-
-export function chartHeights(wide: boolean, paneCount: number) {
-  const price = wide ? 300 : 236;
-  const pane = wide ? 74 : 60;
-  return { price, pane, total: price + pane * paneCount + X_AXIS };
-}
+/** A pointer that moves less than this between press and release clicked; it did not drag. */
+const DRAG_THRESHOLD = 4;
+/** A time-axis label this close to a drag's end pill gives way to it. */
+const PILL_CLEARANCE = 100;
 
 function fmt(value: number | null | undefined, digits = 0): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
@@ -69,6 +85,45 @@ function Swatch({ color, style = 'solid' }: { color: string; style?: 'solid' | '
   if (style === 'dot') return <span className="mx-0.5 size-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />;
   if (style === 'box') return <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: color }} aria-hidden="true" />;
   return <span className="w-3 shrink-0 border-t-2" style={{ borderColor: color, borderTopStyle: style }} aria-hidden="true" />;
+}
+
+/**
+ * "starts 20 h in", after a line's name when it begins past the range's first bucket. The tooltip
+ * says why: the indicator needs `need` buckets first, and the range has no history before it
+ * (48h and 90d) or too few trades in what it has.
+ */
+function StartsLate({
+  buckets,
+  index,
+  need,
+  hasHistory,
+  from = 0,
+}: {
+  buckets: ChartBucket[];
+  index: number;
+  need: number | null;
+  hasHistory: boolean;
+  /** The first bucket in view: zoomed in, a line is late only if it starts after it. */
+  from?: number;
+}) {
+  const { t } = useTranslation();
+  if (index <= from) return null;
+  const first = buckets[from]?.t;
+  const start = buckets[index]?.t;
+  if (first === undefined || start === undefined) return null;
+  const hours = Math.max(1, Math.round((start - first) / 3_600_000));
+  const span = hours < 48 ? t('chart.spanHours', { count: hours }) : t('chart.spanDays', { count: Math.round(hours / 24) });
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span tabIndex={0} className="cursor-default text-2xs font-normal text-ink-faint tabular-nums focus-visible:outline-none" />}>
+        · {t('chart.startsLate', { span })}
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">
+        {need !== null ? `${t('chart.startsLateNeed', { count: need })} ` : ''}
+        {hasHistory ? t('chart.startsLateThin') : t('chart.startsLateNoHistory')}
+      </TooltipContent>
+    </Tooltip>
+  );
 }
 
 export function ChartSkeleton({ height }: { height: number }) {
@@ -140,10 +195,83 @@ function bandPolygon(upper: Line, lower: Line, x: (index: number) => number, y: 
   return [...top, ...bottom].join(' ');
 }
 
-interface PaneGeometry {
-  key: ChartPaneKey;
-  top: number;
+type PaneGeometry = PaneBox;
+
+/**
+ * A pane's bottom edge: drag it, arrow-key it, or double-click it back to its default. The line and
+ * grip show on hover, focus and while dragging. Not a `components/ui` element: it lives on the
+ * chart's own coordinates, and shadcn's `resizable` splits a fixed height where this one grows.
+ */
+function PaneEdge({
+  label,
+  y,
+  height,
+  min,
+  max,
+  active,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onNudge,
+  onReset,
+}: {
+  label: string;
+  y: number;
   height: number;
+  min: number;
+  max: number;
+  active: boolean;
+  onDragStart: (clientY: number) => void;
+  onDragMove: (clientY: number) => void;
+  onDragEnd: (commit: boolean) => void;
+  onNudge: (direction: 'up' | 'down', large: boolean) => void;
+  onReset: () => void;
+}) {
+  return (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label={label}
+      aria-valuenow={height}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      tabIndex={0}
+      className="group absolute inset-x-0 h-2.5 -translate-y-1/2 cursor-row-resize touch-none focus-visible:outline-none"
+      style={{ top: y }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onDragStart(event.clientY);
+      }}
+      onPointerMove={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) onDragMove(event.clientY);
+      }}
+      onPointerUp={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) onDragEnd(true);
+      }}
+      onPointerCancel={() => onDragEnd(false)}
+      onDoubleClick={onReset}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        onNudge(event.key === 'ArrowUp' ? 'up' : 'down', event.shiftKey);
+      }}
+    >
+      <span
+        className={`pointer-events-none absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 bg-ink-faint transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:bg-primary group-focus-visible:opacity-100 ${
+          active ? 'opacity-100' : 'opacity-0'
+        }`}
+        aria-hidden="true"
+      />
+      <span
+        className={`pointer-events-none absolute top-1/2 left-1/2 h-1 w-7 -translate-1/2 rounded-full bg-ink-dim transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:bg-primary group-focus-visible:opacity-100 ${
+          active ? 'opacity-100' : 'opacity-0'
+        }`}
+        aria-hidden="true"
+      />
+    </div>
+  );
 }
 
 export function PriceChart({
@@ -162,6 +290,9 @@ export function PriceChart({
   onRemovePane,
   onShowLonger,
   legend,
+  hasHistory,
+  onHeightChange,
+  viewKey,
 }: {
   buckets: ChartBucket[];
   indicators: ChartIndicators;
@@ -174,31 +305,86 @@ export function PriceChart({
   events: EventMarker[];
   phase: ChartPhase;
   ariaLabel: string;
-  formatTick: (t: number) => string;
+  /** A time-axis label; `spanMs` is the time in view, so a zoom can add the hour. */
+  formatTick: (t: number, spanMs: number) => string;
   formatHover: (t: number) => string;
   onRemovePane: (pane: ChartPaneKey) => void;
   /** Offered when an indicator lacks trades and a longer range exists. */
   onShowLonger: (() => void) | null;
-  /** Today's values, in a row over the plot; "Levels" heads the ladder beside it. */
-  legend: ReactNode;
+  /**
+   * Today's values, in a row over the plot; "Levels" heads the ladder beside it. Given the first
+   * bucket in view, so a line's "starts … in" reads from where the zoom begins.
+   */
+  legend: (viewFrom: number) => ReactNode;
+  /** Whether warm-up buckets from before the range came with the data (7d and 30d). */
+  hasHistory: boolean;
+  /** A pane's new height, or `null` to put it back to its default. */
+  onHeightChange: (key: ChartHeightKey, px: number | null) => void;
+  /** Item, rank, range and bucket: when it changes, the zoom ends. */
+  viewKey: string;
 }) {
   const { t } = useTranslation();
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const width = useElementWidth(wrapRef);
   const [hover, setHover] = useState<number | null>(null);
   const { study, markers, type } = settings;
   const wide = width >= WIDE_CHART_MIN;
   const ladderWidth = wide ? LADDER_WIDE : LADDER_NARROW;
   const plotWidth = Math.max(0, width - ladderWidth);
-  const heights = chartHeights(wide, study.panes.length);
-  const priceBottom = heights.price - 8;
 
-  const panes: PaneGeometry[] = study.panes.map((key, index) => ({
-    key,
-    top: heights.price + index * heights.pane,
-    height: heights.pane,
-  }));
+  // ---- Pane heights: saved, or the edge being dragged right now ----
+  // State draws it; the ref is what handlers read, so a move and a release in one task agree.
+  type ResizeDraft = { key: ChartHeightKey; startY: number; start: number; height: number };
+  const [resize, setResizeState] = useState<ResizeDraft | null>(null);
+  const resizeRef = useRef<ResizeDraft | null>(null);
+  const setResize = (next: ResizeDraft | null) => {
+    resizeRef.current = next;
+    setResizeState(next);
+  };
+  const layout = chartLayout(
+    wide,
+    study.panes,
+    resize ? { ...settings.heights, [resize.key]: resize.height } : settings.heights,
+  );
+  const heights = layout;
+  const priceBottom = heights.price - 8;
+  const panes: PaneGeometry[] = layout.panes;
+
+  // ---- Zoom: held as times, ended by a new item, range or bucket ----
+  const [zoom, setZoom] = useState<ChartZoom | null>(null);
+  const [zoomFor, setZoomFor] = useState(viewKey);
+  if (zoomFor !== viewKey) {
+    setZoomFor(viewKey);
+    setZoom(null);
+  }
+  const times = useMemo(() => buckets.map((bucket) => bucket.t), [buckets]);
+  const view = zoomIndices(times, zoom);
+  const zoomed = view !== null;
+  const vFrom = view?.from ?? 0;
+  const vTo = view?.to ?? Math.max(0, buckets.length - 1);
+  const visibleCount = Math.max(1, vTo - vFrom + 1);
+  type DragDraft = { startPx: number; endPx: number; start: number; end: number };
+  const [drag, setDragState] = useState<DragDraft | null>(null);
+  const dragRef = useRef<DragDraft | null>(null);
+  const setDrag = (next: DragDraft | null) => {
+    dragRef.current = next;
+    setDragState(next);
+  };
+
+  useEffect(() => {
+    if (!zoomed) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      // Esc belongs to an open menu, dialog or field first.
+      if (target?.closest('[role="dialog"],[role="menu"],[role="listbox"],input,textarea,[contenteditable="true"]')) return;
+      setZoom(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomed]);
 
   // ---- What the price pane draws, so its scale covers all of it ----
   const visibleLevels = useMemo(() => {
@@ -218,7 +404,8 @@ export function PriceChart({
 
   const domain = useMemo(() => {
     const values: Array<number | null> = [];
-    for (const bucket of buckets) {
+    const inView = <T,>(list: ReadonlyArray<T>) => list.slice(vFrom, vTo + 1);
+    for (const bucket of inView(buckets)) {
       if (type === 'candles') values.push(bucket.low, bucket.high);
       if (study.lines.lowest) values.push(bucket.lowest);
       if (study.lines.median) values.push(bucket.median);
@@ -228,20 +415,25 @@ export function PriceChart({
       if (study.overlays.sma) values.push(bucket.sma);
       if (study.levels.fairBand) values.push(bucket.fairLow, bucket.fairHigh);
     }
-    if (study.overlays.bollinger && indicators.bollinger.value) values.push(...indicators.bollinger.value.upper, ...indicators.bollinger.value.lower);
-    if (study.overlays.donchian && indicators.donchian.value) values.push(...indicators.donchian.value.upper, ...indicators.donchian.value.lower);
-    visibleLevels.forEach((level) => values.push(level.price));
-    if (markers.trades) trades.forEach((trade) => values.push(trade.price));
-    return priceDomain(values);
-  }, [buckets, type, study, indicators, visibleLevels, markers.trades, trades]);
+    if (study.overlays.bollinger && indicators.bollinger.value) values.push(...inView(indicators.bollinger.value.upper), ...inView(indicators.bollinger.value.lower));
+    if (study.overlays.donchian && indicators.donchian.value) values.push(...inView(indicators.donchian.value.upper), ...inView(indicators.donchian.value.lower));
+    // Zoomed in, the axis fits what is in view; levels off it pin to the ladder's edge instead.
+    if (!zoomed) visibleLevels.forEach((level) => values.push(level.price));
+    const viewStart = buckets[vFrom]?.t ?? 0;
+    const viewEnd = (buckets[vTo]?.t ?? 0) + bucketMs;
+    if (markers.trades) trades.forEach((trade) => (!zoomed || (trade.t >= viewStart && trade.t < viewEnd)) && values.push(trade.price));
+    return priceDomain(values) ?? (zoomed ? priceDomain(visibleLevels.map((level) => level.price)) : null);
+  }, [buckets, type, study, indicators, visibleLevels, markers.trades, trades, vFrom, vTo, zoomed, bucketMs]);
 
-  const tMin = buckets[0]?.t ?? 0;
-  const tMax = buckets[buckets.length - 1]?.t ?? 1;
-  const padX = buckets.length > 1 ? Math.max(8, Math.min(16, plotWidth / (buckets.length * 2))) : plotWidth / 2;
+  const fullMin = buckets[0]?.t ?? 0;
+  const fullMax = buckets[buckets.length - 1]?.t ?? 1;
+  const tMin = buckets[vFrom]?.t ?? 0;
+  const tMax = buckets[vTo]?.t ?? 1;
+  const padX = visibleCount > 1 ? Math.max(8, Math.min(16, plotWidth / (visibleCount * 2))) : plotWidth / 2;
   const xOfT = (time: number) =>
-    buckets.length > 1 ? padX + ((time - tMin) / Math.max(1, tMax - tMin)) * (plotWidth - padX * 2) : plotWidth / 2;
+    visibleCount > 1 ? padX + ((time - tMin) / Math.max(1, tMax - tMin)) * (plotWidth - padX * 2) : plotWidth / 2;
   const x = (index: number) => xOfT(buckets[index]?.t ?? tMin);
-  const barWidth = Math.max(2, Math.min(18, ((plotWidth - padX * 2) / Math.max(1, buckets.length)) * 0.6));
+  const barWidth = Math.max(2, Math.min(18, ((plotWidth - padX * 2) / visibleCount) * 0.6));
   const yOf = (value: number) =>
     domain ? PRICE_TOP + ((domain.max - value) / (domain.max - domain.min)) * (priceBottom - PRICE_TOP) : 0;
 
@@ -249,7 +441,8 @@ export function PriceChart({
   const hasData = buckets.length > 0 && domain !== null;
   const priceTicks = domain ? niceTicks(domain.min, domain.max, wide ? 7 : 6).filter((tick) => yOf(tick) > PRICE_TOP - 6 && yOf(tick) < priceBottom) : [];
   const timeTicks = hasData ? Array.from({ length: 5 }, (_, index) => tMin + ((tMax - tMin) * index) / 4) : [];
-  const laidLevels = domain ? layoutLevels(visibleLevels, yOf, ROW_HEIGHT, 4, heights.price - 4) : [];
+  const laidLevels = domain ? layoutLevels(visibleLevels, yOf, ROW_HEIGHT, 4, heights.price - 4, zoomed ? domain : null) : [];
+  const onView = (price: number) => !zoomed || !domain || pinOf(price, domain) === null;
   const horizontalLines = distinctLines(
     [
       study.levels.buySell && levels.sellAt !== null ? { key: 'sellAt' as const, price: levels.sellAt, color: 'var(--color-chart-exit)', dash: DASH.level } : null,
@@ -257,19 +450,88 @@ export function PriceChart({
       markers.listing && levels.listing !== null ? { key: 'listing' as const, price: levels.listing, color: 'var(--color-chart-you)', dash: DASH.you } : null,
       markers.watch && levels.watch !== null ? { key: 'watch' as const, price: levels.watch, color: 'var(--color-chart-you)', dash: DASH.you } : null,
     ].filter((line): line is NonNullable<typeof line> => line !== null),
-  );
+  ).filter((line) => onView(line.price));
   const shownEvents = markers.events ? events : [];
   const shownTrades = markers.trades ? trades : [];
 
   const pick = (key: 'lowest' | 'median' | 'average' | 'weighted' | 'topBuy' | 'sma') => buckets.map((bucket) => bucket[key]);
 
-  function onPointerMove(event: React.PointerEvent<SVGRectElement>) {
+  /** The bucket in view nearest a pointer, and the pointer's x in the plot. */
+  function pointAt(clientX: number): { px: number; index: number } | null {
     const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect || !hasData) return;
-    const px = event.clientX - rect.left;
+    if (!rect || !hasData) return null;
+    const px = Math.min(plotWidth, Math.max(0, clientX - rect.left));
     const time = tMin + ((px - padX) / Math.max(1, plotWidth - padX * 2)) * (tMax - tMin);
     const index = nearestBucket(buckets, time);
-    setHover((current) => (current === index ? current : index));
+    if (index === null) return null;
+    return { px, index: Math.min(vTo, Math.max(vFrom, index)) };
+  }
+
+  function onPointerDown(event: React.PointerEvent<SVGRectElement>) {
+    if (event.button !== 0) return;
+    const point = pointAt(event.clientX);
+    if (!point) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDrag({ startPx: point.px, endPx: point.px, start: point.index, end: point.index });
+  }
+
+  function onPointerMove(event: React.PointerEvent<SVGRectElement>) {
+    const point = pointAt(event.clientX);
+    if (!point) return;
+    const current = dragRef.current;
+    if (current) {
+      setDrag({ ...current, endPx: point.px, end: point.index });
+      if (Math.abs(point.px - current.startPx) >= DRAG_THRESHOLD) setHover(null);
+      return;
+    }
+    setHover((current) => (current === point.index ? current : point.index));
+  }
+
+  function onPointerUp() {
+    const done = dragRef.current;
+    if (done && Math.abs(done.endPx - done.startPx) >= DRAG_THRESHOLD) {
+      const next = zoomFromDrag(times, done.start, done.end);
+      if (next) {
+        setZoom(next);
+        setHover(null);
+      }
+    }
+    setDrag(null);
+  }
+
+  const dragging = drag !== null && Math.abs(drag.endPx - drag.startPx) >= DRAG_THRESHOLD;
+  const dragPills = dragging && drag
+    ? [
+        { px: x(Math.min(drag.start, drag.end)), t: buckets[Math.min(drag.start, drag.end)].t },
+        { px: x(Math.max(drag.start, drag.end)), t: buckets[Math.max(drag.start, drag.end)].t },
+      ]
+    : [];
+
+  // ---- Edges ----
+  function edgeProps(key: ChartHeightKey, name: string, current: number) {
+    const limits = HEIGHT_LIMITS[key === 'price' ? 'price' : 'pane'];
+    return {
+      label: t('chart.resizePane', { name }),
+      height: current,
+      min: limits.min,
+      max: limits.max,
+      active: resize?.key === key,
+      onDragStart: (clientY: number) => {
+        setHover(null);
+        setResize({ key, startY: clientY, start: current, height: current });
+      },
+      onDragMove: (clientY: number) => {
+        const draft = resizeRef.current;
+        if (draft && draft.key === key) setResize({ ...draft, height: clampChartHeight(key, draft.start + clientY - draft.startY) });
+      },
+      onDragEnd: (commit: boolean) => {
+        const draft = resizeRef.current;
+        if (commit && draft && draft.key === key && draft.height !== draft.start) onHeightChange(key, draft.height);
+        setResize(null);
+      },
+      onNudge: (direction: 'up' | 'down', large: boolean) => onHeightChange(key, nudgeHeight(key, current, direction, large)),
+      onReset: () => onHeightChange(key, null),
+    };
   }
 
   // ---- Crosshair card rows: every visible value at the hovered bucket ----
@@ -374,6 +636,14 @@ export function PriceChart({
         : pane === 'macd'
           ? fmt(indicators.macd.value ? latest(indicators.macd.value.macd) : null, 1)
           : `${fmt(indicators.spread.value ? latest(indicators.spread.value) : null)}%`;
+    const late = status
+      ? null
+      : pane === 'rsi'
+        ? lateStart([indicators.rsi.value])
+        : pane === 'macd'
+          ? lateStart([indicators.macd.value?.macd, indicators.macd.value?.signal])
+          : lateStart([indicators.spread.value]);
+    const need = pane === 'rsi' ? indicators.rsi.need : pane === 'macd' ? indicators.macd.need : indicators.spread.need;
     return (
       <>
         {t(PANE_META[pane].label)}
@@ -382,16 +652,22 @@ export function PriceChart({
             {value}
           </b>
         )}
+        {late !== null ? <StartsLate buckets={buckets} index={late} need={need} hasHistory={hasHistory} from={vFrom} /> : null}
       </>
     );
   }
+
+  /** Scales of the lower panes fit what is in view, like the price axis. */
+  const inViewOf = <T,>(list: ReadonlyArray<T>): T[] => list.slice(vFrom, vTo + 1);
+  const volumeMax = Math.max(1, ...inViewOf(buckets).map((bucket) => bucket.volume));
+  const spreadMax = indicators.spread.value ? Math.max(1, ...inViewOf(indicators.spread.value).map((value) => value ?? 0)) : 1;
 
   function renderPane(pane: PaneGeometry) {
     const top = pane.top + 18;
     const bottom = pane.top + pane.height - 6;
     const height = bottom - top;
     if (pane.key === 'volume') {
-      const max = Math.max(1, ...buckets.map((bucket) => bucket.volume), ...(indicators.volumeAverage.value ?? []).map((value) => value ?? 0));
+      const max = Math.max(volumeMax, ...inViewOf(indicators.volumeAverage.value ?? []).map((value) => value ?? 0));
       const yv = (value: number) => bottom - (value / max) * height;
       return (
         <g key={pane.key}>
@@ -428,7 +704,7 @@ export function PriceChart({
     }
     if (pane.key === 'macd' && indicators.macd.value) {
       const lines = indicators.macd.value;
-      const extent = Math.max(0.5, ...[...lines.macd, ...lines.signal, ...lines.histogram].map((value) => Math.abs(value ?? 0)));
+      const extent = Math.max(0.5, ...[...inViewOf(lines.macd), ...inViewOf(lines.signal), ...inViewOf(lines.histogram)].map((value) => Math.abs(value ?? 0)));
       const mid = top + height / 2;
       const ym = (value: number) => mid - (value / extent) * (height / 2);
       return (
@@ -445,8 +721,7 @@ export function PriceChart({
       );
     }
     if (pane.key === 'spread' && indicators.spread.value) {
-      const max = Math.max(1, ...indicators.spread.value.map((value) => value ?? 0));
-      const ys = (value: number) => bottom - (value / max) * height;
+      const ys = (value: number) => bottom - (value / spreadMax) * height;
       return (
         <g key={pane.key}>
           <SeriesPath values={indicators.spread.value} x={x} y={ys} color="var(--color-chart-top-buy)" />
@@ -459,10 +734,7 @@ export function PriceChart({
   function paneTicks(pane: PaneGeometry): Array<{ y: number; label: string }> {
     const top = pane.top + 18;
     const bottom = pane.top + pane.height - 6;
-    if (pane.key === 'volume') {
-      const max = Math.max(1, ...buckets.map((bucket) => bucket.volume));
-      return [{ y: top, label: fmt(max) }];
-    }
+    if (pane.key === 'volume') return [{ y: top, label: fmt(volumeMax) }];
     if (pane.key === 'rsi' && indicators.rsi.value) {
       return [
         { y: bottom - 0.7 * (bottom - top), label: '70' },
@@ -471,7 +743,7 @@ export function PriceChart({
     }
     if (pane.key === 'macd' && indicators.macd.value) return [{ y: (top + bottom) / 2, label: '0' }];
     if (pane.key === 'spread' && indicators.spread.value) {
-      return [{ y: top, label: `${fmt(Math.max(...indicators.spread.value.map((value) => value ?? 0)))}%` }];
+      return [{ y: top, label: `${fmt(spreadMax)}%` }];
     }
     return [];
   }
@@ -480,8 +752,18 @@ export function PriceChart({
 
   return (
     <div ref={wrapRef} className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-h-5 items-center">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">{legend}</div>
+      <div className="flex min-h-6 items-center">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">{legend(vFrom)}</div>
+        {zoomed && hasData ? (
+          <span className="flex shrink-0 items-center gap-1 pl-3">
+            <Badge className="text-ink">
+              {formatHover(tMin)} – {formatHover(tMax)}
+            </Badge>
+            <Button variant="ghost" size="sm" className="h-6 px-2" onClick={() => setZoom(null)}>
+              {t('chart.zoom.reset')}
+            </Button>
+          </span>
+        ) : null}
         <span className="shrink-0 pl-2 text-xs font-medium text-ink-dim" style={{ width: ladderWidth - LADDER_TICKS + 8 }}>
           {t('chart.levels')}
         </span>
@@ -506,126 +788,150 @@ export function PriceChart({
                 role="img"
                 aria-label={ariaLabel}
               >
-                {/* Events: a shaded span, or a dashed line for a one-day fact. */}
-                {shownEvents.map((event) =>
-                  event.instant ? (
-                    <line key={`${event.kind}:${event.start}`} x1={xOfT(event.from)} x2={xOfT(event.from)} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-chart-event)" strokeOpacity={0.45} strokeDasharray={DASH.event} />
-                  ) : (
-                    <g key={`${event.kind}:${event.start}`}>
-                      <rect x={xOfT(event.from)} y={0} width={Math.max(2, xOfT(event.to) - xOfT(event.from))} height={heights.total - X_AXIS} fill="var(--color-chart-event)" opacity={0.05} />
-                      {event.start >= tMin ? (
-                        <line x1={xOfT(event.from)} x2={xOfT(event.from)} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-chart-event)" strokeOpacity={0.45} strokeDasharray={DASH.event} />
-                      ) : null}
-                    </g>
-                  ),
-                )}
-                {priceTicks.map((tick) => (
-                  <line key={tick} x1={0} x2={plotWidth} y1={yOf(tick)} y2={yOf(tick)} stroke="var(--color-chart-grid)" />
-                ))}
-                {timeTicks.map((tick) => (
-                  <line key={tick} x1={xOfT(tick)} x2={xOfT(tick)} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-chart-grid)" strokeOpacity={0.7} />
-                ))}
-                {panes.map((pane) => (
-                  <line key={pane.key} x1={0} x2={plotWidth} y1={pane.top} y2={pane.top} stroke="var(--color-line-strong)" />
-                ))}
-
-                {/* Bands first, so lines sit on top of them. */}
-                {study.levels.fairBand ? (
-                  <polygon points={bandPolygon(pick('lowest').map((_, index) => buckets[index].fairHigh), buckets.map((bucket) => bucket.fairLow), x, yOf)} fill="var(--color-fill)" />
-                ) : null}
-                {study.levels.zones ? (
-                  <>
-                    <SeriesPath values={buckets.map((bucket) => bucket.entryZone)} x={x} y={yOf} color="var(--color-chart-entry)" width={3} opacity={0.35} />
-                    <SeriesPath values={buckets.map((bucket) => bucket.exitZone)} x={x} y={yOf} color="var(--color-chart-exit)" width={3} opacity={0.35} />
-                  </>
-                ) : null}
-                {study.overlays.bollinger && indicators.bollinger.value ? (
-                  <g>
-                    <polygon points={bandPolygon(indicators.bollinger.value.upper, indicators.bollinger.value.lower, x, yOf)} fill="var(--color-chart-bollinger)" opacity={0.07} />
-                    <SeriesPath values={indicators.bollinger.value.upper} x={x} y={yOf} color="var(--color-chart-bollinger)" width={1} opacity={0.6} />
-                    <SeriesPath values={indicators.bollinger.value.lower} x={x} y={yOf} color="var(--color-chart-bollinger)" width={1} opacity={0.6} />
-                  </g>
-                ) : null}
-                {study.overlays.donchian && indicators.donchian.value ? (
-                  <g>
-                    <polygon points={bandPolygon(indicators.donchian.value.upper, indicators.donchian.value.lower, x, yOf)} fill="var(--color-chart-donchian)" opacity={0.05} />
-                    <SeriesPath values={indicators.donchian.value.upper} x={x} y={yOf} color="var(--color-chart-donchian)" width={1} />
-                    <SeriesPath values={indicators.donchian.value.lower} x={x} y={yOf} color="var(--color-chart-donchian)" width={1} />
-                  </g>
-                ) : null}
-
-                {horizontalLines.map((line) => (
-                  <line key={line.key} x1={0} x2={plotWidth} y1={yOf(line.price)} y2={yOf(line.price)} stroke={line.color} strokeWidth={1.5} strokeDasharray={line.dash} />
-                ))}
-
-                {study.overlays.sma ? <SeriesPath values={pick('sma')} x={x} y={yOf} color="var(--color-chart-sma)" /> : null}
-                {study.overlays.ema && indicators.emaSlow.value ? <SeriesPath values={indicators.emaSlow.value} x={x} y={yOf} color="var(--color-chart-ema-slow)" /> : null}
-                {study.overlays.ema && indicators.emaFast.value ? <SeriesPath values={indicators.emaFast.value} x={x} y={yOf} color="var(--color-chart-ema-fast)" /> : null}
-                {study.overlays.vwap && indicators.vwap.value ? <SeriesPath values={indicators.vwap.value} x={x} y={yOf} color="var(--color-chart-vwap)" dash={DASH.vwap} /> : null}
-                {study.lines.average ? <SeriesPath values={pick('average')} x={x} y={yOf} color="var(--color-chart-average)" /> : null}
-                {study.lines.weighted ? <SeriesPath values={pick('weighted')} x={x} y={yOf} color="var(--color-chart-weighted)" /> : null}
-                {study.lines.topBuy ? <SeriesPath values={pick('topBuy')} x={x} y={yOf} color="var(--color-chart-top-buy)" /> : null}
-                {study.lines.median ? <SeriesPath values={pick('median')} x={x} y={yOf} color="var(--color-chart-median)" /> : null}
-
-                {type === 'candles'
-                  ? buckets.map((bucket, index) => {
-                      if (bucket.open === null || bucket.close === null) return null;
-                      const up = bucket.close >= bucket.open;
-                      const color = up ? 'var(--color-accent-green)' : 'var(--color-accent-red)';
-                      const bodyTop = yOf(Math.max(bucket.open, bucket.close));
-                      const bodyBottom = yOf(Math.min(bucket.open, bucket.close));
-                      return (
-                        <g key={bucket.t}>
-                          <line x1={x(index)} x2={x(index)} y1={yOf(bucket.high ?? Math.max(bucket.open, bucket.close))} y2={yOf(bucket.low ?? Math.min(bucket.open, bucket.close))} stroke={color} />
-                          <rect x={x(index) - barWidth / 2} y={bodyTop} width={barWidth} height={Math.max(1.5, bodyBottom - bodyTop)} rx={1} fill={color} />
-                        </g>
-                      );
-                    })
-                  : study.lines.lowest
-                    ? (
-                      <g>
-                        {type === 'area'
-                          ? lineRuns(lowestValues).runs.filter((run) => run.length > 1).map((run) => (
-                              <polygon
-                                key={run[0]}
-                                points={[
-                                  `${x(run[0]).toFixed(1)},${priceBottom}`,
-                                  ...run.map((index) => `${x(index).toFixed(1)},${yOf(lowestValues[index] as number).toFixed(1)}`),
-                                  `${x(run[run.length - 1]).toFixed(1)},${priceBottom}`,
-                                ].join(' ')}
-                                fill="var(--color-chart-lowest)"
-                                opacity={0.09}
-                              />
-                            ))
-                          : null}
-                        <SeriesPath values={lowestValues} x={x} y={yOf} color="var(--color-chart-lowest)" width={2} />
+                <defs>
+                  <clipPath id={`${clipId}-plot`}>
+                    <rect x={0} y={0} width={plotWidth} height={heights.total - X_AXIS} />
+                  </clipPath>
+                  <clipPath id={`${clipId}-price`}>
+                    <rect x={0} y={0} width={plotWidth} height={heights.price} />
+                  </clipPath>
+                  <clipPath id={`${clipId}-panes`}>
+                    <rect x={0} y={heights.price} width={plotWidth} height={Math.max(0, heights.total - X_AXIS - heights.price)} />
+                  </clipPath>
+                </defs>
+                <g clipPath={`url(#${clipId}-plot)`}>
+                  {/* Events: a shaded span, or a dashed line for a one-day fact. */}
+                  {shownEvents.map((event) =>
+                    event.instant ? (
+                      <line key={`${event.kind}:${event.start}`} x1={xOfT(event.from)} x2={xOfT(event.from)} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-chart-event)" strokeOpacity={0.45} strokeDasharray={DASH.event} />
+                    ) : (
+                      <g key={`${event.kind}:${event.start}`}>
+                        <rect x={xOfT(event.from)} y={0} width={Math.max(2, xOfT(event.to) - xOfT(event.from))} height={heights.total - X_AXIS} fill="var(--color-chart-event)" opacity={0.05} />
+                        {event.start >= tMin ? (
+                          <line x1={xOfT(event.from)} x2={xOfT(event.from)} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-chart-event)" strokeOpacity={0.45} strokeDasharray={DASH.event} />
+                        ) : null}
                       </g>
-                    )
+                    ),
+                  )}
+                  {priceTicks.map((tick) => (
+                    <line key={tick} x1={0} x2={plotWidth} y1={yOf(tick)} y2={yOf(tick)} stroke="var(--color-chart-grid)" />
+                  ))}
+                  {timeTicks.map((tick) => (
+                    <line key={tick} x1={xOfT(tick)} x2={xOfT(tick)} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-chart-grid)" strokeOpacity={0.7} />
+                  ))}
+                  {panes.map((pane) => (
+                    <line key={pane.key} x1={0} x2={plotWidth} y1={pane.top} y2={pane.top} stroke="var(--color-line-strong)" />
+                  ))}
+                </g>
+
+                <g clipPath={`url(#${clipId}-price)`}>
+                  {/* Bands first, so lines sit on top of them. */}
+                  {study.levels.fairBand ? (
+                    <polygon points={bandPolygon(pick('lowest').map((_, index) => buckets[index].fairHigh), buckets.map((bucket) => bucket.fairLow), x, yOf)} fill="var(--color-fill)" />
+                  ) : null}
+                  {study.levels.zones ? (
+                    <>
+                      <SeriesPath values={buckets.map((bucket) => bucket.entryZone)} x={x} y={yOf} color="var(--color-chart-entry)" width={3} opacity={0.35} />
+                      <SeriesPath values={buckets.map((bucket) => bucket.exitZone)} x={x} y={yOf} color="var(--color-chart-exit)" width={3} opacity={0.35} />
+                    </>
+                  ) : null}
+                  {study.overlays.bollinger && indicators.bollinger.value ? (
+                    <g>
+                      <polygon points={bandPolygon(indicators.bollinger.value.upper, indicators.bollinger.value.lower, x, yOf)} fill="var(--color-chart-bollinger)" opacity={0.07} />
+                      <SeriesPath values={indicators.bollinger.value.upper} x={x} y={yOf} color="var(--color-chart-bollinger)" width={1} opacity={0.6} />
+                      <SeriesPath values={indicators.bollinger.value.lower} x={x} y={yOf} color="var(--color-chart-bollinger)" width={1} opacity={0.6} />
+                    </g>
+                  ) : null}
+                  {study.overlays.donchian && indicators.donchian.value ? (
+                    <g>
+                      <polygon points={bandPolygon(indicators.donchian.value.upper, indicators.donchian.value.lower, x, yOf)} fill="var(--color-chart-donchian)" opacity={0.05} />
+                      <SeriesPath values={indicators.donchian.value.upper} x={x} y={yOf} color="var(--color-chart-donchian)" width={1} />
+                      <SeriesPath values={indicators.donchian.value.lower} x={x} y={yOf} color="var(--color-chart-donchian)" width={1} />
+                    </g>
+                  ) : null}
+
+                  {horizontalLines.map((line) => (
+                    <line key={line.key} x1={0} x2={plotWidth} y1={yOf(line.price)} y2={yOf(line.price)} stroke={line.color} strokeWidth={1.5} strokeDasharray={line.dash} />
+                  ))}
+
+                  {study.overlays.sma ? <SeriesPath values={pick('sma')} x={x} y={yOf} color="var(--color-chart-sma)" /> : null}
+                  {study.overlays.ema && indicators.emaSlow.value ? <SeriesPath values={indicators.emaSlow.value} x={x} y={yOf} color="var(--color-chart-ema-slow)" /> : null}
+                  {study.overlays.ema && indicators.emaFast.value ? <SeriesPath values={indicators.emaFast.value} x={x} y={yOf} color="var(--color-chart-ema-fast)" /> : null}
+                  {study.overlays.vwap && indicators.vwap.value ? <SeriesPath values={indicators.vwap.value} x={x} y={yOf} color="var(--color-chart-vwap)" dash={DASH.vwap} /> : null}
+                  {study.lines.average ? <SeriesPath values={pick('average')} x={x} y={yOf} color="var(--color-chart-average)" /> : null}
+                  {study.lines.weighted ? <SeriesPath values={pick('weighted')} x={x} y={yOf} color="var(--color-chart-weighted)" /> : null}
+                  {study.lines.topBuy ? <SeriesPath values={pick('topBuy')} x={x} y={yOf} color="var(--color-chart-top-buy)" /> : null}
+                  {study.lines.median ? <SeriesPath values={pick('median')} x={x} y={yOf} color="var(--color-chart-median)" /> : null}
+
+                  {type === 'candles'
+                    ? buckets.map((bucket, index) => {
+                        if (bucket.open === null || bucket.close === null) return null;
+                        const up = bucket.close >= bucket.open;
+                        const color = up ? 'var(--color-accent-green)' : 'var(--color-accent-red)';
+                        const bodyTop = yOf(Math.max(bucket.open, bucket.close));
+                        const bodyBottom = yOf(Math.min(bucket.open, bucket.close));
+                        return (
+                          <g key={bucket.t}>
+                            <line x1={x(index)} x2={x(index)} y1={yOf(bucket.high ?? Math.max(bucket.open, bucket.close))} y2={yOf(bucket.low ?? Math.min(bucket.open, bucket.close))} stroke={color} />
+                            <rect x={x(index) - barWidth / 2} y={bodyTop} width={barWidth} height={Math.max(1.5, bodyBottom - bodyTop)} rx={1} fill={color} />
+                          </g>
+                        );
+                      })
+                    : study.lines.lowest
+                      ? (
+                        <g>
+                          {type === 'area'
+                            ? lineRuns(lowestValues).runs.filter((run) => run.length > 1).map((run) => (
+                                <polygon
+                                  key={run[0]}
+                                  points={[
+                                    `${x(run[0]).toFixed(1)},${priceBottom}`,
+                                    ...run.map((index) => `${x(index).toFixed(1)},${yOf(lowestValues[index] as number).toFixed(1)}`),
+                                    `${x(run[run.length - 1]).toFixed(1)},${priceBottom}`,
+                                  ].join(' ')}
+                                  fill="var(--color-chart-lowest)"
+                                  opacity={0.09}
+                                />
+                              ))
+                            : null}
+                          <SeriesPath values={lowestValues} x={x} y={yOf} color="var(--color-chart-lowest)" width={2} />
+                        </g>
+                      )
+                      : null}
+
+                  {/* The end dot: where the cheapest line stands now. */}
+                  {type !== 'candles' && study.lines.lowest
+                    ? (() => {
+                        const index = lowestValues.map((value, position) => (value === null ? -1 : position)).filter((position) => position >= 0).pop();
+                        if (index === undefined) return null;
+                        return (
+                          <g>
+                            <circle cx={x(index)} cy={yOf(lowestValues[index] as number)} r={7} fill="var(--color-chart-lowest)" opacity={0.2} />
+                            <circle cx={x(index)} cy={yOf(lowestValues[index] as number)} r={3.5} fill="var(--color-chart-lowest)" />
+                          </g>
+                        );
+                      })()
                     : null}
 
-                {/* The end dot: where the cheapest line stands now. */}
-                {type !== 'candles' && study.lines.lowest
-                  ? (() => {
-                      const index = lowestValues.map((value, position) => (value === null ? -1 : position)).filter((position) => position >= 0).pop();
-                      if (index === undefined) return null;
-                      return (
-                        <g>
-                          <circle cx={x(index)} cy={yOf(lowestValues[index] as number)} r={7} fill="var(--color-chart-lowest)" opacity={0.2} />
-                          <circle cx={x(index)} cy={yOf(lowestValues[index] as number)} r={3.5} fill="var(--color-chart-lowest)" />
-                        </g>
-                      );
-                    })()
-                  : null}
+                  {/* Your trades: ▲ bought, ▼ sold, at the unit price. */}
+                  {shownTrades.map((trade, index) => {
+                    const cx = xOfT(Math.min(Math.max(trade.t, fullMin), fullMax));
+                    const cy = yOf(trade.price);
+                    const points = trade.side === 'buy' ? `${cx - 5},${cy + 4} ${cx + 5},${cy + 4} ${cx},${cy - 4}` : `${cx - 5},${cy - 4} ${cx + 5},${cy - 4} ${cx},${cy + 4}`;
+                    return <polygon key={`${trade.t}:${index}`} points={points} fill="var(--color-chart-you)" stroke="var(--color-bg-surface)" strokeWidth={1.5} />;
+                  })}
+                </g>
 
-                {/* Your trades: ▲ bought, ▼ sold, at the unit price. */}
-                {shownTrades.map((trade, index) => {
-                  const cx = xOfT(Math.min(Math.max(trade.t, tMin), tMax));
-                  const cy = yOf(trade.price);
-                  const points = trade.side === 'buy' ? `${cx - 5},${cy + 4} ${cx + 5},${cy + 4} ${cx},${cy - 4}` : `${cx - 5},${cy - 4} ${cx + 5},${cy - 4} ${cx},${cy + 4}`;
-                  return <polygon key={`${trade.t}:${index}`} points={points} fill="var(--color-chart-you)" stroke="var(--color-bg-surface)" strokeWidth={1.5} />;
-                })}
+                <g clipPath={`url(#${clipId}-panes)`}>{panes.map(renderPane)}</g>
 
-                {panes.map(renderPane)}
+                {/* A drag to zoom: the span shades, its ends get a line. */}
+                {dragging && dragPills.length === 2 ? (
+                  <g pointerEvents="none">
+                    <rect x={dragPills[0].px} y={0} width={Math.max(1, dragPills[1].px - dragPills[0].px)} height={heights.total - X_AXIS} fill="var(--color-fill)" />
+                    <line x1={dragPills[0].px} x2={dragPills[0].px} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-ink-faint)" />
+                    <line x1={dragPills[1].px} x2={dragPills[1].px} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-ink-faint)" />
+                  </g>
+                ) : null}
 
                 {/* Crosshair */}
                 {hover !== null && hoverBucket ? (
@@ -648,22 +954,38 @@ export function PriceChart({
                   width={plotWidth}
                   height={heights.total - X_AXIS}
                   fill="transparent"
+                  className="touch-none"
+                  onPointerDown={onPointerDown}
                   onPointerMove={onPointerMove}
-                  onPointerLeave={() => setHover(null)}
+                  onPointerUp={onPointerUp}
+                  onPointerCancel={() => setDrag(null)}
+                  onPointerLeave={() => (dragRef.current ? undefined : setHover(null))}
                 />
               </svg>
 
               {/* Event names, where each event enters the range (its start, or the left edge). */}
-              {shownEvents.map((event, index) => (
+              {shownEvents.map((event, index) =>
+                xOfT(event.to) < 0 || xOfT(event.from) > plotWidth - 24 ? null : (
                   <span
                     key={`${event.kind}:${event.start}`}
                     className="pointer-events-none absolute flex items-center gap-1.5 text-2xs leading-4 font-semibold whitespace-nowrap text-accent-amber"
-                    style={{ left: xOfT(event.from) + 6, top: 4 + (index % 2) * 16 }}
+                    style={{ left: Math.max(0, xOfT(event.from)) + 6, top: 4 + (index % 2) * 16 }}
                   >
                     <i className="ti ti-flag text-xs" aria-hidden="true" />
                     {t(EVENT_LABEL[event.kind])}
                   </span>
-                ))}
+                ),
+              )}
+
+              {/* Every pane's bottom edge resizes it. Before the labels, so their × stays on top. */}
+              {hasData ? (
+                <>
+                  <PaneEdge y={heights.price} {...edgeProps('price', t('chart.pane.price'), heights.price)} />
+                  {panes.map((pane) => (
+                    <PaneEdge key={pane.key} y={pane.top + pane.height} {...edgeProps(pane.key, t(PANE_META[pane.key].label), pane.height)} />
+                  ))}
+                </>
+              ) : null}
 
               {/* Pane labels, each with its own remove. */}
               {panes.map((pane) => {
@@ -693,7 +1015,8 @@ export function PriceChart({
                 );
               })}
 
-              {timeTicks.map((tick, index) => (
+              {timeTicks.map((tick, index) =>
+                dragPills.some((pill) => Math.abs(pill.px - xOfT(tick)) < PILL_CLEARANCE) ? null : (
                 <span
                   key={tick}
                   className="absolute text-2xs leading-3 whitespace-nowrap text-ink-faint tabular-nums"
@@ -703,7 +1026,21 @@ export function PriceChart({
                     transform: index === 0 ? 'none' : index === timeTicks.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
                   }}
                 >
-                  {formatTick(tick)}
+                  {formatTick(tick, tMax - tMin)}
+                </span>
+                ),
+              )}
+              {dragPills.map((pill, index) => (
+                <span
+                  key={index}
+                  className="pointer-events-none absolute rounded-sm border border-line-hover bg-bg-elevated px-1.5 text-2xs leading-4 whitespace-nowrap text-ink tabular-nums"
+                  style={{
+                    left: Math.min(Math.max(pill.px, 48), plotWidth - 48),
+                    top: heights.total - X_AXIS + 3,
+                    transform: 'translateX(-50%)',
+                  }}
+                >
+                  {formatHover(pill.t)}
                 </span>
               ))}
 
@@ -741,9 +1078,9 @@ export function PriceChart({
             <div className="relative shrink-0" style={{ width: ladderWidth, height: heights.total - X_AXIS }}>
               <div className="absolute inset-y-0 left-0 w-px bg-line" aria-hidden="true" />
               <svg width={LADDER_TICKS} height={heights.price} className="absolute top-0 left-0" aria-hidden="true">
-                {laidLevels.map((level) => (
+                {laidLevels.filter((level) => level.pinned === null).map((level) => (
                   <polyline
-                    key={level.price}
+                    key={level.keys.join()}
                     fill="none"
                     stroke="var(--color-line-hover)"
                     points={`0,${level.anchorY} 24,${level.anchorY} 36,${level.labelY}`}
@@ -776,7 +1113,10 @@ export function PriceChart({
                     style={{ left: LADDER_TICKS, right: 0, top: level.labelY - 10 }}
                   >
                     <Swatch color={meta.color} style={meta.style} />
-                    <span className="min-w-0 truncate">{label}</span>
+                    <span className="min-w-0 truncate">
+                      {level.pinned ? <span aria-hidden="true">{level.pinned === 'up' ? '↑ ' : '↓ '}</span> : null}
+                      {label}
+                    </span>
                     <b
                       className="ml-auto text-sm font-semibold tabular-nums"
                       style={{ color: level.keys.includes('cheapest') ? 'var(--color-chart-lowest)' : 'var(--color-ink)' }}
@@ -791,7 +1131,7 @@ export function PriceChart({
                   </span>
                 );
                 return hint ? (
-                  <Tooltip key={level.price}>
+                  <Tooltip key={level.keys.join()}>
                     <TooltipTrigger render={<span tabIndex={0} className="focus-visible:outline-none" />}>{row}</TooltipTrigger>
                     <TooltipContent side="left" className="max-w-64">
                       <span className="block font-semibold text-ink">
@@ -801,7 +1141,7 @@ export function PriceChart({
                     </TooltipContent>
                   </Tooltip>
                 ) : (
-                  <span key={level.price}>{row}</span>
+                  <span key={level.keys.join()}>{row}</span>
                 );
               })}
             </div>
@@ -812,4 +1152,4 @@ export function PriceChart({
   );
 }
 
-export { WIDE_CHART_MIN, LADDER_WIDE, LADDER_NARROW, Swatch };
+export { WIDE_CHART_MIN, LADDER_WIDE, LADDER_NARROW, Swatch, StartsLate };

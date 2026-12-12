@@ -253,16 +253,34 @@ export function summarizeRange(buckets: ChartBucket[], now: number | null): Rang
   };
 }
 
+/**
+ * The bucket where the last of an indicator's lines begins, when that is past the first bucket: the
+ * indicator needs history the range does not have, so it starts late. Null when every line starts
+ * at the first bucket or nothing is drawn.
+ */
+export function lateStart(lines: Array<ReadonlyArray<number | null> | null | undefined>): number | null {
+  let start = -1;
+  for (const line of lines) {
+    if (!line) continue;
+    const first = line.findIndex((value) => value !== null && Number.isFinite(value));
+    if (first > start) start = first;
+  }
+  return start > 0 ? start : null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Scales
 
-/** Round tick values covering [min, max], about `target` of them. */
+/**
+ * Round tick values covering [min, max], about `target` of them. Prices are whole platinum, so the
+ * step is whole too (1, 2, 5, 10, 20…): a 2.5 step would print 62.5 as "63" and look uneven.
+ */
 export function niceTicks(min: number, max: number, target = 6): number[] {
   if (!Number.isFinite(min) || !Number.isFinite(max)) return [];
   if (max <= min) return [Math.round(min)];
-  const rough = (max - min) / Math.max(1, target);
+  const rough = Math.max(1, (max - min) / Math.max(1, target));
   const magnitude = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((value) => value >= rough) ?? magnitude * 10;
+  const step = [1, 2, 5, 10].map((factor) => factor * magnitude).find((value) => value >= rough) ?? magnitude * 10;
   const ticks: number[] = [];
   for (let value = Math.ceil(min / step) * step; value <= max + step * 1e-9; value += step) {
     ticks.push(Math.round(value * 1e6) / 1e6);
@@ -336,18 +354,28 @@ export interface LevelInput {
 }
 
 export interface LaidOutLevel {
-  /** Levels at the same whole price share one row ("Sell at, listed"), in input order. */
+  /**
+   * Levels at the same whole price share one row ("Sell at · your listing"), in input order. Cheapest
+   * now never shares: it is the live anchor row, so a target at its price gets a row of its own.
+   */
   keys: LevelKey[];
   price: number;
   /** The level's true height. */
   anchorY: number;
   /** Where its label sits after close ones are fanned out. */
   labelY: number;
+  /**
+   * Set when the level is off the visible price domain (zoomed in): its row is pinned to the
+   * ladder's top (`up`) or bottom (`down`) edge with an arrow, and it draws no line or leader.
+   */
+  pinned: 'up' | 'down' | null;
 }
 
 /**
  * Places each level's label at its real height, merging equal prices into one row and fanning out
  * labels closer than `rowHeight`, kept inside [top, bottom]. A leader line joins anchor to label.
+ * With `bounds` (the visible price domain while zoomed), a level outside it anchors at the edge
+ * it is beyond and is marked `pinned`; the nearest pinned level sits closest to the plot.
  */
 export function layoutLevels(
   levels: LevelInput[],
@@ -355,20 +383,24 @@ export function layoutLevels(
   rowHeight: number,
   top: number,
   bottom: number,
+  bounds?: { min: number; max: number } | null,
 ): LaidOutLevel[] {
   const merged: LaidOutLevel[] = [];
   for (const level of levels) {
     if (!Number.isFinite(level.price)) continue;
     const price = Math.round(level.price);
-    const row = merged.find((entry) => entry.price === price);
+    const isAnchor = level.key === 'cheapest';
+    const row = merged.find((entry) => entry.price === price && entry.keys.includes('cheapest') === isAnchor);
     if (row) {
       if (!row.keys.includes(level.key)) row.keys.push(level.key);
     } else {
-      const y = yOf(price);
-      merged.push({ keys: [level.key], price, anchorY: y, labelY: y });
+      const pinned = bounds ? (price > bounds.max ? 'up' : price < bounds.min ? 'down' : null) : null;
+      const y = pinned === 'up' ? top : pinned === 'down' ? bottom : yOf(price);
+      merged.push({ keys: [level.key], price, anchorY: y, labelY: y, pinned });
     }
   }
-  merged.sort((left, right) => left.anchorY - right.anchorY);
+  // Higher prices first, so rows pinned to one edge keep price order.
+  merged.sort((left, right) => left.anchorY - right.anchorY || right.price - left.price);
   const half = rowHeight / 2;
   // Push down from the top, then pull back up from the bottom: the classic two-pass fan.
   for (let index = 0; index < merged.length; index += 1) {

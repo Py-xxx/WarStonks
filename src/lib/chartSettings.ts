@@ -8,7 +8,8 @@
  *
  * **What a preset holds:** the price lines, the levels, the indicators and the lower panes. Not
  * the chart type, the range or the markers: those are how you look and what you did, not a way of
- * reading the market, and switching preset must not hide your own trades.
+ * reading the market, and switching preset must not hide your own trades. Pane heights are kept
+ * here too (`heights`), outside presets: how tall you like RSI is not a way of reading the market.
  */
 
 export type ChartDomainKey = '48h' | '7d' | '30d' | '90d';
@@ -20,6 +21,8 @@ export type ChartOverlayKey = 'ema' | 'sma' | 'bollinger' | 'donchian' | 'vwap';
 export type ChartPaneKey = 'volume' | 'rsi' | 'macd' | 'spread';
 export type ChartMarkerKey = 'trades' | 'watch' | 'listing' | 'events';
 export type ChartReadFrom = 'lowestSell' | 'medianSell' | 'weightedAvg';
+/** A pane whose bottom edge can be dragged: the price pane or a lower one. */
+export type ChartHeightKey = 'price' | ChartPaneKey;
 
 export const CHART_SETTINGS_STORAGE_KEY = 'warstonks.chartSettings.v1';
 /** The price pane keeps most of the height: at most this many lower panes at once. */
@@ -45,6 +48,12 @@ export const LEVEL_KEYS: ChartLevelKey[] = ['buySell', 'fairBand', 'zones'];
 export const OVERLAY_KEYS: ChartOverlayKey[] = ['ema', 'sma', 'bollinger', 'donchian', 'vwap'];
 export const PANE_KEYS: ChartPaneKey[] = ['volume', 'rsi', 'macd', 'spread'];
 export const MARKER_KEYS: ChartMarkerKey[] = ['trades', 'watch', 'listing', 'events'];
+export const HEIGHT_KEYS: ChartHeightKey[] = ['price', ...PANE_KEYS];
+/** Drag limits, in px. The price pane keeps room for its levels; a lower pane for its label. */
+export const HEIGHT_LIMITS: Record<'price' | 'pane', { min: number; max: number }> = {
+  price: { min: 200, max: 560 },
+  pane: { min: 56, max: 240 },
+};
 const CHART_TYPES: ChartType[] = ['line', 'area', 'candles'];
 const READ_FROM: ChartReadFrom[] = ['lowestSell', 'medianSell', 'weightedAvg'];
 
@@ -77,6 +86,8 @@ export interface ChartSettings {
   /** The preset last picked; `null` once it is deleted. Edited = `study` differs from it. */
   presetId: string | null;
   custom: ChartPreset[];
+  /** Heights you dragged a pane to. A pane missing here is at its default (`chartView.ts`). */
+  heights: Partial<Record<ChartHeightKey, number>>;
 }
 
 function record<K extends string>(keys: K[], on: K[]): Record<K, boolean> {
@@ -137,7 +148,38 @@ export function defaultChartSettings(): ChartSettings {
     study: cloneStudy(BUILT_IN_PRESETS[0].study),
     presetId: 'clean',
     custom: [],
+    heights: {},
   };
+}
+
+/** A height kept inside its pane's drag limits, in whole px. */
+export function clampChartHeight(key: ChartHeightKey, px: number): number {
+  const limits = HEIGHT_LIMITS[key === 'price' ? 'price' : 'pane'];
+  return Math.round(Math.min(limits.max, Math.max(limits.min, px)));
+}
+
+/** Sets a pane's height (clamped), or forgets it with `null` so the pane is at its default again. */
+export function setChartHeight(settings: ChartSettings, key: ChartHeightKey, px: number | null): ChartSettings {
+  const heights = { ...settings.heights };
+  if (px === null || !Number.isFinite(px)) {
+    if (!(key in heights)) return settings;
+    delete heights[key];
+  } else {
+    const next = clampChartHeight(key, px);
+    if (heights[key] === next) return settings;
+    heights[key] = next;
+  }
+  return { ...settings, heights };
+}
+
+function parseHeights(raw: unknown): Partial<Record<ChartHeightKey, number>> {
+  const source = isRecord(raw) ? raw : {};
+  const out: Partial<Record<ChartHeightKey, number>> = {};
+  for (const key of HEIGHT_KEYS) {
+    const value = source[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = clampChartHeight(key, value);
+  }
+  return out;
 }
 
 function cloneStudy(value: ChartStudy): ChartStudy {
@@ -226,6 +268,7 @@ export function parseChartSettings(raw: string | null | undefined): ChartSetting
     study: parseStudy(parsed.study, defaults.study),
     presetId,
     custom,
+    heights: parseHeights(parsed.heights),
   };
 }
 

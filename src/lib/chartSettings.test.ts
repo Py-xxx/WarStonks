@@ -12,6 +12,7 @@ import {
   renameCustomPreset,
   saveCustomPreset,
   serializeChartSettings,
+  setChartHeight,
   setDomain,
   togglePane,
 } from './chartSettings.ts';
@@ -119,4 +120,29 @@ test('a preset is described in menu order', () => {
     { kind: 'overlay', key: 'donchian' },
     { kind: 'pane', key: 'volume', withAverage: true },
   ]);
+});
+
+test('pane heights: kept outside presets, clamped, forgotten with null', () => {
+  const base = defaultChartSettings();
+  assert.deepEqual(base.heights, {});
+  const tall = setChartHeight(base, 'rsi', 180);
+  assert.equal(tall.heights.rsi, 180);
+  // Not part of the study: the preset is not "edited".
+  assert.equal(activePreset(tall).edited, false);
+  // Applying a preset keeps your heights.
+  assert.equal(applyPreset(tall, 'trend').heights.rsi, 180);
+  assert.equal(setChartHeight(base, 'price', 9000).heights.price, 560);
+  assert.equal(setChartHeight(base, 'volume', 3).heights.volume, 56);
+  assert.deepEqual(setChartHeight(tall, 'rsi', null).heights, {});
+  // No change, same object: the store skips the write.
+  assert.equal(setChartHeight(tall, 'rsi', 180), tall);
+  assert.equal(setChartHeight(base, 'rsi', null), base);
+});
+
+test('pane heights round-trip and are repaired on read', () => {
+  const saved = setChartHeight(setChartHeight(defaultChartSettings(), 'price', 420), 'macd', 140);
+  assert.deepEqual(parseChartSettings(serializeChartSettings(saved)).heights, { price: 420, macd: 140 });
+  const repaired = parseChartSettings(JSON.stringify({ heights: { price: 'tall', rsi: 1000, chart: 5, volume: 90.4 } }));
+  assert.deepEqual(repaired.heights, { rsi: 240, volume: 90 });
+  assert.deepEqual(parseChartSettings(JSON.stringify({ heights: [1, 2] })).heights, {});
 });
