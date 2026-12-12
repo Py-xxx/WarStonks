@@ -1953,6 +1953,7 @@ export const pt: Record<string, string> = {
   'opp.reasonOwnPartsOf': 'Você possui {owned}/{needed} peças de {set}',
   'opp.reasonOwnRelicsThatDrop': 'Você possui relíquias que dropam {names}',
   'opp.reasonStillNeed': 'Ainda falta: {names}',
+  'opp.reasonNewItem': 'Item novo: o preço deve cair',
   'opp.reasonCompletingNetsVs': 'Completar rende ~{a}p vs ~{b}p vendendo suas peças',
   'opp.reasonCompletedSetSells': 'Conjunto completo vende ~{price}p (peças custam ~{cost}p)',
   'opp.reasonFinishingNetsOnly': 'Terminar o conjunto rende apenas ~{a}p — vender suas peças rende ~{b}p',

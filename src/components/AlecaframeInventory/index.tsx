@@ -264,9 +264,7 @@ function ValueCell({
       <TooltipTrigger
         render={
           <span
-            className={`cursor-default font-mono font-semibold tabular-nums ${
- align === 'row' ? 'text-xs' : 'text-xs'
- } ${valuation.fromUnrankedVariant ? 'text-ink-dim' : 'text-ink'}`}
+            className="cursor-default font-mono text-xs font-semibold text-accent-green tabular-nums"
           />
         }
       >
@@ -281,12 +279,8 @@ function ValueCell({
 }
 
 /**
- * One inventory item as a **row** — the default.
- *
- * The grid this replaced could not answer the question you open an inventory to ask. Unit prices
- * in 10px text scattered across fifteen columns of near-identical dark icons are not comparable;
- * the same numbers in a column are. Rows also have room for the **stack total**, which is the
- * figure that actually decides a sale and which the tiles had nowhere to put.
+ * One inventory item as a **row** — the optional view. Unit prices in a column compare at a
+ * glance; the tiles are the default since 2026-12-12 (user's call).
  */
 function InventoryRow({
   item,
@@ -301,7 +295,6 @@ function InventoryRow({
 }) {
   const { t } = useTranslation();
   const { primary, secondary } = splitItemLabel(item);
-  const valuation = valueItem(item, prices);
 
   const content = (
     <>
@@ -323,16 +316,13 @@ function InventoryRow({
         <RankPips item={item} />
       </span> : null}
 
-      {/* Count and stack total sit together: `3 × 15p = 45p` is one thought, and splitting them
-          across the row is what made the tile grid unable to state it at all. */}
+      {/* Unit price only. A `count × price` stack total read as a second price (user,
+          2026-12-12); the page's Value stat still sums the stacks. */}
       <span className="w-12 shrink-0 text-right font-mono text-xs text-ink-soft tabular-nums">
         ×{item.count}
       </span>
       <span className="w-16 shrink-0 text-right">
         <ValueCell item={item} prices={prices} align="row" />
-      </span>
-      <span className="w-20 shrink-0 text-right font-mono text-xs font-bold text-accent-green tabular-nums">
-        {valuation ? formatPlatinum(valuation.totalPlatinum) : '—'}
       </span>
     </>
   );
@@ -359,7 +349,7 @@ function InventoryRow({
 }
 
 /**
- * One inventory item as a **tile** — the optional view.
+ * One inventory item as a **tile** — the default view.
  *
  * Kept because Mods and Arcanes have genuinely distinctive art and few enough entries to browse
  * visually. Deliberately larger than the tiles it replaces: at the old size the art was a grey
@@ -378,7 +368,6 @@ function InventoryTile({
 }) {
   const { t } = useTranslation();
   const { primary, secondary } = splitItemLabel(item);
-  const valuation = valueItem(item, prices);
 
   const content = (
     <>
@@ -400,14 +389,7 @@ function InventoryTile({
         ) : null}
       </span>
       {showsRank ? <RankPips item={item} /> : null}
-      <span className="flex items-baseline gap-1.5">
-        <ValueCell item={item} prices={prices} align="tile" />
-        {valuation && item.count > 1 ? (
-          <span className="font-mono text-2xs font-bold text-accent-green tabular-nums">
-            {formatPlatinum(valuation.totalPlatinum)}
-          </span>
-        ) : null}
-      </span>
+      <ValueCell item={item} prices={prices} align="tile" />
     </>
   );
 
@@ -476,7 +458,8 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [sortKey, setSortKey] = useState<SortKey>('value');
-  const [view, setView] = useState<ViewMode>('list');
+  // Cards by default (user, 2026-12-12); the list stays one click away.
+  const [view, setView] = useState<ViewMode>('grid');
 
   const [relicDrops, setRelicDrops] = useState<RelicDropIndex>(() => cachedRelicDrops);
   const [openRelic, setOpenRelic] = useState<AlecaframeItem | null>(null);
@@ -568,11 +551,9 @@ export function AlecaframeInventoryPanel({ tab }: { tab: AlecaframeInventoryTab 
       })
       .sort((left, right) => {
         if (sortKey === 'value') {
-          // Stack total, not unit price: the list shows both, and "what is my most valuable
-          // holding" is a question about the stack. The tile grid sorted on unit price because
-          // it had nowhere to show a total.
-          const leftValue = valueItem(left, prices)?.totalPlatinum ?? -1;
-          const rightValue = valueItem(right, prices)?.totalPlatinum ?? -1;
+          // Unit price: the one figure each card and row shows, so the order reads true.
+          const leftValue = valueItem(left, prices)?.entry.exitPrice ?? -1;
+          const rightValue = valueItem(right, prices)?.entry.exitPrice ?? -1;
           return rightValue - leftValue || left.name.localeCompare(right.name);
         }
         if (sortKey === 'rank') {

@@ -1148,6 +1148,18 @@ pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Oppor
         opportunity.priced_at = Some(scanner.computed_at.clone());
     }
 
+    // New items: launch prices fall for weeks, so a play priced on one overstates it. Best-effort:
+    // without the lookup the board is unpenalised, never empty.
+    let subject_slugs: Vec<String> = opportunities
+        .iter()
+        .flat_map(opportunity_item_slugs)
+        .collect::<HashSet<String>>()
+        .into_iter()
+        .collect();
+    if let Ok(new_slugs) = crate::market_observatory::new_item_slugs(app, &subject_slugs) {
+        apply_new_item_penalty(&mut opportunities, &new_slugs);
+    }
+
     // Rank for the quest-board feel: high value first, but interleave categories and cap the list.
     let ranked = rank_and_diversify(opportunities, &config);
 
@@ -1157,6 +1169,47 @@ pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Oppor
     }
 
     Ok(ranked)
+}
+
+/// What a play built on a new item keeps of its confidence and score. Half: the launch price is
+/// the one input every detector leans on, and it is the one most likely to be wrong for weeks.
+/// The Market verdict is not touched (`ACTION_RULE_VERSION`), only the board's ranking.
+const NEW_ITEM_PENALTY: f64 = 0.5;
+
+/// Every item a play is about: its set and the items its actions buy or sell.
+fn opportunity_item_slugs(opportunity: &Opportunity) -> Vec<String> {
+    opportunity
+        .set_slug
+        .iter()
+        .cloned()
+        .chain(opportunity.actions.iter().filter_map(|action| action.item_slug.clone()))
+        .collect()
+}
+
+/// Scales confidence and score of every play that touches a new item (`new_slugs`, from
+/// `market_observatory::new_item_slugs`), relabels its confidence, and puts the reason first so
+/// the card's three-reason cap cannot hide it. Runs before `rank_and_diversify`.
+pub fn apply_new_item_penalty(opportunities: &mut [Opportunity], new_slugs: &HashSet<String>) {
+    if new_slugs.is_empty() {
+        return;
+    }
+    for opportunity in opportunities.iter_mut() {
+        if !opportunity_item_slugs(opportunity).iter().any(|slug| new_slugs.contains(slug)) {
+            continue;
+        }
+        opportunity.confidence = (opportunity.confidence * NEW_ITEM_PENALTY).clamp(0.0, 1.0);
+        opportunity.confidence_label = confidence_label(opportunity.confidence).into();
+        opportunity.score *= NEW_ITEM_PENALTY;
+        opportunity.reasons.insert(
+            0,
+            OpportunityReason {
+                icon: "warning".into(),
+                text_key: "opp.reasonNewItem".into(),
+                text_params: HashMap::new(),
+                source: "market".into(),
+            },
+        );
+    }
 }
 
 /// Event emitted when an input the board depends on changes (owned parts, relics, a fresh scan),
@@ -1568,6 +1621,49 @@ mod tests {
             actions: vec![],
             score,
         }
+    }
+
+    #[test]
+    fn a_play_on_a_new_item_loses_half_its_confidence_and_score_and_says_why_first() {
+        let mut new_set = scored("set", 100.0);
+        new_set.set_slug = Some("new_prime_set".into());
+        new_set.reasons.push(OpportunityReason {
+            icon: "math".into(),
+            text_key: "opp.reasonCompletingNets".into(),
+            text_params: HashMap::new(),
+            source: "math".into(),
+        });
+        let mut old_set = scored("set", 100.0);
+        old_set.set_slug = Some("old_prime_set".into());
+        let mut plays = vec![new_set, old_set];
+
+        let new_slugs: HashSet<String> = ["new_prime_set".to_string()].into_iter().collect();
+        apply_new_item_penalty(&mut plays, &new_slugs);
+
+        assert_eq!(plays[0].score, 50.0);
+        assert_eq!(plays[0].confidence, 0.5);
+        assert_eq!(plays[0].confidence_label, confidence_label(0.5));
+        assert_eq!(plays[0].reasons[0].text_key, "opp.reasonNewItem");
+        assert_eq!(plays[0].reasons.len(), 2);
+        // An old item is untouched.
+        assert_eq!(plays[1].score, 100.0);
+        assert!(plays[1].reasons.is_empty());
+    }
+
+    #[test]
+    fn a_new_item_is_caught_through_an_action_not_only_the_set() {
+        let mut reprice = scored("reprice", 40.0);
+        reprice.actions.push(OpportunityAction {
+            kind: "sellPart".into(),
+            label_key: String::new(),
+            label_params: HashMap::new(),
+            item_slug: Some("new_mod".into()),
+            item_name: None,
+            price: None,
+        });
+        let mut plays = vec![reprice];
+        apply_new_item_penalty(&mut plays, &["new_mod".to_string()].into_iter().collect());
+        assert_eq!(plays[0].score, 20.0);
     }
 
     fn stale(days: i64, value: i64, listed: bool, status: &str) -> StaleHoldInput {

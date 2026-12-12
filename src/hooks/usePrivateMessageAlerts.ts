@@ -12,11 +12,12 @@ import { useAppStore } from '../stores/useAppStore';
 
 /**
  * How often to drain Warframe's `EE.log`. The log is written as events happen, so this
- * interval is the notification latency. A second is responsive without being wasteful —
- * the poll is a `stat` plus a read of only what was appended, and returns immediately
- * when nothing has been.
+ * interval is the detection latency (was 1000 ms). A quiet poll is one `stat`; the file is
+ * opened (shared read/write, no lock) only when it grew, and only the new bytes are read.
+ * The DM decision window follows real quiet time in the backend, so polling faster cannot
+ * misread a tab the user opened as an incoming DM.
  */
-const POLL_INTERVAL_MS = 1000;
+const POLL_INTERVAL_MS = 250;
 
 /**
  * Notifies when someone opens a DM with the user in-game.

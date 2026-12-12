@@ -31,6 +31,14 @@ export interface FarmPlannerSet {
   components: Array<{ component: ArbitrageScannerComponentEntry; missingQuantity: number }>;
 }
 
+/** Copies of one relic held at one refinement, with this part's per-run chance there. */
+export interface FarmHeldRefinement {
+  refinement: RefinementKey;
+  count: number;
+  /** Per-run chance of the part at this refinement, as a percentage. */
+  chance: number;
+}
+
 export interface FarmPartRelic {
   relic: RelicRoiEntry;
   owned: OwnedRelicEntry;
@@ -38,10 +46,16 @@ export interface FarmPartRelic {
   label: string;
   /** Copies held, all refinements. */
   count: number;
-  /** The refinement to run for this part: the best chance among those you hold. */
+  /** Each refinement you hold, Radiant first. `count` above is their sum, not a count of
+   *  `refinement`: 1 Exceptional + 17 Intact is two entries here, never "18 Exceptional". */
+  held: FarmHeldRefinement[];
+  /** The refinement you hold with the best chance of this part. */
   refinement: RefinementKey;
   /** Per-run chance of this part at `refinement`, as a percentage. */
   chance: number;
+  /** Expected platinum / ducats from one run of this relic, every drop counted (`relicRunValue`). */
+  platPerRun: number | null;
+  ducatsPerRun: number | null;
 }
 
 /** A relic that drops the part, whether you hold it or not: what a 0-relic card lists. */
@@ -72,9 +86,10 @@ export interface FarmPart {
   runsForTarget: number | null;
   /** Ducats the part trades for at Baro; `null` when the catalog has none. */
   ducats: number | null;
-  /** Expected platinum from one run of your best relic for it: chance × the part's sell price. */
+  /** The best `FarmPartRelic.platPerRun` among the relics you hold that drop it: what the Plat
+   *  profit sort ranks by. A whole relic's run, not this part's share of it. */
   platPerRun: number | null;
-  /** Expected ducats from the same run: chance × `ducats`. */
+  /** The same for ducats (Most ducats). */
   ducatsPerRun: number | null;
 }
 
@@ -109,6 +124,53 @@ function bestHeldRefinement(
   return best;
 }
 
+/** Refinements you hold of a relic, Radiant first, with the chance of `drop` at each. */
+function heldRefinements(drop: RelicRoiDropEntry, owned: OwnedRelicEntry): FarmHeldRefinement[] {
+  const held: FarmHeldRefinement[] = [];
+  for (const refinement of [...REFINEMENT_KEYS].reverse()) {
+    const count = owned.counts[refinement] ?? 0;
+    const chance = chanceAt(drop, refinement);
+    if (count > 0 && chance !== null) held.push({ refinement, count, chance });
+  }
+  return held;
+}
+
+/**
+ * What one run of a relic you hold is worth on average, in platinum or ducats.
+ *
+ * The rule (user, 2026-12-12): a relic's run is worth every drop it can give, not just the part on
+ * the card. Per refinement, `Σ over the relic's drops of chance at that refinement × the drop's
+ * value`; then the average over the copies you hold, weighted by how many you hold at each
+ * refinement. So 1 Exceptional + 17 Intact is worth (1 × Exceptional value + 17 × Intact value)
+ * / 18 per run: your own stock, not the best copy. A drop with no value (no price, or no ducats,
+ * like Forma) counts as 0; `null` only when no drop has a value at all.
+ */
+export function relicRunValue(
+  relic: RelicRoiEntry,
+  owned: OwnedRelicEntry,
+  valueOf: (drop: RelicRoiDropEntry) => number | null,
+): number | null {
+  if (!relic.drops.some((drop) => valueOf(drop) !== null)) return null;
+  let copies = 0;
+  let total = 0;
+  for (const refinement of REFINEMENT_KEYS) {
+    const count = owned.counts[refinement] ?? 0;
+    if (count <= 0) continue;
+    let perRun = 0;
+    for (const drop of relic.drops) {
+      perRun += ((chanceAt(drop, refinement) ?? 0) / 100) * (valueOf(drop) ?? 0);
+    }
+    copies += count;
+    total += count * perRun;
+  }
+  return copies > 0 ? Math.round((total / copies) * 10) / 10 : null;
+}
+
+/** A drop's sell price as the relic scan has it, for drops that are not the card's part. */
+function dropSellPrice(drop: RelicRoiDropEntry): number | null {
+  return drop.recommendedExitPrice ?? drop.currentStatsPrice ?? null;
+}
+
 function setRatio(set: FarmPart['set']): number {
   return set.total > 0 ? set.held / set.total : 0;
 }
@@ -118,17 +180,6 @@ function closerSet(left: FarmPart['set'], right: FarmPart['set']): boolean {
   const delta = setRatio(left) - setRatio(right);
   if (delta !== 0) return delta > 0;
   return (left.profit ?? Number.NEGATIVE_INFINITY) > (right.profit ?? Number.NEGATIVE_INFINITY);
-}
-
-/** What one copy of the part sells for: the relic scan's exit price, else the scanner's. */
-function partSellPrice(drop: RelicRoiDropEntry | undefined, component: ArbitrageScannerComponentEntry) {
-  return (
-    drop?.recommendedExitPrice ??
-    drop?.currentStatsPrice ??
-    component.currentStatsPrice ??
-    component.recommendedEntryPrice ??
-    null
-  );
 }
 
 /**
@@ -262,8 +313,11 @@ export function buildFarmParts(
         owned,
         label,
         count: owned.counts.total,
+        held: heldRefinements(drop, owned),
         refinement: best.refinement,
         chance: best.chance,
+        platPerRun: relicRunValue(relic, owned, dropSellPrice),
+        ducatsPerRun: relicRunValue(relic, owned, (candidate) => ducatsBySlug.get(candidate.slug) ?? null),
       });
     }
   }
@@ -305,16 +359,12 @@ export function buildFarmParts(
     part.atLeastOne = summary.totalRelics > 0 ? summary.atLeastOne : null;
     part.runsForTarget = summary.runsForTargetOdds;
 
-    // Your best relic for it, at the refinement you hold: the run you would actually do.
-    const best = part.relics[0];
-    const bestDrop = best.relic.drops.find((candidate) =>
-      dropKeys(candidate).some((key) => dropKeys(part.component).includes(key)),
-    );
-    const price = partSellPrice(bestDrop, part.component);
-    const perRun = (value: number | null) =>
-      value === null ? null : Math.round((best.chance / 100) * value * 10) / 10;
-    part.platPerRun = perRun(price);
-    part.ducatsPerRun = perRun(part.ducats);
+    // The best relic you hold for it, by what a whole run is worth (`relicRunValue`).
+    const bestOf = (values: Array<number | null>) =>
+      values.reduce<number | null>((best, value) =>
+        value !== null && (best === null || value > best) ? value : best, null);
+    part.platPerRun = bestOf(part.relics.map((line) => line.platPerRun));
+    part.ducatsPerRun = bestOf(part.relics.map((line) => line.ducatsPerRun));
   }
 
   return [...parts.values()];

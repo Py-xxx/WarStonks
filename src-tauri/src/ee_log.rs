@@ -383,6 +383,14 @@ impl EeLogParser {
         let cutoff = self.latest_elapsed + SELF_STARTED_AFTER_S + 1.0;
         self.release_settled_tabs(cutoff)
     }
+
+    /// Like [`Self::flush_after_idle`], but only advances the log's clock by how long the file
+    /// has really been quiet. The tailer polls every 250 ms; jumping past the whole decision
+    /// window on the first quiet tick would release a tab the user opened before their own
+    /// whisper reached the log, and report it as an incoming DM.
+    pub fn flush_quiet_for(&mut self, quiet_s: f64) -> Vec<EeLogEvent> {
+        self.release_settled_tabs(self.latest_elapsed + quiet_s.max(0.0))
+    }
 }
 
 fn build_event_key(session_start: Option<OffsetDateTime>, elapsed_s: f64) -> String {
@@ -513,11 +521,18 @@ pub struct EeLogTailer {
     path: std::path::PathBuf,
     offset: u64,
     parser: EeLogParser,
+    /// When the file last grew; drives the DM decision window while the log is quiet.
+    last_growth: std::time::Instant,
 }
 
 impl EeLogTailer {
     pub fn new(path: impl Into<std::path::PathBuf>) -> Self {
-        Self { path: path.into(), offset: 0, parser: EeLogParser::new() }
+        Self {
+            path: path.into(),
+            offset: 0,
+            parser: EeLogParser::new(),
+            last_growth: std::time::Instant::now(),
+        }
     }
 
     /// Starts from the end, so attaching to an in-progress session doesn't replay hours
@@ -583,8 +598,10 @@ impl EeLogTailer {
             self.parser.reset_for_new_session();
         }
         if size == self.offset {
-            return Ok(self.parser.flush_after_idle());
+            let quiet_s = self.last_growth.elapsed().as_secs_f64();
+            return Ok(self.parser.flush_quiet_for(quiet_s));
         }
+        self.last_growth = std::time::Instant::now();
 
         let mut file = std::fs::File::open(&self.path)?;
         file.seek(SeekFrom::Start(self.offset))?;
@@ -623,7 +640,7 @@ fn shared_tailer() -> &'static std::sync::Mutex<Option<EeLogTailer>> {
 /// First call attaches at the *end* of the current file: a user who starts the app
 /// mid-session should not receive a burst of notifications for messages they already
 /// read hours ago.
-/// Polled every second, so off the main thread. The frontend never overlaps two polls.
+/// Polled every 250 ms, so off the main thread. The frontend never overlaps two polls.
 #[tauri::command]
 pub async fn poll_ee_log_events() -> Result<Vec<EeLogEvent>, String> {
     tauri::async_runtime::spawn_blocking(read_new_events)
@@ -779,6 +796,17 @@ mod tests {
         );
         parser.reset_for_new_session();
         assert!(parser.flush_after_idle().is_empty(), "buffered tab must not survive");
+    }
+
+    #[test]
+    fn a_short_quiet_spell_does_not_release_a_tab_early() {
+        let mut parser = EeLogParser::new();
+        parser.push_line(
+            "5.0 Script [Info]: ChatRedux::AddTab: Adding tab with channel name: \
+             FThem\u{e000} to index 6",
+        );
+        assert!(parser.flush_quiet_for(0.25).is_empty(), "inside the decision window");
+        assert_eq!(parser.flush_quiet_for(1.5).len(), 1, "released once the window passed");
     }
 
     const ANCHOR_LINE: &str = "0.1 Sys [Diag]: Current time: Mon Aug 10 23:38:18 2026 \

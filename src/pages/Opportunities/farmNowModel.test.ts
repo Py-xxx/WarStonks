@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { effectiveFarmGate, relicCountsKnown, type FarmNowGate } from './farmNowModel.ts';
+import type { FarmPartRelic } from '../../lib/farmParts.ts';
+import {
+  effectiveFarmGate,
+  orderRelicLines,
+  relicCountsKnown,
+  type FarmNowGate,
+} from './farmNowModel.ts';
 
 const kinds: FarmNowGate[] = [
   { kind: 'loading' },
@@ -34,4 +40,14 @@ test('relic counts are unknown only when they never loaded or failed', () => {
   assert.equal(relicCountsKnown({ kind: 'noOwnedRelics' }), true);
   assert.equal(relicCountsKnown({ kind: 'noInventory' }), true);
   assert.equal(relicCountsKnown({ kind: 'ready' }), true);
+});
+
+test('plat and ducats sorts put the relic worth the most per run first; other sorts keep chance order', () => {
+  const line = (label: string, chance: number, plat: number | null, ducats: number | null) =>
+    ({ label, chance, platPerRun: plat, ducatsPerRun: ducats }) as FarmPartRelic;
+  // Built in chance order, as buildFarmParts leaves them.
+  const lines = [line('A', 20, 1.5, 30), line('B', 10, 6, 12), line('C', 5, null, null)];
+  assert.deepEqual(orderRelicLines(lines, 'plat').map((l) => l.label), ['B', 'A', 'C']);
+  assert.deepEqual(orderRelicLines(lines, 'ducats').map((l) => l.label), ['A', 'B', 'C']);
+  assert.deepEqual(orderRelicLines(lines, 'odds').map((l) => l.label), ['A', 'B', 'C']);
 });

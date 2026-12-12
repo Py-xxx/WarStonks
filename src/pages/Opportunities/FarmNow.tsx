@@ -15,7 +15,7 @@ import { formatElapsedTime } from '../../lib/dateTime';
 import { FARM_PART_SORTS, type FarmPart, type FarmPartSort } from '../../lib/farmParts';
 import { ODDS_TARGET } from '../../lib/relicDropOdds';
 import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
-import { formatPlat, type FarmNowGate } from './farmNowModel';
+import { formatPlat, orderRelicLines, type FarmNowGate } from './farmNowModel';
 
 /**
  * What to farm (design pass 2026-12, option A1): one card per part you are missing from a set you
@@ -230,18 +230,22 @@ function FarmPartCard({
       <PartHeader part={part} figure={cardFigure(part, sort, t)} localizeName={localizeName} />
 
       <CardWell className="gap-1.5">
-        {part.relics.slice(0, RELIC_LINES).map((line) => (
-          <div
-            key={line.relic.slug}
-            className="grid grid-cols-[1fr_40px_76px_48px] items-baseline gap-2 font-mono text-xs tabular-nums"
-          >
-            <span className="truncate text-ink">{line.label}</span>
-            <span className="text-ink-dim">×{line.count}</span>
-            {/* Plain text: the refinement is a fact about the run, not a status to colour. */}
-            <span className="truncate text-ink-soft">{t(REFINEMENT_LABEL[line.refinement])}</span>
-            <span className="text-right text-ink">{Math.round(line.chance * 100) / 100}%</span>
-          </div>
-        ))}
+        {/* One row per refinement you hold (user, 2026-12-12): 1 Exceptional + 17 Intact read as
+            "×18 Exceptional" when the total sat beside the best refinement. */}
+        {orderRelicLines(part.relics, sort).slice(0, RELIC_LINES).flatMap((line) =>
+          line.held.map((held, index) => (
+            <div
+              key={`${line.relic.slug}:${held.refinement}`}
+              className="grid grid-cols-[1fr_76px_40px_48px] items-baseline gap-2 font-mono text-xs tabular-nums"
+            >
+              <span className="truncate text-ink">{index === 0 ? line.label : ''}</span>
+              {/* Plain text: the refinement is a fact about the run, not a status to colour. */}
+              <span className="truncate text-ink-soft">{t(REFINEMENT_LABEL[held.refinement])}</span>
+              <span className="text-right text-ink-dim">×{held.count}</span>
+              <span className="text-right text-ink">{Math.round(held.chance * 100) / 100}%</span>
+            </div>
+          )),
+        )}
       </CardWell>
 
       <div className="grid grid-cols-3 gap-2">

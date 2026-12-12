@@ -199,6 +199,8 @@ let worldStateInvasionsRefreshPromise: Promise<void> | null = null;
 let worldStateSyndicateMissionsRefreshPromise: Promise<void> | null = null;
 let worldStateVoidTraderRefreshPromise: Promise<void> | null = null;
 let tradeAccountLoadPromise: Promise<void> | null = null;
+let tradeActivityTimer: ReturnType<typeof setTimeout> | null = null;
+const TRADE_ACTIVITY_DEBOUNCE_MS = 1_500;
 
 /** One reference worldstate source held generically — raw payload + its load/cache state. */
 export interface WorldStateExtraEntry {
@@ -1634,6 +1636,13 @@ interface AppStore {
   requestSearchFocus: () => void;
   tradeOverviewReloadNonce: number;
   requestTradeOverviewReload: () => void;
+  /** Bumped when a completed trade is detected (EE.log or the backend's trade check). The trade
+   *  log re-reads its local cache on it; the open-orders overview reloads through
+   *  `tradeOverviewReloadNonce`. */
+  tradeActivityEpoch: number;
+  /** Debounced: the EE.log write and the backend's `wfm-trade-detected` event usually report the
+   *  same trade within a second, and that must cost one `GET /orders/my`, not two. */
+  noteTradeActivity: () => void;
 
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
@@ -2010,6 +2019,21 @@ export const useAppStore = create<AppStore>((set, get) => ({
   requestSearchFocus: () => set((state) => ({ searchFocusNonce: state.searchFocusNonce + 1 })),
   tradeOverviewReloadNonce: 0,
   requestTradeOverviewReload: () => set((state) => ({ tradeOverviewReloadNonce: state.tradeOverviewReloadNonce + 1 })),
+  tradeActivityEpoch: 0,
+  noteTradeActivity: () => {
+    if (tradeActivityTimer !== null) {
+      clearTimeout(tradeActivityTimer);
+    }
+    // Refresh only on the event, never on a timer: the overview reload is one WFM call through
+    // the backend scheduler, and `loadTradeOverviewSnapshot` shares an in-flight fetch.
+    tradeActivityTimer = setTimeout(() => {
+      tradeActivityTimer = null;
+      set((state) => ({
+        tradeActivityEpoch: state.tradeActivityEpoch + 1,
+        tradeOverviewReloadNonce: state.tradeOverviewReloadNonce + 1,
+      }));
+    }, TRADE_ACTIVITY_DEBOUNCE_MS);
+  },
   pushToast: (message, tone = 'info') => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     set((state) => ({ toasts: [...state.toasts, { id, tone, message }] }));
@@ -2401,6 +2425,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   inventoryEpoch: 0,
   noteTradeDetected: () => {
     set((state) => ({ inventoryEpoch: state.inventoryEpoch + 1 }));
+    get().noteTradeActivity();
     if (get().appSettings.alecaframe.enabled) {
       void get().refreshWalletSnapshotSilently();
       void get().refreshOwnedRelics(true);

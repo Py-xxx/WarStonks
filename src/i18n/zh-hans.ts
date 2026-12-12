@@ -1956,6 +1956,7 @@ export const zhHans: Record<string, string> = {
   'opp.reasonOwnPartsOf': '你已拥有 {set} 的 {owned}/{needed} 个部件',
   'opp.reasonOwnRelicsThatDrop': '你拥有可掉落 {names} 的遗物',
   'opp.reasonStillNeed': '仍需要：{names}',
+  'opp.reasonNewItem': '新物品：价格可能下跌',
   'opp.reasonCompletingNetsVs': '补全可净赚约 ~{a}p，而出售部件仅约 ~{b}p',
   'opp.reasonCompletedSetSells': '完整套装售价约 ~{price}p（部件成本约 ~{cost}p）',
   'opp.reasonFinishingNetsOnly': '补全套装仅净赚约 ~{a}p——出售部件可获得约 ~{b}p',

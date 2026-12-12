@@ -10315,6 +10315,31 @@ fn build_market_age(
     }
 }
 
+/// The slugs among `slugs` that are new items, by the same `build_market_age` rule as Market's
+/// New item badge (one definition; the Opportunities board penalises these). Reads the catalog's
+/// release date and the stored 90-day statistics: no WFM call. Best-effort per slug: an unknown
+/// item or a failed read counts as not new. Statistics are read at the `base` variant, which is
+/// every set and part; a ranked item still gets caught by its release date.
+pub(crate) fn new_item_slugs(app: &tauri::AppHandle, slugs: &[String]) -> Result<HashSet<String>> {
+    let observatory = open_market_observatory_database(app)?;
+    let now = now_utc();
+    let mut out = HashSet::new();
+    for slug in slugs {
+        let Ok(details) = load_item_detail_summary(app, "", slug) else {
+            continue;
+        };
+        let Ok((rows_90d, _, _)) =
+            load_statistics_rows_for_domain(&observatory, &details.item_key, "base", "90days")
+        else {
+            continue;
+        };
+        if build_market_age(&rows_90d, details.release_date.as_deref(), now).is_new {
+            out.insert(slug.clone());
+        }
+    }
+    Ok(out)
+}
+
 /// The catalog's `YYYY-MM-DD` (anything after the date is ignored).
 fn parse_release_date(value: &str) -> Option<time::Date> {
     let mut parts = value.get(..10)?.split('-');

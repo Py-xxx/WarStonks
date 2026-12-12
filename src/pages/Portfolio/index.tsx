@@ -886,6 +886,7 @@ function TradeLogEntryRow({
 function TradeLogTab({ username }: { username: string | null }) {
   const { t } = useTranslation();
   const [entries, setEntries] = useState<PortfolioTradeLogEntry[]>([]);
+  const tradeActivityEpoch = useAppStore((s) => s.tradeActivityEpoch);
   const [loading, setLoading] = useState(false);
   // Optimistic "Keep item" toggle state. `keepOverrides` is what the UI shows
   // immediately; `keepDesiredRef` holds the value we still need to persist and
@@ -1176,6 +1177,25 @@ function TradeLogTab({ username }: { username: string | null }) {
       cancelled = true;
     };
   }, [username]);
+
+  // A detected trade lands in the local trade log; show it now rather than on the next 4 s tick.
+  // A local read only, no WFM call.
+  useEffect(() => {
+    if (!username || tradeActivityEpoch === 0) {
+      return;
+    }
+    let cancelled = false;
+    void getCachedWfmProfileTradeLog(username)
+      .then((nextState) => {
+        if (!cancelled) {
+          applyTradeLogState(nextState);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [tradeActivityEpoch, username]);
 
   useEffect(() => {
     if (!username) {

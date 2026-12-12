@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { subscribeToTradeDetected, isTauriRuntime } from '../lib/tauriClient';
 import { fireAlertNotification, loadNotificationSettings } from '../lib/notifications';
 import { tActive } from '../i18n';
+import { useAppStore } from '../stores/useAppStore';
 
 // Fires a desktop / sound notification when the backend detects a completed trade. The backend
 // already handles the Discord webhook and emits `wfm-trade-detected`; this is the local alert,
@@ -14,6 +15,9 @@ export function useTradeDetectedAlerts(): void {
     let dispose: (() => void) | undefined;
     let cancelled = false;
     void subscribeToTradeDetected((trade) => {
+      // Open Trades and the trade log refresh on every detected trade, whether or not the
+      // alert itself is switched on.
+      useAppStore.getState().noteTradeActivity();
       const settings = loadNotificationSettings();
       if (!settings.events.tradeDetected) {
         return;

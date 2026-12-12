@@ -162,37 +162,60 @@ test('sorts: closest by set progress, odds descending with unknown last, profit 
   assert.deepEqual(sortFarmParts(parts, 'profit').map((p) => p.component.slug), ['a', 'c', 'b']);
 });
 
-test('plat and ducats per run are your best relic chance times the part sell price and its ducats', () => {
-  const a = { ...component('a'), currentStatsPrice: 10 } as ArbitrageScannerComponentEntry;
-  const b = { ...component('b'), currentStatsPrice: 40 } as ArbitrageScannerComponentEntry;
+test('plat and ducats per run rank relics: every drop, averaged over the copies you hold', () => {
+  const a = component('a');
+  const b = component('b');
   const c = component('c');
   const sellsFor = (entry: RelicRoiDropEntry, price: number) =>
     ({ ...entry, recommendedExitPrice: price }) as RelicRoiDropEntry;
   const parts = buildFarmParts(
     [plannerSet('s1', 1, 4, 10, [a, b, c])],
     [
-      // a: 50% at 10p (the drop's exit price beats the scanner price) → 5p a run.
-      relic('Lith A1', [sellsFor(drop('a', null, [50, 50, 50, 50]), 10)]),
-      // b: 10% with no exit price on the drop → falls back to the scanner's 40p → 4p a run.
-      relic('Lith B1', [drop('b', null, [10, 10, 10, 10])]),
+      // Lith A1 drops a (10p) and x (2p), a part no card asks for: x still counts.
+      // Intact run: 10% × 10 + 50% × 2 = 2p. Exceptional: 20% × 10 + 40% × 2 = 2.8p.
+      relic('Lith A1', [
+        sellsFor(drop('a', null, [10, 20, 30, 40]), 10),
+        sellsFor(drop('x', null, [50, 40, 30, 20]), 2),
+      ]),
+      // Lith B1: 10% × 40p = 4p a run.
+      relic('Lith B1', [sellsFor(drop('b', null, [10, 10, 10, 10]), 40)]),
     ],
-    [owned('Lith', 'A1', { intact: 1 }), owned('Lith', 'B1', { intact: 1 })],
-    new Map([['a', 15], ['b', 100]]),
+    // 3 Intact + 1 Exceptional: (3 × 2 + 2.8) / 4 = 2.2p, not the Exceptional copy's 2.8p.
+    [owned('Lith', 'A1', { intact: 3, exceptional: 1 }), owned('Lith', 'B1', { intact: 1 })],
+    new Map([['a', 45], ['x', 15], ['b', 100]]),
   );
   const bySlug = new Map(parts.map((part) => [part.component.slug, part]));
-  assert.equal(bySlug.get('a')?.platPerRun, 5);
+  assert.equal(bySlug.get('a')?.platPerRun, 2.2);
   assert.equal(bySlug.get('b')?.platPerRun, 4);
-  // a: 50% × 15 ducats = 7.5 a run; b: 10% × 100 ducats = 10 a run. b has the fewer plat but
-  // the more ducats per run, so the two sorts disagree.
-  assert.equal(bySlug.get('a')?.ducatsPerRun, 7.5);
+  // Ducats: Intact 10% × 45 + 50% × 15 = 12, Exceptional 20% × 45 + 40% × 15 = 15,
+  // (3 × 12 + 15) / 4 = 12.75 → 12.8. b: 10% × 100 = 10. The two sorts disagree.
+  assert.equal(bySlug.get('a')?.ducatsPerRun, 12.8);
   assert.equal(bySlug.get('b')?.ducatsPerRun, 10);
   // No relic you hold drops c: nothing to run, so nothing per run and no catalog ducats.
   assert.equal(bySlug.get('c')?.platPerRun, null);
   assert.equal(bySlug.get('c')?.ducatsPerRun, null);
   assert.equal(bySlug.get('c')?.ducats, null);
 
-  assert.deepEqual(sortFarmParts(parts, 'plat').map((p) => p.component.slug), ['a', 'b', 'c']);
-  assert.deepEqual(sortFarmParts(parts, 'ducats').map((p) => p.component.slug), ['b', 'a', 'c']);
+  assert.deepEqual(sortFarmParts(parts, 'plat').map((p) => p.component.slug), ['b', 'a', 'c']);
+  assert.deepEqual(sortFarmParts(parts, 'ducats').map((p) => p.component.slug), ['a', 'b', 'c']);
+});
+
+test('a relic held at two refinements lists each, never the total at the best one', () => {
+  const bp = component('bp');
+  const [part] = buildFarmParts(
+    [plannerSet('s1', 1, 2, 10, [bp])],
+    [relic('Lith P8', [drop('bp', null, [2, 4, 6, 10])])],
+    [owned('Lith', 'P8', { intact: 17, exceptional: 1 })],
+  );
+  const [line] = part.relics;
+  assert.equal(line.count, 18);
+  assert.deepEqual(line.held, [
+    { refinement: 'exceptional', count: 1, chance: 4 },
+    { refinement: 'intact', count: 17, chance: 2 },
+  ]);
+  // The odds use what you hold: 17 runs at 2% and 1 at 4%, not 18 at 4%.
+  const expected = 1 - 0.98 ** 17 * 0.96;
+  assert.ok(Math.abs((part.atLeastOne ?? 0) - expected) < 1e-9, `got ${part.atLeastOne}`);
 });
 
 test('an unstarted set holds 0, misses every part, and profits the exit less buying every part', () => {

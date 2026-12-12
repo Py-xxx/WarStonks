@@ -2164,6 +2164,7 @@ export const en = {
   'opp.reasonOwnPartsOf': 'You own {owned}/{needed} parts of {set}',
   'opp.reasonOwnRelicsThatDrop': 'You own relics that drop {names}',
   'opp.reasonStillNeed': 'Still need: {names}',
+  'opp.reasonNewItem': 'New item: price likely to fall',
   'opp.reasonCompletingNetsVs': 'Completing nets ~{a}p vs ~{b}p selling your parts',
   'opp.reasonCompletedSetSells': 'Completed set sells ~{price}p (parts cost ~{cost}p)',
   'opp.reasonFinishingNetsOnly': 'Finishing the set nets only ~{a}p — selling your parts gets ~{b}p',

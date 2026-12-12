@@ -115,6 +115,7 @@ export const REASON_ICON: Record<string, string> = {
   market: 'ti-chart-line',
   relics: 'ti-diamond',
   math: 'ti-calculator',
+  warning: 'ti-alert-triangle',
 };
 
 /**
@@ -458,7 +459,10 @@ export function OpportunityCard({
           {opportunity.reasons.slice(0, 3).map((reason, index) => (
             <li key={index} className="flex items-start gap-2 text-xs text-ink-soft">
               <i
-                className={`ti ${REASON_ICON[reason.icon] ?? 'ti-info-circle'} mt-px shrink-0 text-ink-faint`}
+                className={`ti ${REASON_ICON[reason.icon] ?? 'ti-info-circle'} mt-px shrink-0 ${
+                  // Amber means warning: only the new-item reason carries it.
+                  reason.icon === 'warning' ? 'text-accent-amber' : 'text-ink-faint'
+                }`}
                 aria-hidden="true"
               />
               <span className="min-w-0">
