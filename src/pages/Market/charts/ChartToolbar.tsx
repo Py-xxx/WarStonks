@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/menu';
 import { SegmentedControl } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
 import type { TranslationKey } from '../../../i18n/en';
 import {
@@ -124,11 +125,14 @@ export function ChartToolbar({
   onChange,
   facts,
   onPresetDeleted,
+  onOpenGuide,
 }: {
   settings: ChartSettings;
   onChange: (update: (current: ChartSettings) => ChartSettings) => void;
   facts: ChartToolbarFacts;
   onPresetDeleted: () => void;
+  /** Opens the chart guide (`ChartGuide.tsx`): the ? right after Preset. */
+  onOpenGuide: () => void;
 }) {
   const { t } = useTranslation();
   const { study } = settings;
@@ -374,6 +378,17 @@ export function ChartToolbar({
           ) : null}
         </MenuContent>
       </Menu>
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button variant="ghost" size="icon-sm" className="text-ink-dim" aria-label={t('chartGuide.open')} onClick={onOpenGuide}>
+              <i className="ti ti-help-circle text-base" aria-hidden="true" />
+            </Button>
+          }
+        />
+        <TooltipContent>{t('chartGuide.open')}</TooltipContent>
+      </Tooltip>
 
       <Dialog open={dialog !== null} onOpenChange={(open) => (open ? null : setDialog(null))}>
         <DialogContent className="max-w-sm">

@@ -1656,10 +1656,17 @@ export interface NavigationSnapshot {
 
 export type AppToastTone = 'success' | 'error' | 'info';
 
+/** A toast's one button, e.g. Undo. Running it also dismisses the toast. */
+export interface AppToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface AppToast {
   id: string;
   tone: AppToastTone;
   message: string;
+  action?: AppToastAction;
 }
 
 export interface BacktestBucketStats {

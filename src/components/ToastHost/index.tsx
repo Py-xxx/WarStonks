@@ -10,7 +10,8 @@ const TONE_BORDER: Record<string, string> = {
   info: 'border-accent-blue/40',
 };
 
-/** Renders transient toast notifications (success / error / info) bottom-right. */
+/** Renders transient toast notifications (success / error / info) bottom-right. A toast may carry
+ *  one action (Undo), drawn as a ghost button at its end. */
 export function ToastHost() {
   const { t } = useTranslation();
   const toasts = useAppStore((state) => state.toasts);
@@ -30,7 +31,30 @@ export function ToastHost() {
     >
       {/* Each toast carries its own live-region role (alert/status) so it's announced exactly
           once; the container is a plain landmark region (no aria-live) to avoid double-announce. */}
-      {toasts.map((toast) => (
+      {toasts.map((toast) =>
+        toast.action ? (
+          // A toast with an action (Undo) is a row, not one button: a button cannot hold another.
+          <div
+            key={toast.id}
+            role="status"
+            className={`flex items-center gap-3 rounded-lg border bg-bg-overlay py-1.5 pr-1.5 pl-3.5 text-sm text-ink shadow-float ${
+              TONE_BORDER[toast.tone] ?? TONE_BORDER.info
+            }`}
+          >
+            <span className="min-w-0 flex-1">{toast.message}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-accent-primary-soft"
+              onClick={() => {
+                toast.action?.run();
+                dismissToast(toast.id);
+              }}
+            >
+              {toast.action.label}
+            </Button>
+          </div>
+        ) : (
         <Button
           key={toast.id}
           variant="ghost"
@@ -46,7 +70,8 @@ export function ToastHost() {
         >
           {toast.message}
         </Button>
-      ))}
+        ),
+      )}
     </div>
   );
 }

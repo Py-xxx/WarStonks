@@ -1683,7 +1683,8 @@ interface AppStore {
   /** Applies `update` to the chart settings and saves the result. */
   updateChartSettings: (update: (current: ChartSettings) => ChartSettings) => void;
   toasts: AppToast[];
-  pushToast: (message: string, tone?: AppToast['tone']) => void;
+  /** A toast with an `action` (Undo) stays up longer, 8 s, so there is time to reach it. */
+  pushToast: (message: string, tone?: AppToast['tone'], action?: AppToast['action']) => void;
   dismissToast: (id: string) => void;
   searchFocusNonce: number;
   requestSearchFocus: () => void;
@@ -2096,12 +2097,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
       }));
     }, TRADE_ACTIVITY_DEBOUNCE_MS);
   },
-  pushToast: (message, tone = 'info') => {
+  pushToast: (message, tone = 'info', action) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    set((state) => ({ toasts: [...state.toasts, { id, tone, message }] }));
+    set((state) => ({ toasts: [...state.toasts, action ? { id, tone, message, action } : { id, tone, message }] }));
     window.setTimeout(() => {
       set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }));
-    }, 3600);
+    }, action ? 8000 : 3600);
   },
   dismissToast: (id) =>
     set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })),

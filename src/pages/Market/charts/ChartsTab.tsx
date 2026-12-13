@@ -54,6 +54,7 @@ import type { ItemAnalyticsResponse, ItemDetailSummary, ItemEventRecord, Portfol
 import { MarketItemHeading } from '../MarketHeader';
 import { BUCKET_MS, DOMAIN_LABEL, LINE_META, OVERLAY_META } from './chartLabels';
 import { ChartReadingPanel, OrderBookPanel, RangeStrip } from './ChartPanels';
+import { ChartGuide } from './ChartGuide';
 import { ChartToolbar, type ChartToolbarFacts, type IndicatorShortfall } from './ChartToolbar';
 import { PriceChart, StartsLate, Swatch, type ChartLevels, type ChartPhase } from './PriceChart';
 
@@ -116,6 +117,7 @@ export function ChartsTab() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [details, setDetails] = useState<ItemDetailSummary | null>(null);
   const [eventHistory, setEventHistory] = useState<ItemEventRecord[]>([]);
   const [tradeLog, setTradeLog] = useState<PortfolioTradeLogEntry[]>([]);
@@ -429,6 +431,7 @@ export function ChartsTab() {
               onChange={updateChartSettings}
               facts={facts}
               onPresetDeleted={() => pushToast(t('chart.presets.deleted'))}
+              onOpenGuide={() => setGuideOpen(true)}
             />
           </PanelHeader>
           <div className="min-w-0 px-4 pt-1 pb-4">
@@ -479,6 +482,7 @@ export function ChartsTab() {
           />
         </div>
       </PageContent>
+      <ChartGuide open={guideOpen} onOpenChange={setGuideOpen} />
     </>
   );
 }

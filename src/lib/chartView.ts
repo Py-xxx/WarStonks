@@ -120,3 +120,27 @@ export function pinOf(price: number, domain: { min: number; max: number }): 'up'
   if (price < domain.min) return 'down';
   return null;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Highlights (the chart guide, 2026-12-13)
+
+/**
+ * A stretch or a point the chart guide points at, drawn by `PriceChart` in white (on this chart
+ * violet means you and amber an event). Indices are into the buckets in range.
+ */
+export type ChartHighlight =
+  | {
+      kind: 'span';
+      from: number;
+      to: number;
+      label: string | null;
+      /** Where the label sits: over the price pane's top, or just above the time axis. */
+      labelAt: 'top' | 'bottom';
+    }
+  | {
+      kind: 'point';
+      index: number;
+      /** The price the ring sits on. */
+      value: number;
+      label: string | null;
+    };

@@ -15,6 +15,8 @@
  * axis refits to what is in view, and a level off it pins to the ladder's edge with ↑ or ↓.
  * Reset zoom, Esc, or a new item, range or bucket (`viewKey`) ends it. Content is clipped to the
  * plot so the rest of the range draws nowhere.
+ * Highlights (the chart guide, 2026-12-13): a white band over a stretch or a ring on a point, each
+ * with an optional label pill. White, because violet means you and amber an event on this chart.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -46,6 +48,7 @@ import {
   pinOf,
   zoomFromDrag,
   zoomIndices,
+  type ChartHighlight,
   type ChartZoom,
   type PaneBox,
 } from '../../../lib/chartView';
@@ -293,6 +296,7 @@ export function PriceChart({
   hasHistory,
   onHeightChange,
   viewKey,
+  highlights = [],
 }: {
   buckets: ChartBucket[];
   indicators: ChartIndicators;
@@ -322,6 +326,8 @@ export function PriceChart({
   onHeightChange: (key: ChartHeightKey, px: number | null) => void;
   /** Item, rank, range and bucket: when it changes, the zoom ends. */
   viewKey: string;
+  /** Stretches and points to point at (the chart guide); none on the Charts tab. */
+  highlights?: ChartHighlight[];
 }) {
   const { t } = useTranslation();
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -924,6 +930,25 @@ export function PriceChart({
 
                 <g clipPath={`url(#${clipId}-panes)`}>{panes.map(renderPane)}</g>
 
+                {/* Highlights: a band across every pane, or a ring on a line. */}
+                <g clipPath={`url(#${clipId}-plot)`} pointerEvents="none">
+                  {highlights.map((mark) => {
+                    if (mark.kind === 'span') {
+                      const half = visibleCount > 1 ? (plotWidth - padX * 2) / (visibleCount - 1) / 2 : 8;
+                      const left = x(mark.from) - half;
+                      const right = x(mark.to) + half;
+                      return (
+                        <g key={`span:${mark.from}:${mark.to}`}>
+                          <rect x={left} y={0} width={Math.max(1, right - left)} height={heights.total - X_AXIS} fill="var(--color-fill)" />
+                          <line x1={left} x2={left} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-ink-faint)" strokeDasharray="3 3" />
+                          <line x1={right} x2={right} y1={0} y2={heights.total - X_AXIS} stroke="var(--color-ink-faint)" strokeDasharray="3 3" />
+                        </g>
+                      );
+                    }
+                    return <circle key={`point:${mark.index}`} cx={x(mark.index)} cy={yOf(mark.value)} r={7} fill="none" stroke="var(--color-ink)" strokeWidth={1.5} />;
+                  })}
+                </g>
+
                 {/* A drag to zoom: the span shades, its ends get a line. */}
                 {dragging && dragPills.length === 2 ? (
                   <g pointerEvents="none">
@@ -976,6 +1001,30 @@ export function PriceChart({
                   </span>
                 ),
               )}
+
+              {highlights.map((mark) => {
+                if (!mark.label) return null;
+                const center = mark.kind === 'span' ? (x(mark.from) + x(mark.to)) / 2 : x(mark.index);
+                if (center < 0 || center > plotWidth) return null;
+                const ringY = mark.kind === 'point' ? yOf(mark.value) : 0;
+                const top =
+                  mark.kind === 'span'
+                    ? mark.labelAt === 'bottom'
+                      ? heights.total - X_AXIS - 26
+                      : 4
+                    : ringY < PRICE_TOP + 40
+                      ? ringY + 12
+                      : ringY - 34;
+                return (
+                  <span
+                    key={`label:${mark.kind}:${mark.kind === 'span' ? mark.from : mark.index}`}
+                    className="pointer-events-none absolute -translate-x-1/2 rounded-sm border border-line-hover bg-bg-elevated px-2 py-0.5 text-xs font-medium whitespace-nowrap text-ink tabular-nums shadow-float"
+                    style={{ left: Math.min(Math.max(center, 90), plotWidth - 90), top }}
+                  >
+                    {mark.label}
+                  </span>
+                );
+              })}
 
               {/* Every pane's bottom edge resizes it. Before the labels, so their × stays on top. */}
               {hasData ? (
