@@ -268,6 +268,21 @@ export function lateStart(lines: Array<ReadonlyArray<number | null> | null | und
   return start > 0 ? start : null;
 }
 
+/**
+ * The bucket where the first of an indicator's lines begins: with `lateStart`, it tells a study
+ * that is partly drawn in a zoom (MACD before its signal line) from one that is not drawn at all.
+ * Null when nothing is drawn.
+ */
+export function earliestStart(lines: Array<ReadonlyArray<number | null> | null | undefined>): number | null {
+  let start: number | null = null;
+  for (const line of lines) {
+    if (!line) continue;
+    const first = line.findIndex((value) => value !== null && Number.isFinite(value));
+    if (first >= 0 && (start === null || first < start)) start = first;
+  }
+  return start;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Scales
 

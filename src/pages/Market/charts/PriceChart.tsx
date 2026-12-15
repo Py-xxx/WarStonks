@@ -28,6 +28,7 @@ import { useElementWidth } from '../../../hooks/useElementWidth';
 import {
   distinctLines,
   lateStart,
+  earliestStart,
   layoutLevels,
   lineRuns,
   nearestBucket,
@@ -42,8 +43,10 @@ import {
 import { latest, type Line } from '../../../lib/chartIndicators';
 import { HEIGHT_LIMITS, clampChartHeight, type ChartHeightKey, type ChartPaneKey, type ChartSettings } from '../../../lib/chartSettings';
 import {
+  MIN_ZOOM_BUCKETS,
   X_AXIS_HEIGHT as X_AXIS,
   chartLayout,
+  lateStartIn,
   nudgeHeight,
   pinOf,
   zoomFromDrag,
@@ -91,9 +94,9 @@ function Swatch({ color, style = 'solid' }: { color: string; style?: 'solid' | '
 }
 
 /**
- * "starts 20 h in", after a line's name when it begins past the range's first bucket. The tooltip
- * says why: the indicator needs `need` buckets first, and the range has no history before it
- * (48h and 90d) or too few trades in what it has.
+ * "starts 20 h in", after a line's name when it begins past the range's first bucket, or "not in
+ * view" when a zoom ends before it begins. The tooltip says why: the indicator needs `need` buckets
+ * first, and the range has no history before it (48h and 90d) or too few trades in what it has.
  */
 function StartsLate({
   buckets,
@@ -101,6 +104,8 @@ function StartsLate({
   need,
   hasHistory,
   from = 0,
+  to = Number.POSITIVE_INFINITY,
+  firstLine,
 }: {
   buckets: ChartBucket[];
   index: number;
@@ -108,9 +113,14 @@ function StartsLate({
   hasHistory: boolean;
   /** The first bucket in view: zoomed in, a line is late only if it starts after it. */
   from?: number;
+  /** The last bucket in view: a study that starts after it is not in view at all. */
+  to?: number;
+  /** Where the study's first line begins (`earliestStart`); defaults to `index`. */
+  firstLine?: number | null;
 }) {
   const { t } = useTranslation();
-  if (index <= from) return null;
+  const where = lateStartIn(index, from, to, firstLine ?? index);
+  if (where === 'onTime' || where === 'partial') return null;
   const first = buckets[from]?.t;
   const start = buckets[index]?.t;
   if (first === undefined || start === undefined) return null;
@@ -119,7 +129,7 @@ function StartsLate({
   return (
     <Tooltip>
       <TooltipTrigger render={<span tabIndex={0} className="cursor-default text-2xs font-normal text-ink-faint tabular-nums focus-visible:outline-none" />}>
-        · {t('chart.startsLate', { span })}
+        · {where === 'afterView' ? t('chart.notInView') : t('chart.startsLate', { span })}
       </TooltipTrigger>
       <TooltipContent className="max-w-64">
         {need !== null ? `${t('chart.startsLateNeed', { count: need })} ` : ''}
@@ -207,6 +217,7 @@ type PaneGeometry = PaneBox;
  */
 function PaneEdge({
   label,
+  hint,
   y,
   height,
   min,
@@ -219,6 +230,8 @@ function PaneEdge({
   onReset,
 }: {
   label: string;
+  /** Hover hint: the only place outside the chart guide that says double-click resets. */
+  hint: string;
   y: number;
   height: number;
   min: number;
@@ -235,6 +248,7 @@ function PaneEdge({
       role="separator"
       aria-orientation="horizontal"
       aria-label={label}
+      title={hint}
       aria-valuenow={height}
       aria-valuemin={min}
       aria-valuemax={max}
@@ -319,7 +333,7 @@ export function PriceChart({
    * Today's values, in a row over the plot; "Levels" heads the ladder beside it. Given the first
    * bucket in view, so a line's "starts … in" reads from where the zoom begins.
    */
-  legend: (viewFrom: number) => ReactNode;
+  legend: (viewFrom: number, viewTo: number) => ReactNode;
   /** Whether warm-up buckets from before the range came with the data (7d and 30d). */
   hasHistory: boolean;
   /** A pane's new height, or `null` to put it back to its default. */
@@ -518,6 +532,7 @@ export function PriceChart({
     const limits = HEIGHT_LIMITS[key === 'price' ? 'price' : 'pane'];
     return {
       label: t('chart.resizePane', { name }),
+      hint: t('chart.resizePaneHint'),
       height: current,
       min: limits.min,
       max: limits.max,
@@ -642,13 +657,13 @@ export function PriceChart({
         : pane === 'macd'
           ? fmt(indicators.macd.value ? latest(indicators.macd.value.macd) : null, 1)
           : `${fmt(indicators.spread.value ? latest(indicators.spread.value) : null)}%`;
-    const late = status
-      ? null
-      : pane === 'rsi'
-        ? lateStart([indicators.rsi.value])
+    const lines =
+      pane === 'rsi'
+        ? [indicators.rsi.value]
         : pane === 'macd'
-          ? lateStart([indicators.macd.value?.macd, indicators.macd.value?.signal])
-          : lateStart([indicators.spread.value]);
+          ? [indicators.macd.value?.macd, indicators.macd.value?.signal]
+          : [indicators.spread.value];
+    const late = status ? null : lateStart(lines);
     const need = pane === 'rsi' ? indicators.rsi.need : pane === 'macd' ? indicators.macd.need : indicators.spread.need;
     return (
       <>
@@ -658,7 +673,7 @@ export function PriceChart({
             {value}
           </b>
         )}
-        {late !== null ? <StartsLate buckets={buckets} index={late} need={need} hasHistory={hasHistory} from={vFrom} /> : null}
+        {late !== null ? <StartsLate buckets={buckets} index={late} need={need} hasHistory={hasHistory} from={vFrom} to={vTo} firstLine={earliestStart(lines)} /> : null}
       </>
     );
   }
@@ -759,7 +774,7 @@ export function PriceChart({
   return (
     <div ref={wrapRef} className="flex min-w-0 flex-col gap-3">
       <div className="flex min-h-6 items-center">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">{legend(vFrom)}</div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">{legend(vFrom, vTo)}</div>
         {zoomed && hasData ? (
           <span className="flex shrink-0 items-center gap-1 pl-3">
             <Badge className="text-ink">
@@ -979,7 +994,8 @@ export function PriceChart({
                   width={plotWidth}
                   height={heights.total - X_AXIS}
                   fill="transparent"
-                  className="touch-none"
+                  // The crosshair cursor is the only sign the plot can be dragged to zoom.
+                  className={`touch-none ${times.length > MIN_ZOOM_BUCKETS ? 'cursor-crosshair' : ''}`}
                   onPointerDown={onPointerDown}
                   onPointerMove={onPointerMove}
                   onPointerUp={onPointerUp}

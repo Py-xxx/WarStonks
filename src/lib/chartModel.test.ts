@@ -9,6 +9,7 @@ import {
   eventMarkers,
   lastReversal,
   lateStart,
+  earliestStart,
   layoutLevels,
   lineRuns,
   niceTicks,
@@ -265,4 +266,11 @@ test('late start is where the last line begins, past the first bucket', () => {
   assert.equal(lateStart([[1, 2], null]), null);
   assert.equal(lateStart([[null, null], undefined]), null);
   assert.equal(lateStart([]), null);
+});
+
+test('earliest start is where the first line begins', () => {
+  assert.equal(earliestStart([[null, null, 1, 2], [null, 3, 4, 5]]), 1);
+  assert.equal(earliestStart([[1, 2], null]), 0);
+  assert.equal(earliestStart([[null, null], undefined]), null);
+  assert.equal(earliestStart([]), null);
 });

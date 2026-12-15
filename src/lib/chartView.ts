@@ -68,6 +68,24 @@ export function nudgeHeight(key: ChartHeightKey, current: number, direction: 'up
 // ---------------------------------------------------------------------------------------------
 // Zoom
 
+/**
+ * Where a study whose lines all begin by bucket `index` (the first of them at `first`) stands against
+ * the view `from`–`to`: complete from the view's first bucket (`onTime`), completing inside it
+ * (`late`, "starts 20 h in"), or completing after its last bucket. Then it is either not drawn at
+ * all (`afterView`, "not in view": zoomed in before it begins, "starts 27 h in" would count past
+ * the span's end) or partly drawn (`partial`, say nothing: MACD's line shows, its signal does not).
+ */
+export function lateStartIn(
+  index: number,
+  from: number,
+  to: number,
+  first: number = index,
+): 'onTime' | 'late' | 'afterView' | 'partial' {
+  if (index <= from) return 'onTime';
+  if (index <= to) return 'late';
+  return first > to ? 'afterView' : 'partial';
+}
+
 /** The span in view, as the times of its first and last bucket. */
 export interface ChartZoom {
   fromT: number;

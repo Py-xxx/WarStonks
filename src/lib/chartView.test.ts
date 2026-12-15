@@ -5,6 +5,7 @@ import {
   MIN_ZOOM_BUCKETS,
   X_AXIS_HEIGHT,
   chartLayout,
+  lateStartIn,
   nudgeHeight,
   pinOf,
   zoomFromDrag,
@@ -84,4 +85,18 @@ test('a price off the visible domain pins up or down', () => {
   assert.equal(pinOf(65, domain), 'up');
   assert.equal(pinOf(40, domain), 'down');
   assert.equal(pinOf(54, domain), null);
+});
+
+test('lateStartIn: on time, late inside the view, or after the view ends', () => {
+  assert.equal(lateStartIn(0, 0, 47), 'onTime');
+  assert.equal(lateStartIn(10, 10, 47), 'onTime');
+  assert.equal(lateStartIn(20, 0, 47), 'late');
+  assert.equal(lateStartIn(47, 0, 47), 'late');
+  // Zoomed to buckets 5–15, a line from bucket 27 is not in the view at all.
+  assert.equal(lateStartIn(27, 5, 15), 'afterView');
+  // Zoomed past its start, it is drawn from the view's edge.
+  assert.equal(lateStartIn(27, 30, 40), 'onTime');
+  // MACD's line from bucket 12, its signal from 27: zoomed to 5–15, the line shows, so no label.
+  assert.equal(lateStartIn(27, 5, 15, 12), 'partial');
+  assert.equal(lateStartIn(27, 5, 15, 20), 'afterView');
 });

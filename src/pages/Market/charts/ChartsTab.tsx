@@ -30,6 +30,7 @@ import {
 import {
   computeIndicators,
   lateStart,
+  earliestStart,
   eventMarkers,
   summarizeRange,
   toBuckets,
@@ -298,7 +299,7 @@ export function ChartsTab() {
     (Object.keys(facts.overlayShortfall) as ChartOverlayKey[]).some((key) => settings.study.overlays[key] && facts.overlayShortfall[key] !== null);
   const onShowLonger = domain !== '90d' && wantsMore ? () => updateChartSettings((current) => setDomain(current, '90d')) : null;
 
-  const legend = (viewFrom: number) => (
+  const legend = (viewFrom: number, viewTo: number) => (
     <>
       {LINE_KEYS.filter((key) => settings.study.lines[key]).map((key) => (
         <span key={key} className="flex items-center gap-1.5 text-xs text-ink-dim">
@@ -321,15 +322,15 @@ export function ChartsTab() {
                     ? indicators.bollinger.value && latest(indicators.bollinger.value.middle)
                     : indicators.donchian.value && latest(indicators.donchian.value.middle);
           const bands = key === 'bollinger' ? indicators.bollinger.value : key === 'donchian' ? indicators.donchian.value : null;
-          const late = lateStart(
+          const lines =
             key === 'ema'
               ? [indicators.emaFast.value, indicators.emaSlow.value]
               : key === 'sma'
                 ? [buckets.map((entry) => entry.sma)]
                 : key === 'vwap'
                   ? [indicators.vwap.value]
-                  : [bands?.upper, bands?.middle, bands?.lower],
-          );
+                  : [bands?.upper, bands?.middle, bands?.lower];
+          const late = lateStart(lines);
           const need =
             key === 'ema' ? indicators.emaSlow.need : key === 'sma' ? null : key === 'vwap' ? indicators.vwap.need : key === 'bollinger' ? indicators.bollinger.need : indicators.donchian.need;
           return (
@@ -337,7 +338,7 @@ export function ChartsTab() {
               <Swatch color={OVERLAY_META[key].color} style={OVERLAY_META[key].dashed ? 'dashed' : 'solid'} />
               {t(OVERLAY_META[key].short)}
               <b className="font-semibold text-ink tabular-nums">{value !== null && value !== undefined ? Math.round(value) : '—'}</b>
-              {late !== null ? <StartsLate buckets={buckets} index={late} need={need} hasHistory={warmup.length > 0} from={viewFrom} /> : null}
+              {late !== null ? <StartsLate buckets={buckets} index={late} need={need} hasHistory={warmup.length > 0} from={viewFrom} to={viewTo} firstLine={earliestStart(lines)} /> : null}
             </span>
           );
         })}
