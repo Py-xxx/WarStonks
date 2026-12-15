@@ -23,7 +23,3 @@
 - **Opportunities marks new items**, whose prices usually fall, and ranks them lower.
 - **Inventory shows each item's unit price**, and Highest price sorts by it.
 - **What to farm lists each refinement you hold** on its own line.
-
-### 🐛 Fixed
-
-- **A whisper you opened yourself** could be reported as an incoming message.
