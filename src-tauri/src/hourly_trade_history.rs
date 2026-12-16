@@ -1,4 +1,5 @@
-//! Hourly closed-trade volume per item, kept for four weeks.
+//! Hourly closed-trade volume per item, kept for four weeks. **Superseded by `stats_history`
+//! (3.1.1)**: no longer written or pruned, only read until its rows age out of the window.
 //!
 //! Warframe.Market's statistics give hourly closed trades for the **last 48 hours only**, and
 //! `statistics_cache` replaces that domain on every fetch. So the time-of-day grid ("Best times to
@@ -41,6 +42,7 @@ pub(crate) struct HourlyTrade {
     pub median: Option<f64>,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 /// Upserts `rows` for one item and drops that item's rows older than the retention window.
 pub(crate) fn record(
     connection: &Connection,
@@ -70,6 +72,7 @@ pub(crate) fn record(
     Ok(())
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 /// Drops every item's rows older than the retention window. `record` prunes one item at a time,
 /// so an item that is never refetched would otherwise keep its rows for ever; the observatory's
 /// periodic `prune_old_rows` calls this.
@@ -79,8 +82,32 @@ pub(crate) fn prune_all(connection: &Connection, now: OffsetDateTime) -> Result<
     Ok(())
 }
 
-/// Every kept hour for one item, oldest first.
+/// Every kept hour for one item, oldest first: `stats_history`'s closed hours (which WSHistory
+/// backfills for every item), plus this table's older rows for any hour `stats_history` lacks.
+///
+/// Since 3.1.1 this table is no longer written or pruned; `stats_history` supersedes it. It is
+/// read until its last rows age out of the window, so an upgrade does not blank the grid.
 pub(crate) fn load(
+    connection: &Connection,
+    item_key: &str,
+    variant_key: &str,
+    now: OffsetDateTime,
+) -> Result<Vec<HourlyTrade>> {
+    let mut by_hour = std::collections::BTreeMap::<i64, HourlyTrade>::new();
+    for row in load_legacy(connection, item_key, variant_key, now)? {
+        by_hour.insert(row.bucket_at.unix_timestamp(), row);
+    }
+    let from = now - Duration::days(RETENTION_DAYS);
+    for row in crate::stats_history::load_hourly(connection, item_key, variant_key, "closed", from, now)? {
+        by_hour.insert(
+            row.bucket_at.unix_timestamp(),
+            HourlyTrade { bucket_at: row.bucket_at, volume: row.volume, median: row.median },
+        );
+    }
+    Ok(by_hour.into_values().collect())
+}
+
+fn load_legacy(
     connection: &Connection,
     item_key: &str,
     variant_key: &str,
@@ -116,6 +143,7 @@ mod tests {
     fn memory_db() -> Connection {
         let connection = Connection::open_in_memory().unwrap();
         ensure_schema(&connection).unwrap();
+        crate::stats_history::ensure_schema(&connection).unwrap();
         connection
     }
 

@@ -9,6 +9,7 @@ mod error_log;
 // was the root cause of a class of "price shown under the wrong item" bugs in the predecessor
 // of this module. See the module doc comment for the full design rationale.
 mod event_history;
+mod hourly_history;
 mod hourly_trade_history;
 mod inventory_overlay;
 mod item_catalog_v2;
@@ -26,6 +27,7 @@ mod price_book;
 mod price_history;
 mod recommended_prices;
 mod smart_manage;
+mod stats_history;
 mod settings;
 mod trades;
 mod wfm_scheduler;

@@ -6,9 +6,16 @@ use std::sync::mpsc;
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const MAX_GRANTS_PER_WINDOW: usize = 3;
-const MAX_NON_INSTANT_GRANTS_PER_WINDOW: usize = 2;
-const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(1);
+// Two windows (3.1.1). WFM allows 3 req/s per IP, and the user's Raspberry Pi (WSHistory's nightly
+// collector, the Pulse bot) shares the home IP at up to 0.4 req/s. So the app keeps its burst
+// (3 in any 1 s) but averages at most 2.5 req/s (5 in any 2 s): 2.5 + 0.4 stays under 3.
+// Non-instant work (scans, polling) was and stays at 2 in any 1 s; the third slot in a second is
+// the instant lane's (direct user actions).
+const MAX_GRANTS_PER_BURST: usize = 3;
+const MAX_NON_INSTANT_GRANTS_PER_BURST: usize = 2;
+const BURST_WINDOW: Duration = Duration::from_secs(1);
+const MAX_GRANTS_PER_WINDOW: usize = 5;
+const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(2);
 const NORMAL_PRIORITY_COUNT: usize = 3;
 const SCHEDULER_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const COALESCED_SUCCESS_TTL: Duration = Duration::from_millis(30);
@@ -355,7 +362,7 @@ where
                 .as_millis() as u64;
             state.recent_grants.push_back(now);
             state.total_grants = state.total_grants.saturating_add(1);
-            let reserved_instant_capacity = reserved_instant_capacity_in_use(&state);
+            let reserved_instant_capacity = reserved_instant_capacity_in_use(&state, now);
             log_scheduler_event(
                 &mut state,
                 now,
@@ -615,7 +622,7 @@ where
                 state.coalesced.remove(&coalesce_key);
             }
         }
-        let reserved_instant_capacity = reserved_instant_capacity_in_use(&state);
+        let reserved_instant_capacity = reserved_instant_capacity_in_use(&state, Instant::now());
         log_scheduler_event(
             &mut state,
             Instant::now(),
@@ -788,6 +795,21 @@ fn prune_old_grants(state: &mut SchedulerState, now: Instant) {
     }
 }
 
+fn grants_within(state: &SchedulerState, now: Instant, window: Duration) -> usize {
+    state
+        .recent_grants
+        .iter()
+        .rev()
+        .take_while(|granted| now.duration_since(**granted) < window)
+        .count()
+}
+
+/// Room for one more grant at `burst_limit` per 1 s, inside the 5-per-2-s average.
+fn under_rate_limits(state: &SchedulerState, now: Instant, burst_limit: usize) -> bool {
+    grants_within(state, now, BURST_WINDOW) < burst_limit
+        && grants_within(state, now, RATE_LIMIT_WINDOW) < MAX_GRANTS_PER_WINDOW
+}
+
 fn scheduler_available_for_priority(
     state: &SchedulerState,
     now: Instant,
@@ -805,20 +827,20 @@ fn scheduler_available_for_priority(
         return false;
     }
 
-    let grant_limit = match priority {
-        RequestPriority::Instant => MAX_GRANTS_PER_WINDOW,
+    let burst_limit = match priority {
+        RequestPriority::Instant => MAX_GRANTS_PER_BURST,
         RequestPriority::High | RequestPriority::Medium | RequestPriority::Low => {
-            MAX_NON_INSTANT_GRANTS_PER_WINDOW
+            MAX_NON_INSTANT_GRANTS_PER_BURST
         }
     };
 
-    state.recent_grants.len() < grant_limit
+    under_rate_limits(state, now, burst_limit)
 }
 
-fn reserved_instant_capacity_in_use(state: &SchedulerState) -> bool {
+fn reserved_instant_capacity_in_use(state: &SchedulerState, now: Instant) -> bool {
     !state.instant_queue.is_empty()
-        && state.recent_grants.len() >= MAX_NON_INSTANT_GRANTS_PER_WINDOW
-        && state.recent_grants.len() < MAX_GRANTS_PER_WINDOW
+        && !under_rate_limits(state, now, MAX_NON_INSTANT_GRANTS_PER_BURST)
+        && under_rate_limits(state, now, MAX_GRANTS_PER_BURST)
 }
 
 fn scheduler_wait_reason(
@@ -840,33 +862,33 @@ fn scheduler_wait_reason(
     if priority != RequestPriority::Instant && !state.instant_queue.is_empty() {
         return SchedulerWaitReason {
             reason: "instant-queue",
-            reserved_instant_capacity: reserved_instant_capacity_in_use(state),
+            reserved_instant_capacity: reserved_instant_capacity_in_use(state, now),
         };
     }
 
     // When instant queue is empty, normal work may use all 3 slots.
-    let grant_limit = match priority {
-        RequestPriority::Instant => MAX_GRANTS_PER_WINDOW,
+    let burst_limit = match priority {
+        RequestPriority::Instant => MAX_GRANTS_PER_BURST,
         _ => {
             if state.instant_queue.is_empty() {
-                MAX_GRANTS_PER_WINDOW
+                MAX_GRANTS_PER_BURST
             } else {
-                MAX_NON_INSTANT_GRANTS_PER_WINDOW
+                MAX_NON_INSTANT_GRANTS_PER_BURST
             }
         }
     };
 
-    if state.recent_grants.len() >= grant_limit {
+    if !under_rate_limits(state, now, burst_limit) {
         let reason = if priority == RequestPriority::Instant {
             "rate-window"
-        } else if reserved_instant_capacity_in_use(state) {
+        } else if reserved_instant_capacity_in_use(state, now) {
             "reserved-instant-slot"
         } else {
             "rate-window"
         };
         return SchedulerWaitReason {
             reason,
-            reserved_instant_capacity: reserved_instant_capacity_in_use(state),
+            reserved_instant_capacity: reserved_instant_capacity_in_use(state, now),
         };
     }
 
@@ -922,12 +944,12 @@ fn try_grant(state: &mut SchedulerState, now: Instant) -> Option<RequestTicket> 
     }
 
     // Reserve the 3rd slot for instant traffic when instant work is pending.
-    let normal_grant_limit = if state.instant_queue.is_empty() {
-        MAX_GRANTS_PER_WINDOW
+    let normal_burst_limit = if state.instant_queue.is_empty() {
+        MAX_GRANTS_PER_BURST
     } else {
-        MAX_NON_INSTANT_GRANTS_PER_WINDOW
+        MAX_NON_INSTANT_GRANTS_PER_BURST
     };
-    if state.recent_grants.len() >= normal_grant_limit {
+    if !under_rate_limits(state, now, normal_burst_limit) {
         return None;
     }
 
@@ -1004,7 +1026,7 @@ fn log_request_resolution(
 ) {
     let (lock, _) = scheduler_state();
     let mut state = lock.lock().expect("wfm scheduler lock poisoned");
-    let reserved_instant_capacity = reserved_instant_capacity_in_use(&state);
+    let reserved_instant_capacity = reserved_instant_capacity_in_use(&state, Instant::now());
     log_scheduler_event(
         &mut state,
         Instant::now(),
@@ -1333,6 +1355,44 @@ mod tests {
 
         let granted = try_grant(&mut state, now).expect("expected low ticket");
         assert_eq!(granted.priority, RequestPriority::Low);
+    }
+
+    /// 3.1.1: 5 grants in any 2 s (2.5 req/s average) on top of the 3-in-1-s burst cap.
+    #[test]
+    fn the_two_second_window_caps_the_average_at_five_grants() {
+        let now = Instant::now();
+        let mut state = SchedulerState::default();
+        // Three grants 1.3–1.5 s ago (outside the 1 s burst window), two in the last second.
+        for ago in [1500, 1400, 1300, 600, 500] {
+            state.recent_grants.push_back(now - Duration::from_millis(ago));
+        }
+        state.instant_queue.push_back(RequestTicket {
+            id: 1,
+            label: "analysis".to_string(),
+            enqueued_at: now,
+            priority: RequestPriority::Instant,
+        });
+        assert!(try_grant(&mut state, now).is_none(), "the 2 s window holds even the instant lane");
+        // Just over 0.5 s later the oldest grant leaves the 2 s window: one more fits.
+        let later = now + Duration::from_millis(501);
+        let granted = try_grant(&mut state, later).expect("room after the oldest grant ages out");
+        assert_eq!(granted.priority, RequestPriority::Instant);
+    }
+
+    #[test]
+    fn the_burst_cap_still_allows_three_in_a_second_from_idle() {
+        let now = Instant::now();
+        let mut state = SchedulerState::default();
+        for id in 1..=4 {
+            state.instant_queue.push_back(RequestTicket {
+                id,
+                label: "analysis".to_string(),
+                enqueued_at: now,
+                priority: RequestPriority::Instant,
+            });
+        }
+        let granted = (0..4).filter(|_| try_grant(&mut state, now).is_some()).count();
+        assert_eq!(granted, 3);
     }
 
     #[test]

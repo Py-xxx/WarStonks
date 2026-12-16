@@ -59,7 +59,7 @@ fn normalize_timestamp(value: &str) -> Option<String> {
     OffsetDateTime::parse(value, &Rfc3339).ok().and_then(|time| time.format(&Rfc3339).ok())
 }
 
-/// Upserts the event and its slugs, then drops events that ended past the retention window.
+/// Upserts the event and its slugs. Nothing is pruned (see the end of the function).
 /// A start that does not parse is skipped: a marker needs a date.
 pub(crate) fn record(connection: &Connection, event: &SeenEvent<'_>, now: OffsetDateTime) -> Result<()> {
     let Some(started_at) = normalize_timestamp(event.started_at) else {
@@ -84,9 +84,13 @@ pub(crate) fn record(connection: &Connection, event: &SeenEvent<'_>, now: Offset
             statement.execute(params![event.kind, event.event_id, slug])?;
         }
     }
-    prune(connection, now)
+    // Never pruned since 3.1.1 (user decision 2026-12-16: history is kept, not deleted); a few
+    // rows per event, so the table stays tiny. `prune` remains for an explicit cleanup.
+    let _ = now;
+    Ok(())
 }
 
+#[allow(dead_code)]
 /// Drops events that ended (or, with no end, were last seen) before the retention window.
 pub(crate) fn prune(connection: &Connection, now: OffsetDateTime) -> Result<()> {
     let cutoff = (now - Duration::days(RETENTION_DAYS)).format(&Rfc3339)?;
@@ -205,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn old_events_are_dropped_and_an_unreadable_start_is_skipped() {
+    fn old_events_are_kept_and_an_unreadable_start_is_skipped() {
         let connection = memory_db();
         let items = slugs(&["primed_flow"]);
         record(
@@ -240,8 +244,13 @@ mod tests {
             at("2026-12-12T00:00:00Z"),
         )
         .unwrap();
+        // Since 3.1.1 nothing is pruned on record: the January visit stays.
         let kept = load_for_slug(&connection, "primed_flow").unwrap();
-        assert_eq!(kept.len(), 1, "the January visit is past retention");
+        assert_eq!(kept.len(), 2, "history is kept, not deleted");
+        assert!(kept.iter().any(|event| event.started_at == "2026-12-11T13:00:00Z"));
+        prune(&connection, at("2026-12-12T00:00:00Z")).unwrap();
+        let kept = load_for_slug(&connection, "primed_flow").unwrap();
+        assert_eq!(kept.len(), 1, "an explicit prune still drops past-window events");
         assert_eq!(kept[0].started_at, "2026-12-11T13:00:00Z");
         let orphans: i64 = connection
             .query_row("SELECT COUNT(*) FROM worldstate_event_items WHERE event_id = 'visit-1'", [], |row| row.get(0))

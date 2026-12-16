@@ -122,7 +122,7 @@ pub(crate) fn ensure_schema(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn read_meta(connection: &Connection, key: &str) -> Option<String> {
+pub(crate) fn read_meta(connection: &Connection, key: &str) -> Option<String> {
     connection
         .query_row("SELECT value FROM price_history_meta WHERE key = ?1", params![key], |row| {
             row.get::<_, String>(0)
@@ -130,7 +130,7 @@ fn read_meta(connection: &Connection, key: &str) -> Option<String> {
         .ok()
 }
 
-fn write_meta(connection: &Connection, key: &str, value: &str) -> Result<()> {
+pub(crate) fn write_meta(connection: &Connection, key: &str, value: &str) -> Result<()> {
     connection
         .execute(
             "INSERT INTO price_history_meta (key, value) VALUES (?1, ?2)
@@ -559,11 +559,11 @@ pub(crate) fn ingest(connection: &mut Connection) -> Result<IngestOutcome> {
 // ── retention ───────────────────────────────────────────────────────────────────────────────
 
 /// Days kept at full daily resolution. Recent history is what trend and volatility work reads.
-const FULL_RESOLUTION_DAYS: i64 = 90;
-/// Beyond that, days are folded into weeks until they age out entirely.
+/// 180 since 3.1.1, matching `stats_history`'s daily tier.
+const FULL_RESOLUTION_DAYS: i64 = 180;
+/// Beyond that, days are folded into weeks, kept for good (user decision 2026-12-16: history is
+/// compacted as it ages, never deleted; it used to be dropped after a year).
 const COMPACTED_BUCKET_DAYS: i64 = 7;
-/// Older than this is deleted outright.
-const MAX_RETENTION_DAYS: i64 = 365;
 
 /// `YYYY-MM-DD` to a day number, for arithmetic without calendar edge cases.
 fn day_number(day: &str) -> Option<i64> {
@@ -675,8 +675,7 @@ pub struct RetentionOutcome {
     pub weeks_compacted: usize,
 }
 
-/// Applies the retention policy: full daily detail for 90 days, weekly beyond that, nothing
-/// past a year.
+/// Applies the retention policy: full daily detail for 180 days, weekly beyond that, for good.
 ///
 /// `today` is passed in rather than read from the clock so the policy is testable without
 /// waiting a year.
@@ -687,28 +686,6 @@ pub(crate) fn apply_retention(connection: &mut Connection, today: &str) -> Resul
     };
 
     let mut outcome = RetentionOutcome::default();
-
-    // 1. Drop everything past the horizon. Cheap, and shrinks the work step 2 has to do.
-    let delete_before = today_number - MAX_RETENTION_DAYS;
-    let expired: Vec<String> = {
-        let mut statement = connection
-            .prepare("SELECT DISTINCT day FROM price_history_daily")
-            .context("failed to list days for retention")?;
-        // Bound before the block ends so the statement's borrow of `connection` is released
-        // before the next step needs it mutably.
-        let days: Vec<String> = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .context("failed to read days for retention")?
-            .filter_map(Result::ok)
-            .filter(|day| day_number(day).is_some_and(|number| number < delete_before))
-            .collect();
-        days
-    };
-    for day in &expired {
-        outcome.rows_deleted += connection
-            .execute("DELETE FROM price_history_daily WHERE day = ?1", params![day])
-            .context("failed to delete expired history")?;
-    }
 
     // 2. Fold anything past the full-resolution window into weeks. Only untouched daily rows
     //    qualify, so re-running is a no-op rather than compacting already-compacted data.
@@ -1224,22 +1201,23 @@ mod tests {
         let outcome = apply_retention(&mut connection, "2026-08-17").expect("retention");
 
         assert_eq!(outcome.rows_deleted, 0);
-        assert_eq!(outcome.rows_compacted, 0, "everything is inside the 90-day window");
+        assert_eq!(outcome.rows_compacted, 0, "everything is inside the 180-day window");
         assert_eq!(stored_days(&connection).expect("days").len(), 3);
     }
 
     #[test]
-    fn retention_compacts_beyond_ninety_days_and_deletes_beyond_a_year() {
+    fn retention_compacts_beyond_180_days_and_never_deletes() {
         let mut connection = memory_db();
-        // Two days in one week, well past 90 days — should collapse to one row.
+        // Two days in one week, well past 180 days — should collapse to one row.
         seed_day(&mut connection, "2026-01-05");
         seed_day(&mut connection, "2026-01-06");
-        // Older than a year — should vanish.
+        // Older than a year — used to be deleted; now kept as its own weekly row.
         seed_day(&mut connection, "2025-01-05");
 
         let outcome = apply_retention(&mut connection, "2026-08-17").expect("retention");
 
-        assert!(outcome.rows_deleted > 0, "the year-old day must be deleted");
+        assert_eq!(outcome.rows_deleted, 0, "history is never deleted");
+        // `weeks_compacted` counts weeks that shrank; the lone year-old day is relabelled weekly.
         assert_eq!(outcome.weeks_compacted, 1);
 
         let remaining: Vec<(String, i64)> = connection
@@ -1250,9 +1228,10 @@ mod tests {
             .filter_map(Result::ok)
             .collect();
 
-        assert_eq!(remaining.len(), 1, "one weekly row replaces the two dailies");
-        assert_eq!(remaining[0].0, "2026-01-06", "labelled with the newest day covered");
-        assert_eq!(remaining[0].1, 7, "marked as a weekly bucket");
+        assert_eq!(remaining.len(), 2, "one weekly row per week, the year-old one included");
+        assert_eq!(remaining[0], ("2025-01-05".to_string(), 7));
+        assert_eq!(remaining[1].0, "2026-01-06", "labelled with the newest day covered");
+        assert_eq!(remaining[1].1, 7, "marked as a weekly bucket");
     }
 
     /// Running retention twice must not compact the compacted — the second pass has nothing to
@@ -1290,8 +1269,8 @@ mod tests {
         connection.execute_batch("VACUUM").expect("vacuum");
         let bytes_before = std::fs::metadata(&path).expect("stat").len();
 
-        // Far enough ahead that all 30 days are outside the 90-day window but inside the year.
-        let outcome = apply_retention(&mut connection, "2026-12-01").expect("retention");
+        // Far enough ahead that all 30 days are outside the 180-day window.
+        let outcome = apply_retention(&mut connection, "2027-06-01").expect("retention");
         connection.execute_batch("VACUUM").expect("vacuum");
 
         let after: i64 = connection

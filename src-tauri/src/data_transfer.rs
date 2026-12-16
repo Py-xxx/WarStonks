@@ -95,6 +95,9 @@ const MARKET_DATA_TABLES: &[&str] = &[
     // cannot be refetched either.
     "worldstate_event_history",
     "worldstate_event_items",
+    // Every statistics bucket kept for good (hourly → daily → weekly). Hours older than 48 h
+    // cannot be refetched from WFM; WSHistory only covers the days since its collector started.
+    "stats_history",
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -583,7 +586,8 @@ mod tests {
                  CREATE TABLE trade_sell_order_cache (cache_key TEXT PRIMARY KEY, payload TEXT);
                  CREATE TABLE hourly_trade_history (item_key TEXT NOT NULL, bucket_at TEXT NOT NULL, volume REAL NOT NULL);
                  CREATE TABLE worldstate_event_history (kind TEXT NOT NULL, event_id TEXT NOT NULL, started_at TEXT NOT NULL);
-                 CREATE TABLE worldstate_event_items (kind TEXT NOT NULL, event_id TEXT NOT NULL, slug TEXT NOT NULL);",
+                 CREATE TABLE worldstate_event_items (kind TEXT NOT NULL, event_id TEXT NOT NULL, slug TEXT NOT NULL);
+                 CREATE TABLE stats_history (item_key TEXT NOT NULL, bucket_at INTEGER NOT NULL, volume REAL NOT NULL);",
             )
             .unwrap();
         connection
@@ -634,8 +638,10 @@ mod tests {
     #[test]
     fn every_real_observatory_table_is_exported_or_excluded_on_purpose() {
         // Rebuildable without the network: the price book derives from statistics, and the daily
-        // history is re-ingested from WSHistory files.
-        const EXCLUDED: &[&str] = &["price_book", "price_history_daily", "price_history_meta"];
+        // history is re-ingested from WSHistory files. `stats_history_days` is only the ledger of
+        // hourly days fetched; without it a day is fetched again and upserted, which is harmless.
+        const EXCLUDED: &[&str] =
+            &["price_book", "price_history_daily", "price_history_meta", "stats_history_days"];
         let connection = Connection::open_in_memory().unwrap();
         crate::market_observatory::initialize_market_observatory_schema(&connection).unwrap();
         let mut statement = connection

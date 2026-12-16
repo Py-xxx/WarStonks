@@ -28,7 +28,9 @@ const WFM_CROSSPLAY_HEADER: &str = "true";
 const WFM_USER_AGENT: &str =
     concat!("WarStonks/", env!("CARGO_PKG_VERSION"), " (+https://pyth.co.za)");
 const TRACKING_SNAPSHOT_INTERVAL_MINUTES: i64 = 4;
+/// Snapshots are kept at full rate this long, then thinned (`thin_old_snapshots`), never deleted.
 const SNAPSHOT_RETENTION_DAYS: i64 = 30;
+const SNAPSHOT_THIN_DAILY_AFTER_DAYS: i64 = 180;
 const SET_COMPOSITION_CACHE_RETENTION_DAYS: i64 = 30;
 const SCANNER_STATS_FRESHNESS_HOURS: i64 = 12;
 
@@ -63,7 +65,8 @@ const ARBITRAGE_SCANNER_HEARTBEAT_SECONDS: u64 = 3;
 // Bump whenever the entry/exit zone or pricing math changes so cached analytics
 // recompute instead of serving values from the old formula. v6: recency/volume-weighted
 // zone anchors + regime guard. v9: `warmup_points` for Market › Charts' indicators.
-const ANALYTICS_CACHE_VERSION: i64 = 9;
+// v10 (3.1.1): chart series read `stats_history` (hourly beyond 48 h); zones unchanged.
+const ANALYTICS_CACHE_VERSION: i64 = 10;
 /// Version of the rules in `build_action_card`, stored on every `recommendation_outcomes` row so
 /// the track record only grades suggestions the current rules made. 1 = zone, book and confidence
 /// only. 2 = plus the risk, edge and liquidity vetoes (layout pass 2026-12, which folded the
@@ -1291,21 +1294,23 @@ struct WfstatRelicRewardMarketApi {
     url_name: Option<String>,
 }
 
-#[derive(Debug, Clone)]
-struct InternalStatsRow {
-    bucket_at: OffsetDateTime,
-    source_kind: String,
-    volume: f64,
-    min_price: Option<f64>,
-    max_price: Option<f64>,
-    open_price: Option<f64>,
-    closed_price: Option<f64>,
-    avg_price: Option<f64>,
-    wa_price: Option<f64>,
-    median: Option<f64>,
-    moving_avg: Option<f64>,
-    donch_top: Option<f64>,
-    donch_bot: Option<f64>,
+/// One statistics bucket, as the analysis reads it. Shared with `stats_history`, which stores
+/// the same shape for good.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct InternalStatsRow {
+    pub(crate) bucket_at: OffsetDateTime,
+    pub(crate) source_kind: String,
+    pub(crate) volume: f64,
+    pub(crate) min_price: Option<f64>,
+    pub(crate) max_price: Option<f64>,
+    pub(crate) open_price: Option<f64>,
+    pub(crate) closed_price: Option<f64>,
+    pub(crate) avg_price: Option<f64>,
+    pub(crate) wa_price: Option<f64>,
+    pub(crate) median: Option<f64>,
+    pub(crate) moving_avg: Option<f64>,
+    pub(crate) donch_top: Option<f64>,
+    pub(crate) donch_bot: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -1447,6 +1452,8 @@ pub(crate) fn initialize_market_observatory_schema(connection: &Connection) -> R
     crate::price_history::ensure_schema(connection)?;
     ensure_outcome_rule_version_column(connection)?;
     crate::hourly_trade_history::ensure_schema(connection)?;
+    crate::stats_history::ensure_schema(connection)?;
+    crate::hourly_history::ensure_schema(connection)?;
     crate::event_history::ensure_schema(connection)?;
 
     Ok(())
@@ -1735,19 +1742,27 @@ fn insert_statistics_rows_for_domain(
         ])?;
     }
 
-    // WFM only ever gives the last 48 hours; keep each hour so the time-of-day grid can fill in
-    // over weeks. Best-effort for the same reason as the price book below.
-    if domain_key == "48hours" {
-        let hourly = rows
-            .iter()
-            .filter(|row| row.source_kind == "closed")
-            .map(|row| crate::hourly_trade_history::HourlyTrade {
-                bucket_at: row.bucket_at,
-                volume: row.volume,
-                median: row.median,
-            })
-            .collect::<Vec<_>>();
-        let _ = crate::hourly_trade_history::record(connection, item_key, variant_key, &hourly, now_utc());
+    // `statistics_cache` keeps only the latest fetch; `stats_history` keeps every bucket for good
+    // (hourly from `48hours`, daily from `90days`) and compacts it as it ages. Best-effort for the
+    // same reason as the price book below: the cache write is this function's actual job.
+    let bucket_hours = match domain_key {
+        "48hours" => Some(1),
+        "90days" => Some(24),
+        _ => None,
+    };
+    if let Some(bucket_hours) = bucket_hours {
+        let fetched_ts = parse_timestamp(fetched_at)
+            .map(|moment| moment.unix_timestamp())
+            .unwrap_or_else(|| now_utc().unix_timestamp());
+        let _ = crate::stats_history::record(
+            connection,
+            item_key,
+            variant_key,
+            bucket_hours,
+            rows,
+            crate::stats_history::ORIGIN_WFM,
+            fetched_ts,
+        );
     }
 
     // Keep the durable price book in step with the statistics it derives from, so an item the
@@ -2144,6 +2159,65 @@ fn load_chart_statistics_rows_cached(
     live_buy_rows.sort_by_key(|row| row.bucket_at);
 
     Ok((closed_rows, live_buy_rows, latest_fetched_at))
+}
+
+/// `load_chart_statistics_rows_cached` with `stats_history` merged in, for the **chart series
+/// only**: hourly detail beyond 48 hours where the history holds it (WSHistory backfills every
+/// item's last month), Warframe.Market's daily rows where it does not.
+///
+/// Per source and UTC day, the history's rows replace the cache's when the history has any for
+/// that day, so no day is counted at two resolutions. The price zones deliberately keep reading
+/// `load_chart_statistics_rows_cached`: switching them changes verdicts (`ACTION_RULE_VERSION`,
+/// the track record), which waits for a measured comparison (handoff, known gaps).
+fn load_chart_statistics_rows_with_history(
+    cache: &mut StatisticsRowCache,
+    connection: &Connection,
+    item_key: &str,
+    variant_key: &str,
+    domain_key: AnalyticsDomainKey,
+) -> Result<(Vec<InternalStatsRow>, Vec<InternalStatsRow>, Option<String>)> {
+    let (closed_rows, live_buy_rows, latest_fetched_at) =
+        load_chart_statistics_rows_cached(cache, connection, item_key, variant_key, domain_key)?;
+    if matches!(domain_key, AnalyticsDomainKey::FortyEightHours) {
+        return Ok((closed_rows, live_buy_rows, latest_fetched_at));
+    }
+    let now = now_utc();
+    let history = crate::stats_history::load_best(
+        connection,
+        item_key,
+        variant_key,
+        now - domain_key.lookback(),
+        now + TimeDuration::hours(1),
+    )
+    .unwrap_or_default();
+    if history.is_empty() {
+        return Ok((closed_rows, live_buy_rows, latest_fetched_at));
+    }
+    let history_fetched_at = crate::stats_history::latest_fetched_at(connection, item_key, variant_key)
+        .ok()
+        .flatten()
+        .and_then(|ts| OffsetDateTime::from_unix_timestamp(ts).ok())
+        .and_then(|moment| format_timestamp(moment).ok());
+    let latest_fetched_at = merge_latest_fetched_at(latest_fetched_at, history_fetched_at);
+
+    let pick = |source: &str, legacy: Vec<InternalStatsRow>| -> Vec<InternalStatsRow> {
+        let from_history: Vec<InternalStatsRow> =
+            history.iter().filter(|row| row.source_kind == source).cloned().collect();
+        let history_days: HashSet<i64> = from_history
+            .iter()
+            .map(|row| row.bucket_at.unix_timestamp().div_euclid(crate::stats_history::DAY))
+            .collect();
+        let mut merged: Vec<InternalStatsRow> = legacy
+            .into_iter()
+            .filter(|row| {
+                !history_days.contains(&row.bucket_at.unix_timestamp().div_euclid(crate::stats_history::DAY))
+            })
+            .chain(from_history)
+            .collect();
+        merged.sort_by_key(|row| row.bucket_at);
+        merged
+    };
+    Ok((pick("closed", closed_rows), pick("live_buy", live_buy_rows), latest_fetched_at))
 }
 
 fn latest_statistics_fetch_timestamp(
@@ -3431,33 +3505,56 @@ fn persist_snapshot(
     Ok(())
 }
 
-fn prune_old_rows(connection: &Connection) -> Result<()> {
-    let cutoff = format_timestamp(now_utc() - TimeDuration::days(SNAPSHOT_RETENTION_DAYS))?;
-    connection.execute(
+/// Order-book snapshots are never deleted, only thinned as they age (user decision 2026-12-16):
+///
+/// | Age | Kept |
+/// |---|---|
+/// | up to 30 days | every snapshot (one per tracked item every few minutes) |
+/// | 30 to 180 days | the first snapshot of each hour, per item, variant and seller mode |
+/// | beyond 180 days | the first snapshot of each day, forever |
+///
+/// Nothing reads snapshots older than 30 days today (the recent-pattern signals take the last
+/// 12, the time-of-day grid 30 days), so thinning changes no figure. A thinned snapshot keeps its
+/// price levels. Runs from the daily history pass, not on every snapshot write.
+pub(crate) fn thin_old_snapshots(connection: &mut Connection, now: OffsetDateTime) -> Result<usize> {
+    let hourly_cutoff = format_timestamp(now - TimeDuration::days(SNAPSHOT_RETENTION_DAYS))?;
+    let daily_cutoff = format_timestamp(now - TimeDuration::days(SNAPSHOT_THIN_DAILY_AFTER_DAYS))?;
+    let transaction = connection.transaction()?;
+    transaction.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS snapshot_thin_victims (snapshot_id INTEGER PRIMARY KEY);
+         DELETE FROM snapshot_thin_victims;",
+    )?;
+    // `substr(captured_at, 1, N)` groups RFC 3339 stamps by hour (13) or day (10).
+    for (newer_than, older_than, prefix) in [
+        (Some(daily_cutoff.as_str()), hourly_cutoff.as_str(), 13),
+        (None, daily_cutoff.as_str(), 10),
+    ] {
+        transaction.execute(
+            &format!(
+                "INSERT OR IGNORE INTO snapshot_thin_victims (snapshot_id)
+                 SELECT snapshot_id FROM orderbook_snapshots
+                 WHERE captured_at < ?1 AND (?2 IS NULL OR captured_at >= ?2)
+                   AND snapshot_id NOT IN (
+                     SELECT MIN(snapshot_id) FROM orderbook_snapshots
+                     WHERE captured_at < ?1 AND (?2 IS NULL OR captured_at >= ?2)
+                     GROUP BY item_key, variant_key, seller_mode, substr(captured_at, 1, {prefix}))"
+            ),
+            params![older_than, newer_than],
+        )?;
+    }
+    transaction.execute(
         "DELETE FROM orderbook_snapshot_levels
-         WHERE snapshot_id IN (
-           SELECT snapshot_id
-           FROM orderbook_snapshots
-           WHERE captured_at < ?1
-         )",
-        params![cutoff],
+         WHERE snapshot_id IN (SELECT snapshot_id FROM snapshot_thin_victims)",
+        [],
     )?;
-    connection.execute(
+    let thinned = transaction.execute(
         "DELETE FROM orderbook_snapshots
-         WHERE captured_at < ?1",
-        params![cutoff],
+         WHERE snapshot_id IN (SELECT snapshot_id FROM snapshot_thin_victims)",
+        [],
     )?;
-    // Keep 90 days of recommendation outcomes so the calibration buckets retain a
-    // meaningful window of history. Beyond that the rows are unbounded growth.
-    let outcome_cutoff =
-        format_timestamp(now_utc() - TimeDuration::days(OUTCOME_RETENTION_DAYS))?;
-    connection.execute(
-        "DELETE FROM recommendation_outcomes WHERE recommended_at < ?1",
-        params![outcome_cutoff],
-    )?;
-    // Each statistics write prunes its own item; this catches items that are never refetched.
-    crate::hourly_trade_history::prune_all(connection, now_utc())?;
-    Ok(())
+    transaction.execute("DELETE FROM snapshot_thin_victims", [])?;
+    transaction.commit()?;
+    Ok(thinned)
 }
 
 fn update_tracking_row(
@@ -3616,7 +3713,6 @@ fn persist_tracking_snapshot(
 ) -> Result<()> {
     let tx = connection.unchecked_transaction()?;
     persist_snapshot(&tx, item_key, slug, variant_key, seller_mode, snapshot)?;
-    prune_old_rows(&tx)?;
     update_tracking_row(
         &tx,
         item_key,
@@ -8531,6 +8627,35 @@ pub(crate) fn refresh_price_history_and_book(app: &tauri::AppHandle) {
         return;
     };
 
+    // WSHistory's hourly archive first: a new install's month of hourly history, or the days an
+    // install missed while closed. Its own failure must not hold up the daily ingest below.
+    match crate::hourly_history::ingest(&mut connection) {
+        Ok(hourly) => {
+            for failure in &hourly.failures {
+                log_feature_event_best_effort(app, "hourly-history", "day-failed", failure);
+            }
+            if hourly.days_added > 0 {
+                log_feature_event_best_effort(
+                    app,
+                    "hourly-history",
+                    "ingested",
+                    &format!(
+                        "Hourly history: {} day(s), {} row(s) from WSHistory (newest {}).",
+                        hourly.days_added,
+                        hourly.rows_added,
+                        hourly.newest_day.as_deref().unwrap_or("-")
+                    ),
+                );
+            }
+        }
+        Err(error) => log_feature_event_best_effort(
+            app,
+            "hourly-history",
+            "ingest-failed",
+            &format!("Hourly history ingest failed: {error}"),
+        ),
+    }
+
     let outcome = match crate::price_history::ingest(&mut connection) {
         Ok(outcome) => outcome,
         Err(error) => {
@@ -8565,8 +8690,8 @@ pub(crate) fn refresh_price_history_and_book(app: &tauri::AppHandle) {
                     "price-history",
                     "retention",
                     &format!(
-                        "Retention: {} row(s) deleted past a year, {} row(s) folded into {} week(s).",
-                        retention.rows_deleted, retention.rows_compacted, retention.weeks_compacted
+                        "Retention: {} row(s) folded into {} week(s) ({} deleted).",
+                        retention.rows_compacted, retention.weeks_compacted, retention.rows_deleted
                     ),
                 );
                 true
@@ -8582,6 +8707,45 @@ pub(crate) fn refresh_price_history_and_book(app: &tauri::AppHandle) {
                 false
             }
         };
+
+    // The other kept histories age on the same pass: statistics buckets fold hourly → daily →
+    // weekly, old snapshots thin to one an hour, then one a day. Nothing is deleted outright, and
+    // neither changes a price the book reads, so neither forces a rebuild.
+    match crate::stats_history::apply_retention(&mut connection, now_utc()) {
+        Ok(outcome) if outcome.hourly_rows_folded > 0 || outcome.daily_rows_folded > 0 => {
+            log_feature_event_best_effort(
+                app,
+                "stats-history",
+                "retention",
+                &format!(
+                    "Statistics history: {} hourly row(s) folded into days, {} daily row(s) into weeks.",
+                    outcome.hourly_rows_folded, outcome.daily_rows_folded
+                ),
+            );
+        }
+        Ok(_) => {}
+        Err(error) => log_feature_event_best_effort(
+            app,
+            "stats-history",
+            "retention-failed",
+            &format!("Statistics history retention failed: {error}"),
+        ),
+    }
+    match thin_old_snapshots(&mut connection, now_utc()) {
+        Ok(thinned) if thinned > 0 => log_feature_event_best_effort(
+            app,
+            "snapshots",
+            "thinned",
+            &format!("Order-book snapshots: {thinned} older snapshot(s) thinned."),
+        ),
+        Ok(_) => {}
+        Err(error) => log_feature_event_best_effort(
+            app,
+            "snapshots",
+            "thin-failed",
+            &format!("Snapshot thinning failed: {error}"),
+        ),
+    }
 
     // Nothing new means nothing to rebuild — the book already reflects what is stored.
     //
@@ -10856,7 +11020,7 @@ fn build_item_analytics_with_context(
     );
     perf.mark("resample-trend");
     let (chart_closed_rows, chart_live_buy_rows, chart_stats_fetched_at) =
-        load_chart_statistics_rows_cached(
+        load_chart_statistics_rows_with_history(
             &mut stats_row_cache,
             &connection,
             &item_key,
@@ -11044,7 +11208,6 @@ fn build_item_analytics_with_context(
 const OUTCOME_EMIT_INTERVAL_HOURS: i64 = 6;
 const OUTCOME_ENTRY_WINDOW_HOURS: i64 = 48;
 const OUTCOME_HOLDING_WINDOW_DAYS: i64 = 7;
-const OUTCOME_RETENTION_DAYS: i64 = 90;
 
 /// Emit one outcome row per item per seller_mode per 6 hours if no open (ungraded)
 /// row already exists for this item. Errors are suppressed — the caller must not fail.
@@ -15138,5 +15301,122 @@ mod tests {
         assert!(good > risky, "high risk should reduce efficiency score");
         assert!(good <= 100.0 && good >= 0.0);
         assert!(risky <= 100.0 && risky >= 0.0);
+    }
+
+    fn history_row(ts: &str, median: f64) -> super::InternalStatsRow {
+        super::InternalStatsRow {
+            bucket_at: super::parse_timestamp(ts).expect("timestamp"),
+            source_kind: "closed".to_string(),
+            volume: 2.0,
+            min_price: Some(median),
+            max_price: Some(median),
+            open_price: Some(median),
+            closed_price: Some(median),
+            avg_price: Some(median),
+            wa_price: Some(median),
+            median: Some(median),
+            moving_avg: None,
+            donch_top: None,
+            donch_bot: None,
+        }
+    }
+
+    /// The reason `stats_history` exists: a refetch replaces `statistics_cache`'s 48 hours, but
+    /// the hours it no longer covers stay in the history.
+    #[test]
+    fn a_refetch_replaces_the_cache_but_the_history_keeps_every_hour() {
+        let connection = rusqlite::Connection::open_in_memory().expect("db");
+        super::initialize_market_observatory_schema(&connection).expect("schema");
+        let first = [history_row("2026-12-10T05:00:00Z", 10.0), history_row("2026-12-10T06:00:00Z", 11.0)];
+        super::insert_statistics_rows_for_domain(
+            &connection, "item", "slug", "base", "48hours", &first, "2026-12-10T07:00:00Z",
+        )
+        .expect("first fetch");
+        let second = [history_row("2026-12-12T05:00:00Z", 12.0)];
+        super::insert_statistics_rows_for_domain(
+            &connection, "item", "slug", "base", "48hours", &second, "2026-12-12T07:00:00Z",
+        )
+        .expect("second fetch");
+
+        let cached: i64 = connection
+            .query_row("SELECT COUNT(*) FROM statistics_cache WHERE item_key = 'item'", [], |row| row.get(0))
+            .expect("count");
+        assert_eq!(cached, 1, "the cache still holds only the latest fetch");
+        let kept = crate::stats_history::load_hourly(
+            &connection,
+            "item",
+            "base",
+            "closed",
+            super::parse_timestamp("2026-12-01T00:00:00Z").unwrap(),
+            super::parse_timestamp("2026-12-13T00:00:00Z").unwrap(),
+        )
+        .expect("history");
+        let medians: Vec<f64> = kept.iter().filter_map(|row| row.median).collect();
+        assert_eq!(medians, vec![10.0, 11.0, 12.0]);
+    }
+
+    #[test]
+    fn old_snapshots_thin_to_one_an_hour_then_one_a_day_and_keep_their_levels() {
+        let mut connection = rusqlite::Connection::open_in_memory().expect("db");
+        super::initialize_market_observatory_schema(&connection).expect("schema");
+        let now = super::parse_timestamp("2026-12-16T12:00:00Z").unwrap();
+        let stamps = [
+            // Recent: all kept.
+            "2026-12-15T10:00:00Z", "2026-12-15T10:04:00Z",
+            // 40 days old: one per hour.
+            "2026-11-06T10:00:00Z", "2026-11-06T10:04:00Z", "2026-11-06T11:00:00Z",
+            // 200 days old: one per day.
+            "2026-05-30T10:00:00Z", "2026-05-30T15:00:00Z", "2026-05-31T10:00:00Z",
+        ];
+        for stamp in stamps {
+            connection
+                .execute(
+                    "INSERT INTO orderbook_snapshots (item_key, slug, variant_key, seller_mode, captured_at,
+                       sell_order_count, sell_quantity, buy_order_count, buy_quantity,
+                       near_floor_seller_count, near_floor_quantity, unique_sell_users,
+                       unique_buy_users, entry_depth, exit_depth)
+                     VALUES ('i', 's', 'base', 'ingame', ?1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0)",
+                    rusqlite::params![stamp],
+                )
+                .expect("snapshot");
+            let id = connection.last_insert_rowid();
+            connection
+                .execute(
+                    "INSERT INTO orderbook_snapshot_levels (snapshot_id, side, price, quantity, order_count, band_kind)
+                     VALUES (?1, 'sell', 10, 1, 1, 'near')",
+                    rusqlite::params![id],
+                )
+                .expect("level");
+        }
+        assert_eq!(super::thin_old_snapshots(&mut connection, now).expect("thin"), 2);
+        let kept: Vec<String> = connection
+            .prepare("SELECT captured_at FROM orderbook_snapshots ORDER BY captured_at")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .filter_map(Result::ok)
+            .collect();
+        assert_eq!(
+            kept,
+            vec![
+                "2026-05-30T10:00:00Z", "2026-05-31T10:00:00Z",
+                "2026-11-06T10:00:00Z", "2026-11-06T11:00:00Z",
+                "2026-12-15T10:00:00Z", "2026-12-15T10:04:00Z",
+            ]
+        );
+        let orphans: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM orderbook_snapshot_levels
+                 WHERE snapshot_id NOT IN (SELECT snapshot_id FROM orderbook_snapshots)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(orphans, 0);
+        let levels: i64 = connection
+            .query_row("SELECT COUNT(*) FROM orderbook_snapshot_levels", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(levels, 6, "a kept snapshot keeps its levels");
+        assert_eq!(super::thin_old_snapshots(&mut connection, now).expect("again"), 0, "idempotent");
     }
 }
