@@ -57,6 +57,12 @@ pub struct AlecaframeSettings {
     pub public_link: Option<String>,
     pub username_when_public: Option<String>,
     pub last_validated_at: Option<String>,
+    /// The public link "Import from AlecaFrame" last used, kept so a re-import needs no paste.
+    /// Separate from `public_link` on purpose: that field still decides whether the wallet is
+    /// "configured" and would revive the old polling of AlecaFrame's server; this one is read
+    /// only by the user-triggered import.
+    #[serde(default)]
+    pub trade_import_link: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -432,6 +438,7 @@ pub(crate) fn export_settings_stripped(app: &tauri::AppHandle) -> Result<AppSett
     settings.alecaframe.public_link = None;
     settings.alecaframe.username_when_public = None;
     settings.alecaframe.last_validated_at = None;
+    settings.alecaframe.trade_import_link = None;
     Ok(settings)
 }
 
@@ -984,7 +991,7 @@ pub(crate) fn extract_public_token(value: &str) -> Option<String> {
         .filter(|segment| !segment.is_empty())
 }
 
-fn build_public_link(public_token: &str) -> String {
+pub(crate) fn build_public_link(public_token: &str) -> String {
     let mut url = Url::parse(&format!(
         "{ALECAFRAME_BASE_URL}{ALECAFRAME_PUBLIC_STATS_PATH}"
     ))
@@ -1243,6 +1250,9 @@ pub fn save_alecaframe_settings(
         public_link: None,
         username_when_public: None,
         last_validated_at: None,
+        // Remembered across the switch: turning AlecaFrame off and on should not make the user
+        // find and paste the link again.
+        trade_import_link: settings.alecaframe.trade_import_link.take(),
     };
 
     save_settings_inner(&app, &settings).map_err(|error| {
@@ -1261,6 +1271,19 @@ pub fn save_alecaframe_settings(
         crate::alecaframe::forget_saved_inventory(&app);
     }
 
+    Ok(settings)
+}
+
+/// Saves the link an AlecaFrame trade import just used successfully, so the next import is one
+/// click. Serialised against the settings commands like they are against each other.
+pub(crate) fn remember_alecaframe_trade_import_link(
+    app: &tauri::AppHandle,
+    link: &str,
+) -> Result<AppSettings> {
+    let _settings_guard = lock_settings_file()?;
+    let mut settings = load_settings_inner(app)?;
+    settings.alecaframe.trade_import_link = Some(link.to_string());
+    save_settings_inner(app, &settings)?;
     Ok(settings)
 }
 
@@ -1899,6 +1922,9 @@ mod tests {
                 ),
                 username_when_public: Some("py".to_string()),
                 last_validated_at: Some("2026-03-10T13:14:57.761Z".to_string()),
+                trade_import_link: Some(
+                    "https://stats.alecaframe.com/api/stats/public?token=abc123".to_string(),
+                ),
             },
             discord_webhook: DiscordWebhookSettings {
                 enabled: false,
@@ -1922,6 +1948,21 @@ mod tests {
             loaded.alecaframe.username_when_public,
             settings.alecaframe.username_when_public
         );
+        assert_eq!(
+            loaded.alecaframe.trade_import_link,
+            settings.alecaframe.trade_import_link
+        );
+    }
+
+    /// Settings files written before the import link existed must still load.
+    #[test]
+    fn an_alecaframe_section_without_the_import_link_still_loads() {
+        let section: AlecaframeSettings = serde_json::from_str(
+            r#"{ "enabled": true, "publicLink": null, "usernameWhenPublic": null, "lastValidatedAt": null }"#,
+        )
+        .expect("old settings parse");
+        assert!(section.enabled);
+        assert_eq!(section.trade_import_link, None);
     }
 
 
