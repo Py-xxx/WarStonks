@@ -27,7 +27,7 @@ import {
   updateTradeGroupAllocations,
 } from '../../lib/tauriClient';
 import { formatShortLocalDateTime } from '../../lib/dateTime';
-import { formatPlatinumValue } from '../../lib/trades';
+import { formatPercentValue, formatPlatinumValue, formatSignedPlatinumValue } from '../../lib/portfolioFormat';
 import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
 import { PageContent } from '../../components/PageContent';
 import { PageHeading } from '../../components/PageHeading';
@@ -41,6 +41,7 @@ import type {
   SetCompletionInventoryValue,
 } from '../../types';
 import { ItemName } from '../../components/ItemName';
+import { ShareCardButton } from './ShareCard';
 
 // Safe error → message: never surfaces "[object Object]" from a non-Error throw, and falls
 // back to friendly copy when there's no usable message.
@@ -96,20 +97,6 @@ function groupNeedsPricing(
     return false;
   }
   return !children.some((child) => child.allocationMode === 'manual');
-}
-
-function formatSignedPlatinumValue(value: number): string {
-  const prefix = value > 0 ? '+' : '';
-  return `${prefix}${formatPlatinumValue(value)}`;
-}
-
-function formatPercentValue(value: number | null): string {
-  if (value == null || !Number.isFinite(value)) {
-    return '—';
-  }
-
-  const rounded = Math.round(value * 10) / 10;
-  return `${rounded.toFixed(rounded % 1 === 0 ? 0 : 1)}%`;
 }
 
 function formatHoursValue(value: number | null): string {
@@ -1837,6 +1824,7 @@ function PnlSummaryTab({
                     {t('pf.lastUpdated')} {formatShortLocalDateTime(summary.lastUpdatedAt)}
                   </span>
                 ) : null}
+                <ShareCardButton summary={summary} username={username} />
                 <Button
                   variant="outline"
                   size="sm"
