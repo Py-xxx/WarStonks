@@ -55,9 +55,8 @@ const TRADE_SET_COMPONENT_CACHE_RETENTION_DAYS: i64 = 30;
 const TRADE_LOG_DERIVED_VERSION: i64 = 3;
 const PORTFOLIO_PNL_CHART_BUCKET_LIMIT: usize = 90;
 const PORTFOLIO_PROFIT_POINT_LIMIT: usize = 12;
-const TRADE_TIME_DUPLICATE_WINDOW_SECONDS: i64 = 60;
-/// Wider window used only for cross-source set dedup (WFM order-close vs AlecaFrame in-game trade
-/// vs manual mark-sold), which timestamp the same physical sale minutes apart.
+/// How far apart two sources may timestamp one physical trade (the game log, AlecaFrame and a
+/// Warframe.Market order close). Rows of one source are never matched by similarity at all.
 const TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS: i64 = 5 * 60;
 /// Horizon the health engine judges "will this sell?" over — a couple of days. Shorter than a
 /// Conservative auto-trade horizon: health advice should react before a listing goes truly stale.
@@ -4261,52 +4260,63 @@ fn send_trade_notification_candidates_inner(
     Ok(sent_count)
 }
 
-fn find_duplicate_trade_record(
-    existing: &[StoredTradeLogRecord],
-    order_type: &str,
-    item_name: &str,
-    quantity: i64,
-    closed_at: &OffsetDateTime,
-    source: &str,
-) -> bool {
-    existing.iter().any(|record| {
-        // Two EE.log rows are never fuzzy-duplicates of each other. This heuristic exists to
-        // merge *different sources* describing one physical sale (a WFM order-close against
-        // the in-game record); within EE.log the row id already settles it, because the id
-        // carries the trade key — session anchor plus seconds-since-launch — which is stable
-        // across re-reads and necessarily differs between two distinct trades.
-        //
-        // Left broader, it deletes real trades: two genuine sales of the same item to the
-        // same partner inside the window read as one. That is the shape that lost data before
-        // identical copies were merged in the converter, and it is still reachable whenever a
-        // player makes the same trade twice in quick succession.
-        if record.source == source && source == crate::ee_log_shadow::TRADE_SOURCE_EELOG {
-            return false;
+/// Folds an item name for cross-source comparison: case, spacing and punctuation differ between
+/// the game log, AlecaFrame and Warframe.Market ("Nova Prime Chassis", "nova_prime_chassis").
+fn normalize_trade_item_name(value: &str) -> String {
+    value
+        .chars()
+        .filter(|character| character.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Whether two rows name the same item. A shared catalog slug settles it; otherwise the folded
+/// names must agree, which is what an unresolved game-log name has to go on.
+fn same_traded_item(left_slug: &str, left_name: &str, right_slug: &str, right_name: &str) -> bool {
+    let left_slug = left_slug.trim();
+    if !left_slug.is_empty() && left_slug.eq_ignore_ascii_case(right_slug.trim()) {
+        return true;
+    }
+    let left_name = normalize_trade_item_name(left_name);
+    !left_name.is_empty() && left_name == normalize_trade_item_name(right_name)
+}
+
+/// How far an incoming row is from a stored row that could be the same physical trade, or `None`
+/// when it cannot be. The distance is (seconds apart, unit-price difference), compared in that
+/// order, so the nearest candidate wins and price only breaks ties.
+///
+/// The rule (plan: `side-session-notes/…/aleca-import-plan.md`):
+/// * **Never between two rows of one source.** Each source gives every trade its own id and
+///   timestamp, so two look-alike rows from one source are two trades — the same item sold twice
+///   at the same price on the same day must both survive. Their ids keep re-imports idempotent.
+/// * Across sources: same side, same item, same quantity, the same rank when both know it, and
+///   within [`TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS`].
+/// * **Price is not part of the identity.** Warframe.Market keeps the listing price, the game the
+///   platinum actually paid; a haggled sale is still one sale.
+fn cross_source_match_distance(
+    record: &StoredTradeLogRecord,
+    entry: &PortfolioTradeLogEntry,
+    entry_time: &OffsetDateTime,
+) -> Option<(i64, i64)> {
+    if record.source == entry.source
+        || record.order_type != entry.order_type
+        || record.quantity != entry.quantity
+    {
+        return None;
+    }
+    if let (Some(left), Some(right)) = (record.rank, entry.rank) {
+        if left != right {
+            return None;
         }
-
-        if record.order_type != order_type || record.quantity != quantity {
-            return false;
-        }
-
-        if normalize_alias_lookup_value(&record.item_name)
-            != normalize_alias_lookup_value(item_name)
-        {
-            return false;
-        }
-
-        // Cross-source matches (WFM order-close vs AlecaFrame in-game trade) describe one physical
-        // sale timestamped minutes apart, so they get the wider window; two same-source sales of
-        // the same item stay on the tight window so genuine repeat sales aren't merged.
-        let window = if record.source == source {
-            TRADE_TIME_DUPLICATE_WINDOW_SECONDS
-        } else {
-            TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS
-        };
-
-        parse_timestamp(&record.closed_at)
-            .map(|existing_time| (existing_time - *closed_at).whole_seconds().abs() <= window)
-            .unwrap_or(false)
-    })
+    }
+    if !same_traded_item(&record.slug, &record.item_name, &entry.slug, &entry.item_name) {
+        return None;
+    }
+    let seconds_apart = (parse_timestamp(&record.closed_at)? - *entry_time)
+        .whole_seconds()
+        .abs();
+    (seconds_apart <= TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS)
+        .then(|| (seconds_apart, (record.platinum - entry.platinum).abs()))
 }
 
 /// The user's own listed unit prices, from the cache the trade overview writes.
@@ -4563,6 +4573,9 @@ fn collapse_grouped_trade_sets(
     let mut collapsed = Vec::with_capacity(records.len());
     let mut seen_group_ids = HashMap::<String, bool>::new();
     let mut changed = false;
+    // One-to-one, as in `append_trade_entries_counted`: one logged set sale can stand for one
+    // collapsed group, never two. Two set sales minutes apart must not both vanish into one row.
+    let mut claimed_set_rows = HashSet::<String>::new();
 
     // A collapsed set is persisted under a deterministic id (`af-set-{group_id}`), so a later
     // load sees BOTH that stored row and the original grouped rows it was built from. Collapsing
@@ -4632,11 +4645,12 @@ fn collapse_grouped_trade_sets(
         // in-game trade time AlecaFrame reports, and a manual mark-sold click can legitimately be
         // minutes apart for one sale. Guarded to a *different* source so two genuine same-source
         // set sales of the same quantity are never merged.
-        let duplicate_exists = records
+        let duplicate_of = records
             .iter()
             .filter(|candidate| candidate.group_id.as_deref() != Some(group_id.as_str()))
             .filter(|candidate| candidate.source != group[0].source)
-            .any(|candidate| {
+            .filter(|candidate| !claimed_set_rows.contains(&candidate.id))
+            .find(|candidate| {
                 candidate.order_type == group[0].order_type
                     && candidate.quantity == matched_set.quantity
                     && candidate.slug == matched_set.slug
@@ -4653,7 +4667,8 @@ fn collapse_grouped_trade_sets(
             });
 
         changed = true;
-        if duplicate_exists {
+        if let Some(candidate) = duplicate_of {
+            claimed_set_rows.insert(candidate.id.clone());
             continue;
         }
 
@@ -4938,22 +4953,15 @@ fn persist_trade_notification_fingerprint_inner(
     Ok(())
 }
 
-fn trade_record_matches_existing_duplicate(
-    existing: &[StoredTradeLogRecord],
-    entry: &PortfolioTradeLogEntry,
-) -> bool {
-    let Some(closed_at) = parse_timestamp(&entry.closed_at) else {
-        return false;
-    };
-
-    find_duplicate_trade_record(
-        existing,
-        &entry.order_type,
-        &entry.item_name,
-        entry.quantity,
-        &closed_at,
-        &entry.source,
-    )
+/// What [`append_trade_entries_counted`] did with one batch, counted in **trades** (a
+/// multi-item trade is one), for the import's "Imported 12, skipped 40" line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct TradeAppendCounts {
+    pub(crate) added: i64,
+    pub(crate) already_in_log: i64,
+    /// Multi-item trades where some items matched a trade already in the log and some did not.
+    /// Skipped whole: half a trade, carrying part of the platinum, would be worse than none.
+    pub(crate) needs_a_look: i64,
 }
 
 /// Test-only door onto the dedup, so `ee_log_shadow` can assert that what its converter emits
@@ -4967,32 +4975,115 @@ pub(crate) fn append_unique_trade_entries_for_test(
     append_unique_trade_entries(existing, incoming)
 }
 
+/// Test-only door for the import scenarios in `alecaframe_trades`, which need the counts.
+#[cfg(test)]
+pub(crate) fn append_trade_entries_counted_for_test(
+    existing: &[PortfolioTradeLogEntry],
+    incoming: &[PortfolioTradeLogEntry],
+) -> (Vec<PortfolioTradeLogEntry>, TradeAppendCounts) {
+    append_trade_entries_counted(existing, incoming)
+}
+
+#[cfg(test)]
 fn append_unique_trade_entries(
     existing: &[PortfolioTradeLogEntry],
     incoming: &[PortfolioTradeLogEntry],
 ) -> Vec<PortfolioTradeLogEntry> {
-    // Grows as entries are accepted. Comparing only against the *pre-existing* rows let a batch
-    // duplicate itself: the WFM order-close and the AlecaFrame in-game record for one physical
-    // trade usually arrive in the same sync, so neither had been stored when the other was
-    // checked, and both landed in the log.
-    let mut existing_records = existing
-        .iter()
-        .map(build_stored_trade_record_from_entry)
-        .collect::<Vec<_>>();
-    let mut combined = existing.to_vec();
+    append_trade_entries_counted(existing, incoming).0
+}
 
+/// Appends the incoming rows that are not already in the log. Only ever appends.
+///
+/// Works on whole trades: a multi-item trade (rows sharing a `group_id`) is one unit.
+/// 1. **Exact:** a unit whose row id is stored, or whose group was already collapsed into its
+///    `af-set-{group_id}` row, is already in the log. Every source's ids are deterministic, so
+///    re-running an import never adds anything.
+/// 2. **Cross-source:** each row is matched by [`cross_source_match_distance`], nearest first.
+///    **One-to-one**: a stored row absorbs at most one incoming row, so two real sales of the same
+///    item minutes apart are not both swallowed by one record of the first. Accepted rows join
+///    the pool at once, so a batch cannot duplicate itself either.
+/// 3. A unit is a duplicate when every row matched, new when none did, and skipped as
+///    "needs a look" when only some did.
+fn append_trade_entries_counted(
+    existing: &[PortfolioTradeLogEntry],
+    incoming: &[PortfolioTradeLogEntry],
+) -> (Vec<PortfolioTradeLogEntry>, TradeAppendCounts) {
+    let mut pool: Vec<(StoredTradeLogRecord, bool)> = existing
+        .iter()
+        .map(|entry| (build_stored_trade_record_from_entry(entry), false))
+        .collect();
+    let mut ids: HashSet<String> = existing.iter().map(|entry| entry.id.clone()).collect();
+    let mut combined = existing.to_vec();
+    let mut counts = TradeAppendCounts::default();
+
+    // Units in first-seen order. A group id is only unique within its source.
+    let mut units: Vec<Vec<&PortfolioTradeLogEntry>> = Vec::new();
+    let mut unit_index = HashMap::<(String, String), usize>::new();
     for entry in incoming {
-        if existing_records.iter().any(|record| record.id == entry.id) {
-            continue;
+        match &entry.group_id {
+            Some(group_id) => {
+                let key = (entry.source.clone(), group_id.clone());
+                match unit_index.get(&key) {
+                    Some(&index) => units[index].push(entry),
+                    None => {
+                        unit_index.insert(key, units.len());
+                        units.push(vec![entry]);
+                    }
+                }
+            }
+            None => units.push(vec![entry]),
         }
-        if trade_record_matches_existing_duplicate(&existing_records, entry) {
-            continue;
-        }
-        existing_records.push(build_stored_trade_record_from_entry(entry));
-        combined.push(entry.clone());
     }
 
-    combined
+    for unit in units {
+        let collapsed_id = unit[0]
+            .group_id
+            .as_ref()
+            .map(|group_id| format!("af-set-{group_id}"));
+        if unit.iter().any(|entry| ids.contains(&entry.id))
+            || collapsed_id.is_some_and(|id| ids.contains(&id))
+        {
+            counts.already_in_log += 1;
+            continue;
+        }
+
+        let mut claimed_here: Vec<usize> = Vec::new();
+        for entry in &unit {
+            let Some(entry_time) = parse_timestamp(&entry.closed_at) else {
+                continue;
+            };
+            let best = pool
+                .iter()
+                .enumerate()
+                .filter(|(index, (_, claimed))| !claimed && !claimed_here.contains(index))
+                .filter_map(|(index, (record, _))| {
+                    cross_source_match_distance(record, entry, &entry_time)
+                        .map(|distance| (distance, index))
+                })
+                .min();
+            if let Some((_, index)) = best {
+                claimed_here.push(index);
+            }
+        }
+
+        if claimed_here.len() == unit.len() {
+            for index in claimed_here {
+                pool[index].1 = true;
+            }
+            counts.already_in_log += 1;
+        } else if claimed_here.is_empty() {
+            for entry in unit {
+                ids.insert(entry.id.clone());
+                pool.push((build_stored_trade_record_from_entry(entry), false));
+                combined.push(entry.clone());
+            }
+            counts.added += 1;
+        } else {
+            counts.needs_a_look += 1;
+        }
+    }
+
+    (combined, counts)
 }
 
 fn has_complete_derived_trade_log_state(connection: &Connection, username: &str) -> Result<bool> {
@@ -6653,9 +6744,49 @@ fn check_pending_trade_notifications_inner(
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetectedTradeOutcome {
+    /// Trades (a multi-item trade counts once) that are in the log now and were not before.
     pub added: i64,
     pub notification_count: i64,
     pub last_updated_at: Option<String>,
+    /// Trades the log already held, from this source or another.
+    #[serde(default)]
+    pub already_in_log: i64,
+    /// Multi-item trades that partly matched a logged trade and were skipped whole.
+    #[serde(default)]
+    pub needs_a_look: i64,
+}
+
+/// How many of the batch's trades the reconciled log still holds. A multi-item trade the set
+/// collapse folded away as another source's sale of the same set is no longer there, so the
+/// import must report it as already logged, not as added.
+fn count_surviving_trades(
+    reconciled: &[PortfolioTradeLogEntry],
+    new_entries: &[PortfolioTradeLogEntry],
+) -> i64 {
+    let present: HashSet<&str> = reconciled.iter().map(|entry| entry.id.as_str()).collect();
+    let mut seen_groups = HashSet::<(String, String)>::new();
+    let mut surviving = 0_i64;
+    for entry in new_entries {
+        let survives = match &entry.group_id {
+            Some(group_id) => {
+                if !seen_groups.insert((entry.source.clone(), group_id.clone())) {
+                    continue;
+                }
+                let collapsed_id = format!("af-set-{group_id}");
+                present.contains(collapsed_id.as_str())
+                    || new_entries.iter().any(|row| {
+                        row.source == entry.source
+                            && row.group_id.as_deref() == Some(group_id.as_str())
+                            && present.contains(row.id.as_str())
+                    })
+            }
+            None => present.contains(entry.id.as_str()),
+        };
+        if survives {
+            surviving += 1;
+        }
+    }
+    surviving
 }
 
 /// Persists newly detected trades and runs everything that must follow from them.
@@ -6703,6 +6834,11 @@ fn entries_representing_batch(
     represented
 }
 
+fn trade_log_write_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
 pub(crate) fn apply_detected_trade_entries(
     app: &tauri::AppHandle,
     username: &str,
@@ -6718,6 +6854,12 @@ pub(crate) fn apply_detected_trade_entries(
         return Ok(DetectedTradeOutcome::default());
     }
 
+    // Read, de-duplicate and write as one step. Without it two writers (an import clicked while
+    // another runs, or a live trade landing mid-import) each read a log holding neither's rows,
+    // and one physical trade is written twice. Held only until the rows are saved.
+    let write_guard = trade_log_write_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut connection = open_trades_cache_database(app)?;
     let existing = load_stored_trade_log_records_inner(&connection, trimmed_username)?
         .iter()
@@ -6725,16 +6867,33 @@ pub(crate) fn apply_detected_trade_entries(
         .collect::<Vec<_>>();
 
     let before = existing.len();
-    let combined = append_unique_trade_entries(&existing, incoming);
-    // `append_unique_trade_entries` only ever appends, so everything past the original
+    let (combined, counts) = append_trade_entries_counted(&existing, incoming);
+    if counts.needs_a_look > 0 {
+        crate::error_log::log_feature_event_best_effort(
+            app,
+            "trade-log",
+            "partial-duplicate-skipped",
+            &format!(
+                "{} {source} trade(s) skipped: some of their items matched a logged trade, some did not",
+                counts.needs_a_look
+            ),
+        );
+    }
+    // `append_trade_entries_counted` only ever appends, so everything past the original
     // length is new. Taking the tail avoids re-deriving which rows were accepted.
     let new_entries = combined.get(before..).unwrap_or_default().to_vec();
     if new_entries.is_empty() {
-        return Ok(DetectedTradeOutcome::default());
+        return Ok(DetectedTradeOutcome {
+            already_in_log: counts.already_in_log,
+            needs_a_look: counts.needs_a_look,
+            ..DetectedTradeOutcome::default()
+        });
     }
 
     let updated_at = save_trade_log_rows_inner(&mut connection, trimmed_username, &combined)?;
+    drop(write_guard);
     let state = reconcile_trade_log_state_inner(app, &mut connection, trimmed_username)?;
+    let added = count_surviving_trades(&state.entries, &new_entries);
 
     // Everything downstream works from what the trade log actually holds, not from the rows we
     // handed it: one sale of a set is one row, one notification and one listing to close.
@@ -6764,14 +6923,19 @@ pub(crate) fn apply_detected_trade_entries(
     )?;
 
     // Last, and deliberately after everything that persists: the trade is recorded whatever
-    // happens to the listing.
-    let bought = watchlist_bought_items(&recorded, session_started_at);
-    settle_listings_for_detected_trades(app, &recorded, bought);
+    // happens to the listing. Only for trades seen live: an import is history, and settling it
+    // would close or shrink a listing the user has up *today* for the same item.
+    if session_started_at.is_some() {
+        let bought = watchlist_bought_items(&recorded, session_started_at);
+        settle_listings_for_detected_trades(app, &recorded, bought);
+    }
 
     Ok(DetectedTradeOutcome {
-        added: new_entries.len() as i64,
+        added,
         notification_count,
         last_updated_at: Some(updated_at),
+        already_in_log: counts.already_in_log + (counts.added - added),
+        needs_a_look: counts.needs_a_look,
     })
 }
 
@@ -11352,7 +11516,7 @@ mod tests {
         build_trade_owned_sync_key, collapse_grouped_trade_sets, compute_cost_basis_coverage,
         compute_current_value_coverage, decide_trade_health, estimate_sell_hours,
         derive_trade_ledger_with_components, derive_trade_log_entries_with_components,
-        find_duplicate_trade_record, DerivedTradeLedger,
+        DerivedTradeLedger,
         initialize_trades_cache_schema, insert_smart_manage_log, parse_timestamp,
         smart_change_rate_state, smart_failure_streak,
         load_stored_trade_log_records_inner, load_trade_log_last_updated_at,
@@ -12613,6 +12777,41 @@ mod tests {
         assert!(collapsed.iter().any(|r| r.id == "wfm-set"));
     }
 
+    /// One logged set sale stands for one collapsed group, not two: two set sales minutes apart
+    /// that only AlecaFrame saw in full must not both vanish into WFM's one record.
+    #[test]
+    fn one_logged_set_sale_absorbs_one_collapsed_group_only() {
+        let records = vec![
+            stored_record("wfm-set", "bronco_prime_set", "wfm", None, "2026-03-10T09:01:00.000+00:00"),
+            stored_record("af-1", "bronco_prime_barrel", "alecaframe", Some("g1"), "2026-03-10T09:00:00.000+00:00"),
+            stored_record("af-2", "bronco_prime_blueprint", "alecaframe", Some("g1"), "2026-03-10T09:00:00.000+00:00"),
+            stored_record("af-3", "bronco_prime_barrel", "alecaframe", Some("g2"), "2026-03-10T09:03:00.000+00:00"),
+            stored_record("af-4", "bronco_prime_blueprint", "alecaframe", Some("g2"), "2026-03-10T09:03:00.000+00:00"),
+        ];
+        let (collapsed, _) = collapse_grouped_trade_sets(&records, &duo_set_definition(), &no_listings);
+        let set_rows: Vec<_> = collapsed.iter().filter(|r| r.slug == "bronco_prime_set").map(|r| r.id.as_str()).collect();
+        assert_eq!(set_rows.len(), 2, "two sales, two set rows: {set_rows:?}");
+        assert!(set_rows.contains(&"wfm-set"));
+    }
+
+    /// A group the set collapse folded away as another source's sale is reported as already
+    /// logged, not as added.
+    #[test]
+    fn a_group_collapsed_away_does_not_count_as_added() {
+        let mut part = log_entry("af-1", "bronco_prime_barrel", "alecaframe", "2026-03-10T09:00:00.000+00:00");
+        part.group_id = Some("g1".to_string());
+        let single = log_entry("af-9", "trumna_prime_receiver", "alecaframe", "2026-03-10T10:00:00.000+00:00");
+        let mut collapsed = log_entry("af-set-g2", "bronco_prime_set", "alecaframe", "2026-03-10T11:00:00.000+00:00");
+        collapsed.group_id = None;
+        let mut other_part = part.clone();
+        other_part.id = "af-5".to_string();
+        other_part.group_id = Some("g2".to_string());
+
+        // g1 vanished (deduped as WFM's set sale); af-9 kept; g2 survives as its set row.
+        let reconciled = vec![single.clone(), collapsed];
+        assert_eq!(super::count_surviving_trades(&reconciled, &[part, single, other_part]), 2);
+    }
+
     fn log_entry(id: &str, name: &str, source: &str, closed_at: &str) -> PortfolioTradeLogEntry {
         PortfolioTradeLogEntry {
             id: id.to_string(),
@@ -12712,73 +12911,33 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_window_is_wide_cross_source_but_tight_same_source() {
-        // Existing AlecaFrame single-item sale at 09:00.
-        let existing = vec![stored_record(
-            "af",
-            "bronco_prime_barrel",
-            "alecaframe",
-            None,
-            "2026-03-10T09:00:00.000+00:00",
-        )];
-        let five_min_later =
-            parse_timestamp("2026-03-10T09:05:00.000+00:00").expect("timestamp parses");
+    fn cross_source_window_is_wide_and_same_source_never_fuzzy_matches() {
+        let existing = vec![log_entry("af", "bronco_prime_barrel", "alecaframe", "2026-03-10T09:00:00.000+00:00")];
 
-        // A WFM record of the same sale five minutes later dedupes (cross-source wide window)...
-        assert!(find_duplicate_trade_record(
-            &existing,
-            "sell",
-            "bronco_prime_barrel",
-            1,
-            &five_min_later,
-            "wfm",
-        ));
-        // ...but a second AlecaFrame sale five minutes later is a genuine repeat, not a duplicate.
-        assert!(!find_duplicate_trade_record(
-            &existing,
-            "sell",
-            "bronco_prime_barrel",
-            1,
-            &five_min_later,
-            "alecaframe",
-        ));
+        // A WFM record of the same sale five minutes later is the same trade...
+        let wfm = log_entry("wfm", "bronco_prime_barrel", "wfm", "2026-03-10T09:05:00.000+00:00");
+        assert_eq!(append_unique_trade_entries(&existing, &[wfm]).len(), 1);
+        // ...but a second AlecaFrame sale, even seconds later, is a genuine repeat.
+        let again = log_entry("af-2", "bronco_prime_barrel", "alecaframe", "2026-03-10T09:00:20.000+00:00");
+        assert_eq!(append_unique_trade_entries(&existing, &[again]).len(), 2);
+        // Past the window, another source's record is another trade.
+        let late = log_entry("wfm-late", "bronco_prime_barrel", "wfm", "2026-03-10T09:05:01.000+00:00");
+        assert_eq!(append_unique_trade_entries(&existing, &[late]).len(), 2);
     }
 
-    /// EE.log is now the only live source, so two EE.log rows must never fuzzy-match: the row
-    /// id (which carries the trade key) is the idempotency guard. Left broader, a player who
+    /// EE.log is the only live source, so two EE.log rows must never fuzzy-match: the row id
+    /// (which carries the trade key) is the idempotency guard. Left broader, a player who
     /// traded the same item twice inside a minute lost the second trade.
     #[test]
     fn two_ee_log_rows_never_fuzzy_match_each_other() {
-        let existing = vec![stored_record(
-            "ee-a-sell-0",
-            "bronco_prime_barrel",
-            crate::ee_log_shadow::TRADE_SOURCE_EELOG,
-            None,
-            "2026-03-10T09:00:00.000+00:00",
-        )];
+        let eelog = crate::ee_log_shadow::TRADE_SOURCE_EELOG;
+        let existing = vec![log_entry("ee-a-sell-0", "bronco_prime_barrel", eelog, "2026-03-10T09:00:00.000+00:00")];
         // Same item, same quantity, seconds apart — the exact shape that used to be swallowed.
-        let seconds_later =
-            parse_timestamp("2026-03-10T09:00:20.000+00:00").expect("timestamp parses");
-
-        assert!(!find_duplicate_trade_record(
-            &existing,
-            "sell",
-            "bronco_prime_barrel",
-            1,
-            &seconds_later,
-            crate::ee_log_shadow::TRADE_SOURCE_EELOG,
-        ));
-
-        // A WFM row for the same sale still dedupes across sources — that is what the
-        // heuristic is actually for.
-        assert!(find_duplicate_trade_record(
-            &existing,
-            "sell",
-            "bronco_prime_barrel",
-            1,
-            &seconds_later,
-            "wfm",
-        ));
+        let second = log_entry("ee-b-sell-0", "bronco_prime_barrel", eelog, "2026-03-10T09:00:20.000+00:00");
+        assert_eq!(append_unique_trade_entries(&existing, &[second]).len(), 2);
+        // A WFM row for the same sale still dedupes across sources.
+        let wfm = log_entry("wfm", "bronco_prime_barrel", "wfm", "2026-03-10T09:00:20.000+00:00");
+        assert_eq!(append_unique_trade_entries(&existing, &[wfm]).len(), 1);
     }
 
     /// The regression: a detected group carries an exact `allocation_total_platinum` so its

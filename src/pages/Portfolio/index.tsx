@@ -41,6 +41,10 @@ import type {
   SetCompletionInventoryValue,
 } from '../../types';
 import { ItemName } from '../../components/ItemName';
+import {
+  AlecaframeTradeImport,
+  formatTradeImportSummary,
+} from '../../components/AlecaframeTradeImport';
 
 // Safe error → message: never surfaces "[object Object]" from a non-Error throw, and falls
 // back to friendly copy when there's no usable message.
@@ -1026,7 +1030,7 @@ function TradeLogTab({ username }: { username: string | null }) {
     try {
       const outcome = await importWfmTradeLog(username);
       applyTradeLogState(await getCachedWfmProfileTradeLog(username));
-      setImportMessage(t('pf.importedCount', { count: String(outcome.added) }));
+      setImportMessage(formatTradeImportSummary(outcome, t));
     } catch (error) {
       setErrorMessage(formatPortfolioError(error));
     } finally {
@@ -1251,6 +1255,17 @@ function TradeLogTab({ username }: { username: string | null }) {
           >
             {importing ? t('pf.importing') : t('pf.importFromWfm')}
           </Button>
+          <AlecaframeTradeImport
+            username={username}
+            disabled={loading || importing}
+            onImported={async (outcome) => {
+              setErrorMessage(null);
+              if (username) {
+                applyTradeLogState(await getCachedWfmProfileTradeLog(username));
+              }
+              setImportMessage(formatTradeImportSummary(outcome, t));
+            }}
+          />
           <Button variant="outline" size="sm" onClick={() => void handleRefresh()} disabled={loading}>
             <i className="ti ti-refresh" aria-hidden="true" />
             {loading ? t('common.refreshing') : t('common.refresh')}

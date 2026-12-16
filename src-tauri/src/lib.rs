@@ -1,4 +1,5 @@
 mod alecaframe;
+mod alecaframe_trades;
 mod commands;
 mod data_transfer;
 mod ducats;
@@ -196,6 +197,7 @@ pub fn run() {
             trades::get_portfolio_inventory_value,
             trades::get_set_completion_owned_item_prices,
             trades::import_wfm_trade_log,
+            alecaframe_trades::import_alecaframe_trade_log,
             trades::get_portfolio_pnl_summary,
             trades::set_wfm_trade_log_keep_item,
             trades::update_trade_group_allocations,

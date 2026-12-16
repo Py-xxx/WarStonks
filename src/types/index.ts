@@ -415,9 +415,14 @@ export interface TradeSetMapSummary {
 
 /** Result of writing detected (or imported) trades into the trade log. */
 export interface DetectedTradeOutcome {
+  /** Trades (a multi-item trade counts once) that are new in the log. */
   added: number;
   notificationCount: number;
   lastUpdatedAt: string | null;
+  /** Trades the log already held, from this source or another. */
+  alreadyInLog: number;
+  /** Multi-item trades that partly matched a logged trade and were skipped whole. */
+  needsALook: number;
 }
 
 /** One item a detected purchase brought in (`wfm-watchlist-bought`). */
@@ -702,6 +707,8 @@ export interface AlecaframeSettings {
   publicLink: string | null;
   usernameWhenPublic: string | null;
   lastValidatedAt: string | null;
+  /** The public link "Import from AlecaFrame" last used; read only by that import. */
+  tradeImportLink?: string | null;
 }
 
 export interface DiscordWebhookSettings {

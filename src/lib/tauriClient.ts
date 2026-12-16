@@ -564,7 +564,7 @@ export async function recordEeLogTradesToLog(
   sessionStartedAt: string | null,
 ): Promise<DetectedTradeOutcome> {
   if (!isTauriRuntime() || trades.length === 0) {
-    return { added: 0, notificationCount: 0, lastUpdatedAt: null };
+    return { added: 0, notificationCount: 0, lastUpdatedAt: null, alreadyInLog: 0, needsALook: 0 };
   }
 
   return invoke<DetectedTradeOutcome>('record_ee_log_trades_to_log', {
@@ -754,6 +754,17 @@ export async function importMarketData(path: string): Promise<TransferSummary> {
  */
 export async function importWfmTradeLog(username: string): Promise<DetectedTradeOutcome> {
   return invoke<DetectedTradeOutcome>('import_wfm_trade_log', { username });
+}
+
+/**
+ * Manual backfill of buys and sells from AlecaFrame's server, read with the player's public
+ * link. `publicLink` null reuses the link the last successful import saved.
+ */
+export async function importAlecaframeTradeLog(
+  username: string,
+  publicLink: string | null,
+): Promise<DetectedTradeOutcome> {
+  return invoke<DetectedTradeOutcome>('import_alecaframe_trade_log', { username, publicLink });
 }
 
 export async function getCachedWfmProfileTradeLog(
