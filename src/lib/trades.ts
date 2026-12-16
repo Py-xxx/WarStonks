@@ -45,10 +45,5 @@ export function getTradeStatusToneClass(
   }
 }
 
-export function formatPlatinumValue(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return '—';
-  }
-
-  return `${new Intl.NumberFormat().format(value)}p`;
-}
+// Moved to `portfolioFormat.ts` (shared with the share card); re-exported for existing callers.
+export { formatPlatinumValue } from './portfolioFormat';
