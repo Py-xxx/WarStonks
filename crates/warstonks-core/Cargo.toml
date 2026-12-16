@@ -1,0 +1,16 @@
+[package]
+name = "warstonks-core"
+version = "0.1.0"
+description = "WarStonks market maths, shared by the app and the Pulse bot"
+license = "GPL-3.0-only"
+edition = "2021"
+publish = false
+
+# Pure: no SQLite, network, Tauri or clock. Everything that changes over time comes in as an
+# argument (`now`, the stored rows, the raw WFM bodies), so the app and the WASM build agree.
+[dependencies]
+anyhow = "1"
+libm = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["formatting", "parsing"] }

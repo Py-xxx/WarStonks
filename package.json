@@ -12,7 +12,7 @@
     "version:sync": "node ./scripts/sync-version.mjs",
     "release:manifest": "node ./scripts/create-windows-updater-manifest.mjs",
     "test": "node --test --experimental-strip-types \"src/**/*.test.ts\"",
-    "test:rust": "cd src-tauri && cargo test",
+    "test:rust": "cd src-tauri && cargo test && cd ../crates/warstonks-core && cargo test",
     "test:all": "npm run test && npm run test:rust",
     "test:wfm-presence": "node ./scripts/test-wfm-presence.mjs",
     "seed:wfstat": "node scripts/refresh-wfstat-seed.mjs"

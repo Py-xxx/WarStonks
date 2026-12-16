@@ -2,7 +2,6 @@ use anyhow::{anyhow, Context, Result};
 use reqwest::blocking::Client;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
@@ -10,12 +9,15 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
-use time::format_description::well_known::Rfc3339;
 use time::{Duration as TimeDuration, OffsetDateTime};
 
 use crate::error_log::{log_feature_error_best_effort, log_feature_event_best_effort};
 use crate::item_catalog_v2;
 use crate::wfm_scheduler::{execute_coalesced_wfm_request, RequestPriority, WfmHttpResponse};
+
+// The calculations and the types they work on live in `warstonks-core`, shared with the bot.
+// Re-exported so the rest of the app keeps naming them `market_observatory::…`.
+pub use warstonks_core::*;
 
 const MARKET_OBSERVATORY_DATABASE_FILE: &str = "market_observatory.sqlite";
 const WFM_API_BASE_URL_V1: &str = "https://api.warframe.market/v1";
@@ -62,34 +64,9 @@ const SCANNER_WINDOW_SIZE: usize = 3;
 const WFM_DEFAULT_REQUEST_TIMEOUT_SECONDS: u64 = 20;
 const ARBITRAGE_SCANNER_STALE_MINUTES: i64 = 2;
 const ARBITRAGE_SCANNER_HEARTBEAT_SECONDS: u64 = 3;
-// Bump whenever the entry/exit zone or pricing math changes so cached analytics
-// recompute instead of serving values from the old formula. v6: recency/volume-weighted
-// zone anchors + regime guard. v9: `warmup_points` for Market › Charts' indicators.
-// v10 (3.1.1): chart series read `stats_history` (hourly beyond 48 h); zones unchanged.
-const ANALYTICS_CACHE_VERSION: i64 = 10;
-/// Version of the rules in `build_action_card`, stored on every `recommendation_outcomes` row so
-/// the track record only grades suggestions the current rules made. 1 = zone, book and confidence
-/// only. 2 = plus the risk, edge and liquidity vetoes (layout pass 2026-12, which folded the
-/// frontend's trade posture into this one verdict).
-const ACTION_RULE_VERSION: i64 = 2;
-/// Liquidity below this caps the verdict at Wait; below `ACTION_FULL_LIQUIDITY`, at Hold. The
-/// thresholds the retired frontend posture used for "Selective" and "Buy bias".
-const ACTION_MIN_LIQUIDITY: f64 = 42.0;
-const ACTION_FULL_LIQUIDITY: f64 = 60.0;
 
-const VETO_RATIONALE_RISK: &str = "Manipulation risk is high, so the floor may not hold.";
-const VETO_RATIONALE_NO_EDGE: &str = "No edge: the exit zone is not above the cheapest listing.";
-const VETO_RATIONALE_THIN: &str = "Too little trading to sell reliably.";
 const ARBITRAGE_SCANNER_KEY: &str = "arbitrage";
 const ARBITRAGE_SCANNER_PROGRESS_EVENT: &str = "arbitrage-scanner-progress";
-const RELIC_REFINEMENT_INTACT: &str = "intact";
-const RELIC_REFINEMENT_EXCEPTIONAL: &str = "exceptional";
-const RELIC_REFINEMENT_FLAWLESS: &str = "flawless";
-const RELIC_REFINEMENT_RADIANT: &str = "radiant";
-/// Maximum per-order quantity used for weight in the sell ladder percentile calculation.
-/// Orders above this size (typically bot walls) get capped so one large listing
-/// cannot dominate the weighted exit price.
-const SELL_ORDER_WALL_QTY_CAP: i64 = 50;
 
 fn build_support_error_message(summary: &str) -> String {
     format!("{summary} If it keeps happening, report it in Discord.")
@@ -179,108 +156,6 @@ impl MarketTrackingSource {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AnalyticsDomainKey {
-    FortyEightHours,
-    SevenDays,
-    ThirtyDays,
-    NinetyDays,
-}
-
-impl AnalyticsDomainKey {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::FortyEightHours => "48h",
-            Self::SevenDays => "7d",
-            Self::ThirtyDays => "30d",
-            Self::NinetyDays => "90d",
-        }
-    }
-
-    fn lookback(self) -> TimeDuration {
-        match self {
-            Self::FortyEightHours => TimeDuration::hours(48),
-            Self::SevenDays => TimeDuration::days(7),
-            Self::ThirtyDays => TimeDuration::days(30),
-            Self::NinetyDays => TimeDuration::days(90),
-        }
-    }
-}
-
-impl TryFrom<&str> for AnalyticsDomainKey {
-    type Error = anyhow::Error;
-
-    fn try_from(value: &str) -> Result<Self> {
-        match value {
-            "48h" | "1d" => Ok(Self::FortyEightHours),
-            "7d" => Ok(Self::SevenDays),
-            "30d" => Ok(Self::ThirtyDays),
-            "90d" => Ok(Self::NinetyDays),
-            _ => Err(anyhow!("unsupported analytics domain: {value}")),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AnalyticsBucketSizeKey {
-    OneHour,
-    ThreeHours,
-    SixHours,
-    TwelveHours,
-    EighteenHours,
-    TwentyFourHours,
-    SevenDays,
-    FourteenDays,
-}
-
-impl AnalyticsBucketSizeKey {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::OneHour => "1h",
-            Self::ThreeHours => "3h",
-            Self::SixHours => "6h",
-            Self::TwelveHours => "12h",
-            Self::EighteenHours => "18h",
-            Self::TwentyFourHours => "24h",
-            Self::SevenDays => "7d",
-            Self::FourteenDays => "14d",
-        }
-    }
-
-    fn duration(self) -> TimeDuration {
-        match self {
-            Self::OneHour => TimeDuration::hours(1),
-            Self::ThreeHours => TimeDuration::hours(3),
-            Self::SixHours => TimeDuration::hours(6),
-            Self::TwelveHours => TimeDuration::hours(12),
-            Self::EighteenHours => TimeDuration::hours(18),
-            Self::TwentyFourHours => TimeDuration::hours(24),
-            Self::SevenDays => TimeDuration::days(7),
-            Self::FourteenDays => TimeDuration::days(14),
-        }
-    }
-}
-
-impl TryFrom<&str> for AnalyticsBucketSizeKey {
-    type Error = anyhow::Error;
-
-    fn try_from(value: &str) -> Result<Self> {
-        match value {
-            "1h" => Ok(Self::OneHour),
-            "3h" => Ok(Self::ThreeHours),
-            "6h" => Ok(Self::SixHours),
-            "12h" => Ok(Self::TwelveHours),
-            "18h" => Ok(Self::EighteenHours),
-            "24h" => Ok(Self::TwentyFourHours),
-            "7d" => Ok(Self::SevenDays),
-            "14d" => Ok(Self::FourteenDays),
-            _ => Err(anyhow!("unsupported analytics bucket size: {value}")),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MarketVariant {
@@ -288,164 +163,6 @@ pub struct MarketVariant {
     pub label: String,
     pub rank: Option<i64>,
     pub is_default: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MarketDepthLevel {
-    pub side: String,
-    pub price: f64,
-    pub quantity: i64,
-    pub order_count: i64,
-    pub band_kind: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MarketSnapshot {
-    pub captured_at: String,
-    pub lowest_sell: Option<f64>,
-    pub median_sell: Option<f64>,
-    pub highest_buy: Option<f64>,
-    pub spread: Option<f64>,
-    pub spread_pct: Option<f64>,
-    pub sell_order_count: i64,
-    pub sell_quantity: i64,
-    pub buy_order_count: i64,
-    pub buy_quantity: i64,
-    pub near_floor_seller_count: i64,
-    pub near_floor_quantity: i64,
-    pub unique_sell_users: i64,
-    pub unique_buy_users: i64,
-    pub pressure_ratio: Option<f64>,
-    pub entry_depth: f64,
-    pub exit_depth: f64,
-    pub depth_levels: Vec<MarketDepthLevel>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AnalyticsChartPoint {
-    pub bucket_at: String,
-    pub open_price: Option<f64>,
-    pub closed_price: Option<f64>,
-    pub low_price: Option<f64>,
-    pub high_price: Option<f64>,
-    pub lowest_sell: Option<f64>,
-    pub median_sell: Option<f64>,
-    pub moving_avg: Option<f64>,
-    pub weighted_avg: Option<f64>,
-    pub average_price: Option<f64>,
-    pub highest_buy: Option<f64>,
-    pub fair_value_low: Option<f64>,
-    pub fair_value_high: Option<f64>,
-    pub entry_zone: Option<f64>,
-    pub exit_zone: Option<f64>,
-    pub volume: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MarketConfidenceSummary {
-    pub level: String,
-    pub label: String,
-    pub reasons: Vec<String>,
-    pub is_degraded: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EntryExitZoneOverview {
-    pub current_lowest_price: Option<f64>,
-    pub current_median_lowest_price: Option<f64>,
-    pub fair_value_low: Option<f64>,
-    pub fair_value_high: Option<f64>,
-    pub entry_zone_low: Option<f64>,
-    pub entry_zone_high: Option<f64>,
-    pub exit_zone_low: Option<f64>,
-    pub exit_zone_high: Option<f64>,
-    pub zone_quality: String,
-    pub entry_rationale: String,
-    pub exit_rationale: String,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrderbookPressureSummary {
-    pub cheapest_sell: Option<f64>,
-    pub highest_buy: Option<f64>,
-    pub spread: Option<f64>,
-    pub spread_pct: Option<f64>,
-    pub entry_depth: f64,
-    pub exit_depth: f64,
-    pub pressure_ratio: Option<f64>,
-    pub pressure_label: String,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TrendMetricSet {
-    pub slope_1h: Option<f64>,
-    pub slope_3h: Option<f64>,
-    pub slope_6h: Option<f64>,
-    pub cross_signal: String,
-    pub reversal: String,
-    pub confidence: f64,
-    pub confirming_signals: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TrendQualityBreakdown {
-    pub selected_tab: String,
-    pub tabs: HashMap<String, TrendMetricSet>,
-    pub stability: f64,
-    pub volatility: f64,
-    pub noise: f64,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AnalyticsActionCard {
-    pub suggested_action: String,
-    pub tone: String,
-    pub zone_quality: String,
-    pub zone_adjusted_edge: Option<f64>,
-    pub spread: Option<f64>,
-    pub spread_pct: Option<f64>,
-    pub pressure_label: String,
-    pub aligned_signals: Vec<String>,
-    pub rationale: String,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ItemAnalyticsResponse {
-    pub item_key: String,
-    pub slug: String,
-    pub variant_key: String,
-    pub variant_label: String,
-    pub chart_domain_key: String,
-    pub chart_bucket_size_key: String,
-    pub computed_at: String,
-    pub source_snapshot_at: Option<String>,
-    pub source_stats_fetched_at: Option<String>,
-    pub current_snapshot: Option<MarketSnapshot>,
-    pub chart_points: Vec<AnalyticsChartPoint>,
-    /// Up to `INDICATOR_WARMUP_BUCKETS` buckets just before the range, from the statistics already
-    /// loaded for it, so Market › Charts can start a 20-bucket indicator at the range's left edge.
-    /// Empty for 48h and 90d (their statistics hold nothing older). `default`: analytics cached
-    /// before this field existed still parse.
-    #[serde(default)]
-    pub warmup_points: Vec<AnalyticsChartPoint>,
-    pub entry_exit_zone_overview: EntryExitZoneOverview,
-    pub orderbook_pressure: OrderbookPressureSummary,
-    pub trend_quality_breakdown: TrendQualityBreakdown,
-    pub action_card: AnalyticsActionCard,
 }
 
 #[derive(Debug, Clone)]
@@ -472,437 +189,6 @@ pub(crate) struct CachedTradeHealthContext {
     pub confidence_level: String,
     pub confidence_label: String,
     pub is_degraded: bool,
-}
-
-/// Current-hour activity multiplier from the time-of-day grid: the current 2-hour block's
-/// normalized volume divided by the mean normalized volume across populated blocks. Clamped so
-/// a single sparse bucket can't wildly distort the sell-time estimate.
-fn current_hour_volume_factor(summary: &TimeOfDayLiquiditySummary) -> Option<f64> {
-    let now = now_utc();
-    let weekday = now.weekday().number_days_from_monday() as i64;
-    let hour = now.hour() as i64;
-    let bucket_index = hour / 2;
-    let populated: Vec<f64> = summary
-        .buckets
-        .iter()
-        .filter(|bucket| bucket.sample_count > 0)
-        .map(|bucket| bucket.normalized_volume)
-        .collect();
-    if populated.len() < 3 {
-        return None;
-    }
-    let mean = populated.iter().sum::<f64>() / populated.len() as f64;
-    if mean <= 0.0 {
-        return None;
-    }
-    let current = summary
-        .buckets
-        .iter()
-        .find(|bucket| bucket.weekday == weekday && bucket.bucket_index == bucket_index)
-        .filter(|bucket| bucket.sample_count > 0)
-        .map(|bucket| bucket.normalized_volume)?;
-    Some((current / mean).clamp(0.35, 3.0))
-}
-
-/// Estimate recent units-sold-per-day from analytics chart points, bucket-size-agnostic:
-/// total tracked volume over the covered span, divided by the number of days it spans. Uses
-/// the most recent ~14 days of points so a long-dead history doesn't drag the rate down.
-fn estimate_daily_volume(chart_points: &[AnalyticsChartPoint]) -> Option<f64> {
-    let cutoff = now_utc() - TimeDuration::days(14);
-    let recent: Vec<&AnalyticsChartPoint> = chart_points
-        .iter()
-        .filter(|point| parse_timestamp(&point.bucket_at).is_some_and(|ts| ts >= cutoff))
-        .collect();
-    if recent.len() < 2 {
-        return None;
-    }
-    let total_volume: f64 = recent.iter().map(|point| point.volume).sum();
-    if total_volume <= 0.0 {
-        return None;
-    }
-    let first = parse_timestamp(&recent.first()?.bucket_at)?;
-    let last = parse_timestamp(&recent.last()?.bucket_at)?;
-    let span_days = ((last - first).whole_minutes().abs() as f64 / (60.0 * 24.0)).max(0.5);
-    Some(total_volume / span_days)
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AnalysisHeadline {
-    /// Closed trades in the latest 48-hour statistics window. None when there is none, or when it
-    /// is more than a day old (`SOLD_48H_MAX_AGE_HOURS`).
-    pub sold_48h: Option<f64>,
-    /// The highest buy order in the current snapshot.
-    pub top_bid: Option<f64>,
-    pub entry_price: Option<f64>,
-    pub exit_price: Option<f64>,
-    pub exit_percentile_label: String,
-    pub net_margin: Option<f64>,
-    pub liquidity_score: Option<f64>,
-    pub liquidity_label: String,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-/// Where today's price sits in the last 30 days (Overview redesign 2026-12: the "Last 30 days"
-/// bar under Price 24h). Built from the stored statistics, one price per day, so the 48 hourly
-/// rows of the latest window weigh as one day each rather than 48 days. No requests.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PriceRange30d {
-    /// Lowest and highest daily median in the window.
-    pub low: Option<f64>,
-    pub high: Option<f64>,
-    /// The median of the daily medians.
-    pub median: Option<f64>,
-    /// Share of those days (0–100) priced above the cheapest listing now; a tie counts half.
-    /// None without a current price or with too few days to say anything.
-    pub cheaper_than_pct: Option<f64>,
-    /// Days with a price in the window.
-    pub days: usize,
-}
-
-/// How long the item has traded. A new item opens high and falls for weeks (300p on day one,
-/// 50p by week three), so its trend, zones and margins describe a launch, not a market.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MarketAge {
-    /// The earliest day with trades in the stored 90-day statistics.
-    pub first_trade_at: Option<String>,
-    /// Days since the catalog's release date or, without one, since the first trade seen.
-    pub age_days: Option<i64>,
-    /// Younger than `NEW_ITEM_MAX_AGE_DAYS`.
-    pub is_new: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FlipAnalysisSummary {
-    pub entry_price: Option<f64>,
-    pub exit_price: Option<f64>,
-    pub gross_margin: Option<f64>,
-    pub net_margin: Option<f64>,
-    pub efficiency_score: Option<f64>,
-    pub efficiency_label: String,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LiquidityDetailSummary {
-    pub demand_ratio: Option<f64>,
-    pub state: String,
-    pub sellers_within_two_pt: i64,
-    pub undercut_velocity: Option<f64>,
-    pub quantity_weighted_demand: Option<f64>,
-    pub liquidity_score: Option<f64>,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TrendSummary {
-    pub direction: String,
-    pub confidence: Option<f64>,
-    pub summary: String,
-    pub slope_1h: Option<f64>,
-    pub slope_3h: Option<f64>,
-    pub slope_6h: Option<f64>,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ManipulationSignalState {
-    pub key: String,
-    pub label: String,
-    pub active: bool,
-    pub detail: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ManipulationRiskSummary {
-    pub risk_level: String,
-    pub active_signals: usize,
-    pub efficiency_penalty_pct: i64,
-    pub signals: Vec<ManipulationSignalState>,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TimeOfDayLiquidityBucket {
-    /// Day of week, 0 = Monday … 6 = Sunday.
-    pub weekday: i64,
-    /// Two-hour block index, 0 = 00:00–02:00 … 11 = 22:00–00:00.
-    pub bucket_index: i64,
-    /// Start hour of the 2-hour block (0, 2, 4 … 22).
-    pub hour: i64,
-    pub label: String,
-    pub avg_visible_quantity: f64,
-    pub avg_sell_orders: f64,
-    pub avg_spread_pct: Option<f64>,
-    pub avg_liquidity_score: f64,
-    pub avg_hourly_volume: f64,
-    pub sample_count: usize,
-    pub normalized_liquidity: f64,
-    pub normalized_volume: f64,
-    pub heat_score: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TimeOfDayLiquiditySummary {
-    pub current_hour_label: String,
-    pub strongest_window_label: Option<String>,
-    pub weakest_window_label: Option<String>,
-    /// Current day of week, 0 = Monday … 6 = Sunday.
-    pub today_weekday: i64,
-    /// The best 2-hour windows for today's weekday (highest heat first).
-    pub today_best_labels: Vec<String>,
-    pub buckets: Vec<TimeOfDayLiquidityBucket>,
-    /// The same evidence per UTC hour of the week (7 × 24, Monday 00:00 first), unscored. The
-    /// grid on screen is drawn from these in the user's local time; `buckets` stays in UTC for
-    /// the Rust consumers (`current_hour_volume_factor`).
-    pub hour_of_week: Vec<HourOfWeekCell>,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HourOfWeekCell {
-    /// 0 = Monday … 6 = Sunday, UTC.
-    pub weekday: i64,
-    /// 0–23, UTC.
-    pub hour: i64,
-    /// Mean liquidity score over the order book snapshots taken in this hour.
-    pub avg_liquidity_score: f64,
-    pub liquidity_samples: usize,
-    /// Mean closed trades per hour over the kept hourly history for this hour.
-    pub avg_hourly_volume: f64,
-    pub volume_samples: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ItemDetailSummary {
-    pub item_key: String,
-    pub name: String,
-    pub slug: String,
-    pub image_path: Option<String>,
-    pub wiki_link: Option<String>,
-    pub description: Option<String>,
-    pub item_family: Option<String>,
-    pub category: Option<String>,
-    pub item_type: Option<String>,
-    pub rarity: Option<String>,
-    pub compat_name: Option<String>,
-    pub product_category: Option<String>,
-    pub polarity: Option<String>,
-    pub stance_polarity: Option<String>,
-    pub mod_set: Option<String>,
-    pub mastery_req: Option<i64>,
-    pub max_rank: Option<i64>,
-    pub base_drain: Option<i64>,
-    pub fusion_limit: Option<i64>,
-    pub ducats: Option<i64>,
-    pub market_cost: Option<i64>,
-    pub build_price: Option<i64>,
-    pub build_quantity: Option<i64>,
-    pub build_time: Option<i64>,
-    pub skip_build_time_price: Option<i64>,
-    pub item_count: Option<i64>,
-    pub tradable: Option<bool>,
-    pub prime: Option<bool>,
-    pub vaulted: Option<bool>,
-    pub relic_tier: Option<String>,
-    pub relic_code: Option<String>,
-    pub critical_chance: Option<f64>,
-    pub critical_multiplier: Option<f64>,
-    pub status_chance: Option<f64>,
-    pub fire_rate: Option<f64>,
-    pub reload_time: Option<f64>,
-    pub magazine_size: Option<i64>,
-    pub multishot: Option<i64>,
-    pub total_damage: Option<f64>,
-    pub disposition: Option<i64>,
-    pub range: Option<f64>,
-    pub follow_through: Option<f64>,
-    pub blocking_angle: Option<i64>,
-    pub combo_duration: Option<f64>,
-    pub heavy_attack_damage: Option<i64>,
-    pub slam_attack: Option<i64>,
-    pub heavy_slam_attack: Option<i64>,
-    pub wind_up: Option<f64>,
-    pub health: Option<i64>,
-    pub shield: Option<i64>,
-    pub armor: Option<i64>,
-    pub sprint_speed: Option<f64>,
-    pub power: Option<i64>,
-    pub stamina: Option<i64>,
-    pub noise: Option<String>,
-    pub trigger: Option<String>,
-    pub release_date: Option<String>,
-    pub estimated_vault_date: Option<String>,
-    pub vault_date: Option<String>,
-    pub tags: Vec<String>,
-    pub polarities: Vec<String>,
-    pub parent_names: Vec<String>,
-    pub ability_names: Vec<String>,
-    pub attack_names: Vec<String>,
-    pub rank_scale_label: Option<String>,
-    pub stat_highlights: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetComponentAnalysisEntry {
-    pub item_key: Option<String>,
-    pub slug: String,
-    pub name: String,
-    pub image_path: Option<String>,
-    pub quantity_in_set: i64,
-    pub current_lowest_price: Option<f64>,
-    pub recommended_entry_price: Option<f64>,
-    pub variant_key: String,
-    pub variant_label: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DropSourceEntry {
-    pub location: String,
-    pub chance: Option<f64>,
-    pub rarity: Option<String>,
-    pub source_type: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ItemSupplyContext {
-    pub mode: String,
-    pub components: Vec<SetComponentAnalysisEntry>,
-    pub drop_sources: Vec<DropSourceEntry>,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ItemAnalysisResponse {
-    pub item_key: String,
-    pub slug: String,
-    pub variant_key: String,
-    pub variant_label: String,
-    pub computed_at: String,
-    pub source_snapshot_at: Option<String>,
-    pub source_stats_fetched_at: Option<String>,
-    pub headline: AnalysisHeadline,
-    pub flip_analysis: FlipAnalysisSummary,
-    pub liquidity_detail: LiquidityDetailSummary,
-    pub trend: TrendSummary,
-    pub manipulation_risk: ManipulationRiskSummary,
-    pub time_of_day_liquidity: TimeOfDayLiquiditySummary,
-    pub item_details: ItemDetailSummary,
-    pub supply_context: ItemSupplyContext,
-    /// The one verdict (layout pass 2026-12): the action card the analytics build already made,
-    /// returned so Overview can show it without a second build.
-    pub action_card: AnalyticsActionCard,
-    /// Where the cheapest listing sits in the last 30 days of daily prices.
-    pub price_range_30d: PriceRange30d,
-    /// How long the item has traded; `is_new` warns that the numbers describe a launch.
-    pub market_age: MarketAge,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArbitrageScannerComponentEntry {
-    pub item_key: Option<String>,
-    pub slug: String,
-    pub name: String,
-    pub image_path: Option<String>,
-    pub quantity_in_set: i64,
-    pub recommended_entry_low: Option<f64>,
-    pub recommended_entry_high: Option<f64>,
-    pub recommended_entry_price: Option<f64>,
-    pub current_stats_price: Option<f64>,
-    pub entry_at_or_below_price: bool,
-    pub liquidity_score: f64,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArbitrageScannerSetEntry {
-    pub set_item_key: String,
-    pub slug: String,
-    pub name: String,
-    pub image_path: Option<String>,
-    pub component_count: usize,
-    pub basket_entry_cost: Option<f64>,
-    pub set_exit_low: Option<f64>,
-    pub set_exit_high: Option<f64>,
-    pub recommended_set_exit_price: Option<f64>,
-    pub gross_margin: Option<f64>,
-    pub roi_pct: Option<f64>,
-    pub liquidity_score: f64,
-    pub arbitrage_score: f64,
-    pub sale_state: String,
-    pub confidence_summary: MarketConfidenceSummary,
-    pub note: String,
-    pub components: Vec<ArbitrageScannerComponentEntry>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct RelicRefinementChanceProfile {
-    pub intact: Option<f64>,
-    pub exceptional: Option<f64>,
-    pub flawless: Option<f64>,
-    pub radiant: Option<f64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RelicRoiDropEntry {
-    pub item_key: Option<String>,
-    pub slug: String,
-    pub name: String,
-    pub image_path: Option<String>,
-    pub rarity: Option<String>,
-    pub chance_profile: RelicRefinementChanceProfile,
-    pub recommended_exit_low: Option<f64>,
-    pub recommended_exit_high: Option<f64>,
-    pub recommended_exit_price: Option<f64>,
-    pub current_stats_price: Option<f64>,
-    pub liquidity_score: f64,
-    pub confidence_summary: MarketConfidenceSummary,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RelicRoiRefinementSummary {
-    pub refinement_key: String,
-    pub refinement_label: String,
-    pub run_value: Option<f64>,
-    pub liquidity_score: f64,
-    pub relic_roi_score: f64,
-    pub confidence_summary: MarketConfidenceSummary,
-    pub note: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RelicRoiEntry {
-    pub relic_item_id: String,
-    pub slug: String,
-    pub name: String,
-    pub image_path: Option<String>,
-    pub is_unvaulted: bool,
-    pub drop_count: usize,
-    pub confidence_summary: MarketConfidenceSummary,
-    pub note: String,
-    pub refinements: Vec<RelicRoiRefinementSummary>,
-    pub drops: Vec<RelicRoiDropEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1096,21 +382,6 @@ struct ArbitrageScannerRunOutcome {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WfmDetailedOrder {
-    pub order_id: String,
-    pub order_type: String,
-    pub platinum: f64,
-    pub quantity: i64,
-    pub per_trade: i64,
-    pub rank: Option<i64>,
-    pub username: String,
-    pub user_slug: Option<String>,
-    pub status: Option<String>,
-    pub updated_at: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct WfmItemOrdersResponse {
     pub api_version: Option<String>,
     pub slug: String,
@@ -1127,59 +398,6 @@ pub struct TrackingRefreshSummary {
     pub due_items: usize,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WfmOrdersApiResponse {
-    api_version: Option<String>,
-    data: Vec<WfmOrderRecord>,
-}
-
-#[derive(Debug, Clone)]
-struct SetRootCatalogRecord {
-    item_key: String,
-    slug: String,
-    name: String,
-    image_path: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-struct CachedSetComponentRecord {
-    set_item_key: String,
-    set_slug: String,
-    set_name: String,
-    set_image_path: Option<String>,
-    component_item_key: Option<String>,
-    component_slug: String,
-    component_name: String,
-    component_image_path: Option<String>,
-    quantity_in_set: i64,
-    sort_order: i64,
-    fetched_at: String,
-}
-
-#[derive(Debug, Clone)]
-struct RelicRootCatalogRecord {
-    item_key: String,
-    slug: String,
-    name: String,
-    image_path: Option<String>,
-    vaulted: bool,
-}
-
-#[derive(Debug, Clone)]
-struct ScannerPriceModel {
-    entry_low: Option<f64>,
-    entry_high: Option<f64>,
-    recommended_entry_price: Option<f64>,
-    exit_low: Option<f64>,
-    exit_high: Option<f64>,
-    recommended_exit_price: Option<f64>,
-    current_stats_price: Option<f64>,
-    liquidity_score: f64,
-    sale_state: String,
-    confidence_summary: MarketConfidenceSummary,
-}
-
 /// Statistics rows parsed from a WFM HTTP response, ready to be persisted by
 /// the background writer thread.  Carrying rows as a value here means the
 /// HTTP fetch thread can hand off the write work and continue immediately
@@ -1192,127 +410,6 @@ struct WriteTask {
     rows_by_domain: HashMap<String, Vec<InternalStatsRow>>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WfmOrderRecord {
-    id: String,
-    #[serde(rename = "type")]
-    order_type: String,
-    platinum: f64,
-    #[serde(default)]
-    quantity: Option<i64>,
-    #[serde(default)]
-    per_trade: Option<i64>,
-    #[serde(default)]
-    rank: Option<i64>,
-    #[serde(default)]
-    visible: Option<bool>,
-    #[serde(default)]
-    updated_at: Option<String>,
-    user: WfmOrderUser,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WfmOrderUser {
-    #[serde(default)]
-    ingame_name: Option<String>,
-    #[serde(default)]
-    slug: Option<String>,
-    #[serde(default)]
-    status: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct WfmStatisticsApiResponse {
-    payload: WfmStatisticsPayload,
-}
-
-#[derive(Debug, Deserialize)]
-struct WfmStatisticsPayload {
-    #[serde(default)]
-    statistics_closed: HashMap<String, Vec<WfmStatisticsRowApi>>,
-    #[serde(default)]
-    statistics_live: HashMap<String, Vec<WfmStatisticsRowApi>>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct WfmStatisticsRowApi {
-    datetime: String,
-    #[serde(default)]
-    volume: Option<f64>,
-    #[serde(default)]
-    min_price: Option<f64>,
-    #[serde(default)]
-    max_price: Option<f64>,
-    #[serde(default)]
-    open_price: Option<f64>,
-    #[serde(default)]
-    closed_price: Option<f64>,
-    #[serde(default)]
-    avg_price: Option<f64>,
-    #[serde(default)]
-    wa_price: Option<f64>,
-    #[serde(default)]
-    median: Option<f64>,
-    #[serde(default)]
-    moving_avg: Option<f64>,
-    #[serde(default)]
-    donch_top: Option<f64>,
-    #[serde(default)]
-    donch_bot: Option<f64>,
-    #[serde(default)]
-    order_type: Option<String>,
-    #[serde(default)]
-    mod_rank: Option<i64>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WfstatRelicRewardApi {
-    #[serde(default)]
-    chance: Option<f64>,
-    #[serde(default)]
-    rarity: Option<String>,
-    #[serde(default)]
-    item: Option<WfstatRelicRewardItemApi>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WfstatRelicRewardItemApi {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    warframe_market: Option<WfstatRelicRewardMarketApi>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WfstatRelicRewardMarketApi {
-    #[serde(default)]
-    url_name: Option<String>,
-}
-
-/// One statistics bucket, as the analysis reads it. Shared with `stats_history`, which stores
-/// the same shape for good.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct InternalStatsRow {
-    pub(crate) bucket_at: OffsetDateTime,
-    pub(crate) source_kind: String,
-    pub(crate) volume: f64,
-    pub(crate) min_price: Option<f64>,
-    pub(crate) max_price: Option<f64>,
-    pub(crate) open_price: Option<f64>,
-    pub(crate) closed_price: Option<f64>,
-    pub(crate) avg_price: Option<f64>,
-    pub(crate) wa_price: Option<f64>,
-    pub(crate) median: Option<f64>,
-    pub(crate) moving_avg: Option<f64>,
-    pub(crate) donch_top: Option<f64>,
-    pub(crate) donch_bot: Option<f64>,
-}
-
 #[derive(Debug)]
 struct TrackingTarget {
     item_key: String,
@@ -1323,16 +420,6 @@ struct TrackingTarget {
 
 fn now_utc() -> OffsetDateTime {
     OffsetDateTime::now_utc()
-}
-
-fn format_timestamp(value: OffsetDateTime) -> Result<String> {
-    value
-        .format(&Rfc3339)
-        .context("failed to format RFC3339 timestamp")
-}
-
-fn parse_timestamp(value: &str) -> Option<OffsetDateTime> {
-    OffsetDateTime::parse(value, &Rfc3339).ok()
 }
 
 fn resolve_market_observatory_db_path(app: &tauri::AppHandle) -> Result<PathBuf> {
@@ -1562,43 +649,6 @@ fn extract_wfm_error_body(action_label: &str, response: &WfmHttpResponse) -> any
     })
 }
 
-fn normalize_variant_key(value: Option<&str>) -> String {
-    let trimmed = value.unwrap_or("base").trim();
-    if trimmed.is_empty() {
-        "base".to_string()
-    } else {
-        trimmed.to_string()
-    }
-}
-
-fn normalize_seller_mode(value: Option<&str>) -> String {
-    match value.unwrap_or("ingame").trim() {
-        "ingame-online" => "ingame-online".to_string(),
-        _ => "ingame".to_string(),
-    }
-}
-
-fn seller_mode_allows_status(status: Option<&str>, seller_mode: &str) -> bool {
-    match seller_mode {
-        "ingame-online" => matches!(status, Some("ingame" | "online")),
-        _ => matches!(status, Some("ingame")),
-    }
-}
-
-fn derive_variant_rank(variant_key: &str) -> Option<i64> {
-    variant_key
-        .strip_prefix("rank:")
-        .and_then(|value| value.parse::<i64>().ok())
-}
-
-fn derive_variant_label(variant_key: &str) -> String {
-    if let Some(rank) = derive_variant_rank(variant_key) {
-        format!("Rank {rank}")
-    } else {
-        "Base Market".to_string()
-    }
-}
-
 fn read_tracking_sources(raw_json: &str) -> BTreeSet<MarketTrackingSource> {
     serde_json::from_str::<Vec<String>>(raw_json)
         .unwrap_or_default()
@@ -1613,48 +663,6 @@ fn write_tracking_sources(sources: &BTreeSet<MarketTrackingSource>) -> Result<St
         .map(|source| source.as_str().to_string())
         .collect::<Vec<_>>();
     serde_json::to_string(&values).context("failed to serialize tracking sources")
-}
-
-fn filter_variant_statistics_rows(
-    rows: Vec<WfmStatisticsRowApi>,
-    variant_key: &str,
-) -> Vec<WfmStatisticsRowApi> {
-    match derive_variant_rank(variant_key) {
-        Some(rank) => rows
-            .into_iter()
-            .filter(|row| row.mod_rank.unwrap_or(0) == rank)
-            .collect(),
-        None => rows
-            .into_iter()
-            .filter(|row| row.mod_rank.unwrap_or(0) == 0)
-            .collect(),
-    }
-}
-
-fn normalize_statistics_rows(
-    rows: Vec<WfmStatisticsRowApi>,
-    source_kind: &str,
-) -> Vec<InternalStatsRow> {
-    rows.into_iter()
-        .filter_map(|row| {
-            let bucket_at = parse_timestamp(&row.datetime)?;
-            Some(InternalStatsRow {
-                bucket_at,
-                source_kind: source_kind.to_string(),
-                volume: row.volume.unwrap_or(0.0),
-                min_price: row.min_price,
-                max_price: row.max_price,
-                open_price: row.open_price,
-                closed_price: row.closed_price,
-                avg_price: row.avg_price,
-                wa_price: row.wa_price,
-                median: row.median,
-                moving_avg: row.moving_avg,
-                donch_top: row.donch_top,
-                donch_bot: row.donch_bot,
-            })
-        })
-        .collect()
 }
 
 fn insert_statistics_rows_for_domain(
@@ -1807,44 +815,8 @@ where
     if response.status < 200 || response.status >= 300 {
         return Err(extract_wfm_error_body("WFM statistics request", &response));
     }
-    let payload = serde_json::from_slice::<WfmStatisticsApiResponse>(&response.body)
-        .context("failed to parse WFM statistics response")?;
-
     let fetched_at = format_timestamp(now_utc())?;
-
-    let mut rows_by_domain = HashMap::<String, Vec<InternalStatsRow>>::new();
-
-    for (domain_key, rows) in payload.payload.statistics_closed {
-        let filtered_rows = filter_variant_statistics_rows(rows, variant_key);
-        let normalized_rows = normalize_statistics_rows(filtered_rows, "closed");
-        rows_by_domain
-            .entry(domain_key)
-            .or_default()
-            .extend(normalized_rows);
-    }
-
-    for (domain_key, rows) in payload.payload.statistics_live {
-        let filtered_rows = filter_variant_statistics_rows(rows, variant_key);
-        let grouped_rows = filtered_rows.into_iter().fold(
-            HashMap::<String, Vec<WfmStatisticsRowApi>>::new(),
-            |mut acc, row| {
-                let source_kind = match row.order_type.as_deref() {
-                    Some("buy") => "live_buy",
-                    _ => "live_sell",
-                };
-                acc.entry(source_kind.to_string()).or_default().push(row);
-                acc
-            },
-        );
-
-        for (source_kind, source_rows) in grouped_rows {
-            let normalized_rows = normalize_statistics_rows(source_rows, &source_kind);
-            rows_by_domain
-                .entry(domain_key.clone())
-                .or_default()
-                .extend(normalized_rows);
-        }
-    }
+    let rows_by_domain = statistics_rows_by_domain(&response.body, variant_key)?;
 
     // Wrap all domain-key writes in a single transaction so the entire cache
     // population for one item costs one WAL fsync instead of one per row.
@@ -1952,13 +924,15 @@ fn statistics_cache_is_usable(
     Ok(true)
 }
 
-fn load_statistics_rows_for_domain(
+/// One stored statistics domain (`48hours` or `90days`), as `warstonks-core` reads it: rows in
+/// stored order (the bucket's text), split by source; the fetch stamp is the last row's.
+fn load_statistics_domain(
     connection: &Connection,
     item_key: &str,
     variant_key: &str,
     source_domain: &str,
-) -> Result<(Vec<InternalStatsRow>, Vec<InternalStatsRow>, Option<String>)> {
-    let mut statement = connection.prepare(
+) -> Result<StatisticsDomain> {
+    let mut statement = connection.prepare_cached(
         "SELECT
            bucket_at,
            source_kind,
@@ -1983,241 +957,80 @@ fn load_statistics_rows_for_domain(
     let rows = statement.query_map(params![item_key, variant_key, source_domain], |row| {
         Ok((
             row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, f64>(2)?,
-            row.get::<_, Option<f64>>(3)?,
-            row.get::<_, Option<f64>>(4)?,
-            row.get::<_, Option<f64>>(5)?,
-            row.get::<_, Option<f64>>(6)?,
-            row.get::<_, Option<f64>>(7)?,
-            row.get::<_, Option<f64>>(8)?,
-            row.get::<_, Option<f64>>(9)?,
-            row.get::<_, Option<f64>>(10)?,
-            row.get::<_, Option<f64>>(11)?,
-            row.get::<_, Option<f64>>(12)?,
+            InternalStatsRow {
+                bucket_at: OffsetDateTime::UNIX_EPOCH,
+                source_kind: row.get(1)?,
+                volume: row.get(2)?,
+                min_price: row.get(3)?,
+                max_price: row.get(4)?,
+                open_price: row.get(5)?,
+                closed_price: row.get(6)?,
+                avg_price: row.get(7)?,
+                wa_price: row.get(8)?,
+                median: row.get(9)?,
+                moving_avg: row.get(10)?,
+                donch_top: row.get(11)?,
+                donch_bot: row.get(12)?,
+            },
             row.get::<_, String>(13)?,
         ))
     })?;
 
-    let mut closed_rows = Vec::new();
-    let mut live_buy_rows = Vec::new();
-    let mut latest_fetched_at: Option<String> = None;
-
+    let mut domain = StatisticsDomain::default();
     for row in rows {
-        let (
-            bucket_at_raw,
-            source_kind,
-            volume,
-            min_price,
-            max_price,
-            open_price,
-            closed_price,
-            avg_price,
-            wa_price,
-            median,
-            moving_avg,
-            donch_top,
-            donch_bot,
-            fetched_at,
-        ) = row?;
-        latest_fetched_at = Some(fetched_at);
+        let (bucket_at_raw, mut normalized, fetched_at) = row?;
+        domain.fetched_at = Some(fetched_at);
         let Some(bucket_at) = parse_timestamp(&bucket_at_raw) else {
             continue;
         };
-
-        let normalized = InternalStatsRow {
-            bucket_at,
-            source_kind: source_kind.clone(),
-            volume,
-            min_price,
-            max_price,
-            open_price,
-            closed_price,
-            avg_price,
-            wa_price,
-            median,
-            moving_avg,
-            donch_top,
-            donch_bot,
-        };
-
-        match source_kind.as_str() {
-            "closed" => closed_rows.push(normalized),
-            "live_buy" => live_buy_rows.push(normalized),
+        normalized.bucket_at = bucket_at;
+        match normalized.source_kind.as_str() {
+            "closed" => domain.closed.push(normalized),
+            "live_buy" => domain.live_buy.push(normalized),
+            "live_sell" => domain.live_sell.push(normalized),
             _ => {}
         }
     }
-
-    Ok((closed_rows, live_buy_rows, latest_fetched_at))
+    Ok(domain)
 }
 
-fn merge_latest_fetched_at(current: Option<String>, candidate: Option<String>) -> Option<String> {
-    match (current, candidate) {
-        (None, value) => value,
-        (value, None) => value,
-        (Some(current), Some(candidate)) => {
-            if candidate > current {
-                Some(candidate)
-            } else {
-                Some(current)
-            }
-        }
-    }
+/// An item variant's stored statistics, both domains.
+fn load_stored_statistics(
+    connection: &Connection,
+    item_key: &str,
+    variant_key: &str,
+) -> Result<StoredStatistics> {
+    Ok(StoredStatistics {
+        hours_48: load_statistics_domain(connection, item_key, variant_key, "48hours")?,
+        days_90: load_statistics_domain(connection, item_key, variant_key, "90days")?,
+    })
 }
 
-/// The raw statistics rows behind a chart, loaded at most once per item+variant per request.
-///
-/// **Every domain from 7d up reads the same two source domains** (`90days` + `48hours`) and
-/// differs only in the cutoff it filters them by. One analysis request asked for the 30-day rows
-/// three separate times — the analytics builder loads its chart domain and then the 30-day
-/// support rows, and the analysis builder loaded them a third time for its price model — so the
-/// same SQLite read and row-parse ran three times over an identical result.
-///
-/// Scoped to a single request. It is deliberately not a longer-lived cache: these rows are
-/// rewritten by every statistics fetch, and a stale one would be far worse than a slow one.
-#[derive(Default)]
-struct StatisticsRowCache {
-    domains: HashMap<&'static str, (Vec<InternalStatsRow>, Vec<InternalStatsRow>, Option<String>)>,
-}
-
-impl StatisticsRowCache {
-    fn source_domain(
-        &mut self,
-        connection: &Connection,
-        item_key: &str,
-        variant_key: &str,
-        source_domain: &'static str,
-    ) -> Result<&(Vec<InternalStatsRow>, Vec<InternalStatsRow>, Option<String>)> {
-        if !self.domains.contains_key(source_domain) {
-            let loaded =
-                load_statistics_rows_for_domain(connection, item_key, variant_key, source_domain)?;
-            self.domains.insert(source_domain, loaded);
-        }
-        Ok(self
-            .domains
-            .get(source_domain)
-            .expect("source domain was just inserted"))
-    }
-}
-
-fn load_chart_statistics_rows(
+/// The kept history a chart domain merges in (`chart_statistics_rows_with_history`) and its newest
+/// fetch stamp. Best-effort: the chart falls back to the statistics alone. The 48h chart reads no
+/// history, and an empty history needs no stamp.
+fn load_chart_history(
     connection: &Connection,
     item_key: &str,
     variant_key: &str,
     domain_key: AnalyticsDomainKey,
-) -> Result<(Vec<InternalStatsRow>, Vec<InternalStatsRow>, Option<String>)> {
-    let mut cache = StatisticsRowCache::default();
-    load_chart_statistics_rows_cached(&mut cache, connection, item_key, variant_key, domain_key)
-}
-
-/// `load_chart_statistics_rows` with the per-request row cache made explicit, for callers that
-/// ask for more than one domain.
-fn load_chart_statistics_rows_cached(
-    cache: &mut StatisticsRowCache,
-    connection: &Connection,
-    item_key: &str,
-    variant_key: &str,
-    domain_key: AnalyticsDomainKey,
-) -> Result<(Vec<InternalStatsRow>, Vec<InternalStatsRow>, Option<String>)> {
-    let domain_cutoff = now_utc() - domain_key.lookback();
-    let recent_cutoff = now_utc() - TimeDuration::hours(48);
-    let source_domains = match domain_key {
-        AnalyticsDomainKey::FortyEightHours => vec!["48hours"],
-        AnalyticsDomainKey::SevenDays
-        | AnalyticsDomainKey::ThirtyDays
-        | AnalyticsDomainKey::NinetyDays => {
-            vec!["90days", "48hours"]
-        }
-    };
-
-    let mut closed_rows = Vec::new();
-    let mut live_buy_rows = Vec::new();
-    let mut latest_fetched_at = None;
-
-    for source_domain in source_domains {
-        let (domain_closed_rows, domain_live_buy_rows, fetched_at) =
-            cache.source_domain(connection, item_key, variant_key, source_domain)?;
-        latest_fetched_at = merge_latest_fetched_at(latest_fetched_at, fetched_at.clone());
-
-        let include_row = |row: &&InternalStatsRow| -> bool {
-            if row.bucket_at < domain_cutoff {
-                return false;
-            }
-
-            if source_domain == "90days" {
-                return row.bucket_at < recent_cutoff;
-            }
-
-            true
-        };
-
-        closed_rows.extend(domain_closed_rows.iter().filter(include_row).cloned());
-        live_buy_rows.extend(domain_live_buy_rows.iter().filter(include_row).cloned());
-    }
-
-    closed_rows.sort_by_key(|row| row.bucket_at);
-    live_buy_rows.sort_by_key(|row| row.bucket_at);
-
-    Ok((closed_rows, live_buy_rows, latest_fetched_at))
-}
-
-/// `load_chart_statistics_rows_cached` with `stats_history` merged in, for the **chart series
-/// only**: hourly detail beyond 48 hours where the history holds it (WSHistory backfills every
-/// item's last month), Warframe.Market's daily rows where it does not.
-///
-/// Per source and UTC day, the history's rows replace the cache's when the history has any for
-/// that day, so no day is counted at two resolutions. The price zones deliberately keep reading
-/// `load_chart_statistics_rows_cached`: switching them changes verdicts (`ACTION_RULE_VERSION`,
-/// the track record), which waits for a measured comparison (handoff, known gaps).
-fn load_chart_statistics_rows_with_history(
-    cache: &mut StatisticsRowCache,
-    connection: &Connection,
-    item_key: &str,
-    variant_key: &str,
-    domain_key: AnalyticsDomainKey,
-) -> Result<(Vec<InternalStatsRow>, Vec<InternalStatsRow>, Option<String>)> {
-    let (closed_rows, live_buy_rows, latest_fetched_at) =
-        load_chart_statistics_rows_cached(cache, connection, item_key, variant_key, domain_key)?;
+    now: OffsetDateTime,
+) -> (Vec<InternalStatsRow>, Option<String>) {
     if matches!(domain_key, AnalyticsDomainKey::FortyEightHours) {
-        return Ok((closed_rows, live_buy_rows, latest_fetched_at));
+        return (Vec::new(), None);
     }
-    let now = now_utc();
-    let history = crate::stats_history::load_best(
-        connection,
-        item_key,
-        variant_key,
-        now - domain_key.lookback(),
-        now + TimeDuration::hours(1),
-    )
-    .unwrap_or_default();
+    let (from, to) = history_window(domain_key, now);
+    let history =
+        crate::stats_history::load_best(connection, item_key, variant_key, from, to).unwrap_or_default();
     if history.is_empty() {
-        return Ok((closed_rows, live_buy_rows, latest_fetched_at));
+        return (history, None);
     }
     let history_fetched_at = crate::stats_history::latest_fetched_at(connection, item_key, variant_key)
         .ok()
         .flatten()
         .and_then(|ts| OffsetDateTime::from_unix_timestamp(ts).ok())
         .and_then(|moment| format_timestamp(moment).ok());
-    let latest_fetched_at = merge_latest_fetched_at(latest_fetched_at, history_fetched_at);
-
-    let pick = |source: &str, legacy: Vec<InternalStatsRow>| -> Vec<InternalStatsRow> {
-        let from_history: Vec<InternalStatsRow> =
-            history.iter().filter(|row| row.source_kind == source).cloned().collect();
-        let history_days: HashSet<i64> = from_history
-            .iter()
-            .map(|row| row.bucket_at.unix_timestamp().div_euclid(crate::stats_history::DAY))
-            .collect();
-        let mut merged: Vec<InternalStatsRow> = legacy
-            .into_iter()
-            .filter(|row| {
-                !history_days.contains(&row.bucket_at.unix_timestamp().div_euclid(crate::stats_history::DAY))
-            })
-            .chain(from_history)
-            .collect();
-        merged.sort_by_key(|row| row.bucket_at);
-        merged
-    };
-    Ok((pick("closed", closed_rows), pick("live_buy", live_buy_rows), latest_fetched_at))
+    (history, history_fetched_at)
 }
 
 fn latest_statistics_fetch_timestamp(
@@ -2373,120 +1186,6 @@ where
     })
 }
 
-/// Derives the live-sell reference price directly from in-memory parsed rows,
-/// mirroring the SQLite query in `latest_live_sell_reference_price`.
-fn live_sell_price_from_rows(
-    rows_by_domain: &HashMap<String, Vec<InternalStatsRow>>,
-) -> Option<f64> {
-    rows_by_domain
-        .get("48hours")?
-        .iter()
-        .filter(|r| r.source_kind == "live_sell")
-        .max_by_key(|r| r.bucket_at)
-        .and_then(|r| {
-            r.min_price
-                .or(r.median)
-                .or(r.avg_price)
-                .or(r.wa_price)
-                .or(r.closed_price)
-                .or(r.open_price)
-        })
-}
-
-/// Computes a [`ScannerPriceModel`] entirely from in-memory parsed rows,
-/// replicating the logic of `build_statistics_price_model` without any SQLite
-/// reads.  Used by the pipeline path so that the main scan loop never has to
-/// wait for a SQLite read-back after an HTTP fetch.
-fn build_price_model_from_rows(
-    rows_by_domain: &HashMap<String, Vec<InternalStatsRow>>,
-) -> Option<ScannerPriceModel> {
-    // Mirror the time-range filtering that `load_chart_statistics_rows` applies
-    // for ThirtyDays: include rows from both source domains within the last
-    // 30 days, but exclude the most recent 48 h from the 90-day domain to
-    // avoid double-counting with the 48-hour domain.
-    let domain_cutoff = now_utc() - AnalyticsDomainKey::ThirtyDays.lookback();
-    let recent_cutoff = now_utc() - TimeDuration::hours(48);
-
-    let mut closed_rows: Vec<InternalStatsRow> = Vec::new();
-    for source_domain in ["90days", "48hours"] {
-        if let Some(rows) = rows_by_domain.get(source_domain) {
-            for row in rows {
-                if row.bucket_at < domain_cutoff {
-                    continue;
-                }
-                if source_domain == "90days" && row.bucket_at >= recent_cutoff {
-                    continue;
-                }
-                if row.source_kind == "closed" {
-                    closed_rows.push(row.clone());
-                }
-            }
-        }
-    }
-    closed_rows.sort_by_key(|r| r.bucket_at);
-
-    if closed_rows.is_empty() {
-        return None;
-    }
-
-    let anchors = build_historical_zone_anchors(&closed_rows);
-    let zone_bands = anchors.as_ref().and_then(|a| {
-        compute_zone_bands(
-            a.support_floor.or(a.fair_low),
-            a.fair_high,
-            a.support_recurrence,
-            a.fair_center,
-        )
-    });
-    let chart_points = resample_rows(
-        &closed_rows,
-        &[],
-        AnalyticsDomainKey::ThirtyDays,
-        AnalyticsBucketSizeKey::TwentyFourHours,
-    );
-    let confidence_summary = if let Some(a) = anchors.as_ref() {
-        build_zone_confidence(&chart_points, a.fair_low, a.fair_high)
-    } else {
-        build_confidence_summary("low", vec!["Thin history".to_string()])
-    };
-    let current_stats_price = live_sell_price_from_rows(rows_by_domain).map(round_platinum);
-    let (liquidity_score, sale_state) = score_stats_liquidity(&closed_rows);
-    let recommended_entry_price = recommended_entry_price_from_zone(zone_bands.as_ref());
-    let shared_exit_pricing = build_shared_exit_pricing(
-        recommended_entry_price,
-        &closed_rows,
-        zone_bands.as_ref(),
-        None,
-        None,
-        &[],
-    );
-
-    Some(ScannerPriceModel {
-        entry_low: shared_exit_pricing
-            .zone_bands
-            .as_ref()
-            .map(|e| round_platinum(e.entry_low)),
-        entry_high: shared_exit_pricing
-            .zone_bands
-            .as_ref()
-            .map(|e| round_platinum(e.entry_high)),
-        recommended_entry_price,
-        exit_low: shared_exit_pricing
-            .zone_bands
-            .as_ref()
-            .map(|e| round_platinum(e.exit_low)),
-        exit_high: shared_exit_pricing
-            .zone_bands
-            .as_ref()
-            .map(|e| round_platinum(e.exit_high)),
-        recommended_exit_price: shared_exit_pricing.recommended_exit_price,
-        current_stats_price,
-        liquidity_score,
-        sale_state,
-        confidence_summary,
-    })
-}
-
 /// Parses a `price_history_daily` day string (`"YYYY-MM-DD"`) into midnight UTC, so a bulk
 /// history row can stand in for a live statistics row's `bucket_at`.
 fn parse_history_day(day: &str) -> Result<OffsetDateTime> {
@@ -2570,18 +1269,8 @@ fn load_closed_history_rows(connection: &Connection, item_key: &str) -> Result<V
 /// `"48hours"` / `"90days"` domains `build_price_model_from_rows` expects, so a fresh day's row
 /// is not dropped by its double-counting guard against a `"48hours"` domain that, here, was
 /// never actually fetched.
-fn history_only_price_model(connection: &Connection, item_key: &str) -> Result<Option<ScannerPriceModel>> {
-    let rows = load_closed_history_rows(connection, item_key)?;
-    if rows.is_empty() {
-        return Ok(None);
-    }
-    let recent_cutoff = now_utc() - TimeDuration::hours(48);
-    let mut rows_by_domain: HashMap<String, Vec<InternalStatsRow>> = HashMap::new();
-    for row in rows {
-        let domain = if row.bucket_at >= recent_cutoff { "48hours" } else { "90days" };
-        rows_by_domain.entry(domain.to_string()).or_default().push(row);
-    }
-    Ok(build_price_model_from_rows(&rows_by_domain))
+fn history_only_price_model(connection: &Connection, item_key: &str, now: OffsetDateTime) -> Result<Option<ScannerPriceModel>> {
+    Ok(price_model_from_history_rows(load_closed_history_rows(connection, item_key)?, now))
 }
 
 /// Buy and sell prices for one item, from data already on disk — never a network call.
@@ -2608,7 +1297,7 @@ pub(crate) fn cached_item_prices(
                 .map(|ts| (now_utc() - ts) < TimeDuration::hours(SCANNER_STATS_FRESHNESS_HOURS))
                 .unwrap_or(false);
     if live_is_fresh {
-        if let Some(model) = build_statistics_price_model(connection, item_key, "base")? {
+        if let Some(model) = build_statistics_price_model(connection, item_key, "base", now_utc())? {
             return Ok(Some(CachedItemPrices {
                 buy: model.recommended_entry_price,
                 sell: model.recommended_exit_price,
@@ -2616,7 +1305,7 @@ pub(crate) fn cached_item_prices(
             }));
         }
     }
-    Ok(history_only_price_model(connection, item_key)?.map(|model| CachedItemPrices {
+    Ok(history_only_price_model(connection, item_key, now_utc())?.map(|model| CachedItemPrices {
         buy: model.recommended_entry_price,
         sell: model.recommended_exit_price,
         live: false,
@@ -2639,11 +1328,11 @@ pub(crate) fn build_set_completion_from_history(
 
     let mut results = Vec::with_capacity(scanned_sets.len());
     for (set_root, components) in &scanned_sets {
-        let set_model = history_only_price_model(&observatory_connection, &set_root.item_key)?;
+        let set_model = history_only_price_model(&observatory_connection, &set_root.item_key, now_utc())?;
         let mut component_models = Vec::with_capacity(components.len());
         for component in components {
             let model = match &component.component_item_key {
-                Some(item_key) => history_only_price_model(&observatory_connection, item_key)?,
+                Some(item_key) => history_only_price_model(&observatory_connection, item_key, now_utc())?,
                 None => None,
             };
             component_models.push(model);
@@ -2717,113 +1406,6 @@ fn run_statistics_writer(db_path: PathBuf, rx: mpsc::Receiver<WriteTask>) {
     }
 }
 
-fn latest_live_sell_reference_price(
-    connection: &Connection,
-    item_key: &str,
-    variant_key: &str,
-) -> Result<Option<f64>> {
-    connection
-        .query_row(
-            "SELECT
-               min_price,
-               median,
-               avg_price,
-               wa_price,
-               closed_price,
-               open_price
-             FROM statistics_cache
-             WHERE item_key = ?1
-               AND variant_key = ?2
-               AND domain_key = '48hours'
-               AND source_kind = 'live_sell'
-             ORDER BY bucket_at DESC
-             LIMIT 1",
-            params![item_key, variant_key],
-            |row| {
-                let min_price = row.get::<_, Option<f64>>(0)?;
-                let median = row.get::<_, Option<f64>>(1)?;
-                let avg_price = row.get::<_, Option<f64>>(2)?;
-                let wa_price = row.get::<_, Option<f64>>(3)?;
-                let closed_price = row.get::<_, Option<f64>>(4)?;
-                let open_price = row.get::<_, Option<f64>>(5)?;
-                Ok(min_price
-                    .or(median)
-                    .or(avg_price)
-                    .or(wa_price)
-                    .or(closed_price)
-                    .or(open_price))
-            },
-        )
-        .optional()
-        .map(|value| value.flatten())
-        .map_err(Into::into)
-}
-
-fn score_stats_liquidity(rows: &[InternalStatsRow]) -> (f64, String) {
-    if rows.is_empty() {
-        return (20.0, "Thin".to_string());
-    }
-
-    let cutoff_48h = now_utc() - TimeDuration::hours(48);
-    let cutoff_30d = now_utc() - TimeDuration::days(30);
-    let recent_48h_volume = rows
-        .iter()
-        .filter(|row| row.bucket_at >= cutoff_48h)
-        .map(|row| row.volume)
-        .sum::<f64>();
-    let active_rows_30d = rows
-        .iter()
-        .filter(|row| row.bucket_at >= cutoff_30d && row.volume > 0.0)
-        .count();
-    let point_rows = resample_rows(
-        rows,
-        &[],
-        AnalyticsDomainKey::ThirtyDays,
-        AnalyticsBucketSizeKey::TwentyFourHours,
-    );
-    let (stability_score, _, _) = compute_stability(&point_rows);
-
-    let activity_score = if recent_48h_volume >= 120.0 {
-        100.0
-    } else if recent_48h_volume >= 60.0 {
-        80.0
-    } else if recent_48h_volume >= 24.0 {
-        60.0
-    } else if recent_48h_volume >= 10.0 {
-        40.0
-    } else {
-        20.0
-    };
-
-    let cadence_score = if active_rows_30d >= 20 {
-        100.0
-    } else if active_rows_30d >= 12 {
-        80.0
-    } else if active_rows_30d >= 6 {
-        60.0
-    } else if active_rows_30d >= 3 {
-        40.0
-    } else {
-        20.0
-    };
-
-    let liquidity_score =
-        ((activity_score * 0.5) + (cadence_score * 0.3) + (stability_score * 0.2))
-            .clamp(20.0, 100.0);
-    let sale_state = if liquidity_score >= 80.0 {
-        "Fast mover"
-    } else if liquidity_score >= 60.0 {
-        "Healthy"
-    } else if liquidity_score >= 40.0 {
-        "Moderate"
-    } else {
-        "Thin"
-    }
-    .to_string();
-
-    (liquidity_score, sale_state)
-}
-
 /// Zone-model recommended exit for an item variant, cache-only. Exposed for the trades module so
 /// holding valuations (Portfolio unrealized P&L, sell/stale-hold detectors) can anchor on the
 /// 30-day zone model instead of the single latest stats bucket.
@@ -2832,7 +1414,7 @@ pub(crate) fn zone_recommended_exit_price(
     item_key: &str,
     variant_key: &str,
 ) -> Option<f64> {
-    build_statistics_price_model(connection, item_key, variant_key)
+    build_statistics_price_model(connection, item_key, variant_key, now_utc())
         .ok()
         .flatten()
         .and_then(|model| model.recommended_exit_price)
@@ -2842,91 +1424,39 @@ fn build_statistics_price_model(
     connection: &Connection,
     item_key: &str,
     variant_key: &str,
+    now: OffsetDateTime,
 ) -> Result<Option<ScannerPriceModel>> {
-    let (closed_rows, _, _) = load_chart_statistics_rows(
-        connection,
-        item_key,
-        variant_key,
-        AnalyticsDomainKey::ThirtyDays,
-    )?;
-    if closed_rows.is_empty() {
-        return Ok(None);
-    }
-
-    let anchors = build_historical_zone_anchors(&closed_rows);
-    let zone_bands = anchors.as_ref().and_then(|entry| {
-        compute_zone_bands(
-            entry.support_floor.or(entry.fair_low),
-            entry.fair_high,
-            entry.support_recurrence,
-            entry.fair_center,
-        )
-    });
-    let chart_points = resample_rows(
-        &closed_rows,
-        &[],
-        AnalyticsDomainKey::ThirtyDays,
-        AnalyticsBucketSizeKey::TwentyFourHours,
-    );
-    let confidence_summary = if let Some(anchor_values) = anchors.as_ref() {
-        build_zone_confidence(
-            &chart_points,
-            anchor_values.fair_low,
-            anchor_values.fair_high,
-        )
-    } else {
-        build_confidence_summary("low", vec!["Thin history".to_string()])
-    };
-    let current_stats_price =
-        latest_live_sell_reference_price(connection, item_key, variant_key)?.map(round_platinum);
-    let (liquidity_score, sale_state) = score_stats_liquidity(&closed_rows);
-    let recommended_entry_price = recommended_entry_price_from_zone(zone_bands.as_ref());
-    let shared_exit_pricing = build_shared_exit_pricing(
-        recommended_entry_price,
-        &closed_rows,
-        zone_bands.as_ref(),
-        None,
-        None,
-        &[],
-    );
-
-    Ok(Some(ScannerPriceModel {
-        entry_low: shared_exit_pricing
-            .zone_bands
-            .as_ref()
-            .map(|entry| round_platinum(entry.entry_low)),
-        entry_high: shared_exit_pricing
-            .zone_bands
-            .as_ref()
-            .map(|entry| round_platinum(entry.entry_high)),
-        recommended_entry_price,
-        exit_low: shared_exit_pricing
-            .zone_bands
-            .as_ref()
-            .map(|entry| round_platinum(entry.exit_low)),
-        exit_high: shared_exit_pricing
-            .zone_bands
-            .as_ref()
-            .map(|entry| round_platinum(entry.exit_high)),
-        recommended_exit_price: shared_exit_pricing.recommended_exit_price,
-        current_stats_price,
-        liquidity_score,
-        sale_state,
-        confidence_summary,
-    }))
+    Ok(price_model(&load_stored_statistics(connection, item_key, variant_key)?, now))
 }
 
-fn load_snapshot_chart_points(
+/// The stored snapshots captured since `since`, oldest first (depth levels are not stored).
+fn load_snapshots_since(
     connection: &Connection,
     item_key: &str,
     variant_key: &str,
     seller_mode: &str,
-    domain_key: AnalyticsDomainKey,
-    bucket_size_key: AnalyticsBucketSizeKey,
-) -> Result<Vec<AnalyticsChartPoint>> {
-    let cutoff = format_timestamp(now_utc() - domain_key.lookback())?;
-    let mut statement = connection.prepare(
-        "SELECT captured_at, lowest_sell, median_sell, highest_buy
+    since: OffsetDateTime,
+) -> Result<Vec<MarketSnapshot>> {
+    let cutoff = format_timestamp(since)?;
+    let mut statement = connection.prepare_cached(
+        "SELECT
+           captured_at,
+           lowest_sell,
+           median_sell,
+           highest_buy,
+           spread,
+           spread_pct,
+           sell_order_count,
+           sell_quantity,
+           buy_order_count,
+           buy_quantity,
+           near_floor_seller_count,
+           near_floor_quantity,
+           unique_sell_users,
+           unique_buy_users,
+           pressure_ratio,
+           entry_depth,
+           exit_depth
          FROM orderbook_snapshots
          WHERE item_key = ?1
            AND variant_key = ?2
@@ -2934,365 +1464,29 @@ fn load_snapshot_chart_points(
            AND captured_at >= ?4
          ORDER BY captured_at ASC",
     )?;
-
     let rows = statement.query_map(params![item_key, variant_key, seller_mode, cutoff], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, Option<f64>>(1)?,
-            row.get::<_, Option<f64>>(2)?,
-            row.get::<_, Option<f64>>(3)?,
-        ))
+        Ok(MarketSnapshot {
+            captured_at: row.get(0)?,
+            lowest_sell: row.get(1)?,
+            median_sell: row.get(2)?,
+            highest_buy: row.get(3)?,
+            spread: row.get(4)?,
+            spread_pct: row.get(5)?,
+            sell_order_count: row.get(6)?,
+            sell_quantity: row.get(7)?,
+            buy_order_count: row.get(8)?,
+            buy_quantity: row.get(9)?,
+            near_floor_seller_count: row.get(10)?,
+            near_floor_quantity: row.get(11)?,
+            unique_sell_users: row.get(12)?,
+            unique_buy_users: row.get(13)?,
+            pressure_ratio: row.get(14)?,
+            entry_depth: row.get(15)?,
+            exit_depth: row.get(16)?,
+            depth_levels: Vec::new(),
+        })
     })?;
-
-    let mut buckets = BTreeMap::<i64, Vec<(Option<f64>, Option<f64>, Option<f64>)>>::new();
-
-    for row in rows {
-        let (captured_at_raw, lowest_sell, median_sell, highest_buy) = row?;
-        let Some(captured_at) = parse_timestamp(&captured_at_raw) else {
-            continue;
-        };
-        let bucket_start = floor_timestamp(captured_at, bucket_size_key).unix_timestamp();
-        buckets
-            .entry(bucket_start)
-            .or_default()
-            .push((lowest_sell, median_sell, highest_buy));
-    }
-
-    Ok(buckets
-        .into_iter()
-        .map(|(bucket_start, bucket_rows)| {
-            let lowest_values = bucket_rows
-                .iter()
-                .filter_map(|(lowest_sell, _, _)| *lowest_sell)
-                .collect::<Vec<_>>();
-            let highest_buy = bucket_rows
-                .iter()
-                .filter_map(|(_, _, highest_buy)| *highest_buy)
-                .reduce(f64::max);
-            let low_price = lowest_values.iter().copied().reduce(f64::min);
-
-            // Snapshots are LIVE open listings, not confirmed closed trades. Only the
-            // live floor (lowest_sell) and the live highest buy are genuine live signals
-            // we want to surface. The closed-trade fields (median/average/OHLC candle)
-            // must come exclusively from `statistics_cache` (closed sales) — emitting an
-            // open-order median here is what spiked the latest bucket, since unsold
-            // overpriced asks dominate the open book. Leave those None so the closed
-            // chart line never absorbs open-order prices.
-            AnalyticsChartPoint {
-                bucket_at: format_timestamp(
-                    OffsetDateTime::from_unix_timestamp(bucket_start).unwrap_or_else(|_| now_utc()),
-                )
-                .unwrap_or_default(),
-                open_price: None,
-                closed_price: None,
-                low_price: None,
-                high_price: None,
-                lowest_sell: low_price,
-                median_sell: None,
-                moving_avg: None,
-                weighted_avg: None,
-                average_price: None,
-                highest_buy,
-                fair_value_low: None,
-                fair_value_high: None,
-                entry_zone: None,
-                exit_zone: None,
-                volume: 0.0,
-            }
-        })
-        .collect())
-}
-
-fn merge_snapshot_chart_points(
-    mut chart_points: Vec<AnalyticsChartPoint>,
-    snapshot_points: Vec<AnalyticsChartPoint>,
-) -> Vec<AnalyticsChartPoint> {
-    let latest_snapshot_point = snapshot_points.last().cloned();
-    let mut point_by_bucket = chart_points
-        .drain(..)
-        .map(|point| (point.bucket_at.clone(), point))
-        .collect::<BTreeMap<_, _>>();
-
-    for snapshot_point in snapshot_points {
-        let entry = point_by_bucket
-            .entry(snapshot_point.bucket_at.clone())
-            .or_insert_with(|| snapshot_point.clone());
-
-        if entry.open_price.is_none() {
-            entry.open_price = snapshot_point.open_price;
-        }
-        if entry.closed_price.is_none() {
-            entry.closed_price = snapshot_point.closed_price;
-        }
-        if entry.low_price.is_none() {
-            entry.low_price = snapshot_point.low_price;
-        }
-        if entry.high_price.is_none() {
-            entry.high_price = snapshot_point.high_price;
-        }
-        if entry.lowest_sell.is_none() {
-            entry.lowest_sell = snapshot_point.lowest_sell;
-        }
-        if entry.median_sell.is_none() {
-            entry.median_sell = snapshot_point.median_sell;
-        }
-        if entry.average_price.is_none() {
-            entry.average_price = snapshot_point.average_price;
-        }
-        if entry.highest_buy.is_none() {
-            entry.highest_buy = snapshot_point.highest_buy;
-        }
-        if entry.entry_zone.is_none() {
-            entry.entry_zone = snapshot_point.entry_zone;
-        }
-        if entry.exit_zone.is_none() {
-            entry.exit_zone = snapshot_point.exit_zone;
-        }
-    }
-
-    if let Some(latest_snapshot_point) = latest_snapshot_point {
-        if let Some(entry) = point_by_bucket.get_mut(&latest_snapshot_point.bucket_at) {
-            // Only refresh the genuinely-live fields from the most recent snapshot.
-            // The closed-trade fields (median/average/OHLC) are owned by the closed
-            // statistics line and must not be overwritten with open-order values.
-            entry.lowest_sell = latest_snapshot_point.lowest_sell.or(entry.lowest_sell);
-            entry.highest_buy = latest_snapshot_point.highest_buy.or(entry.highest_buy);
-        }
-    }
-
-    point_by_bucket.into_values().collect()
-}
-
-fn filter_supported_order(order: &WfmOrderRecord, variant_key: &str, seller_mode: &str) -> bool {
-    if order.visible != Some(true) {
-        return false;
-    }
-
-    if !seller_mode_allows_status(order.user.status.as_deref(), seller_mode) {
-        return false;
-    }
-
-    match derive_variant_rank(variant_key) {
-        Some(rank) => order.rank == Some(rank),
-        None => order.rank.is_none(),
-    }
-}
-
-fn normalize_order(order: WfmOrderRecord) -> Option<WfmDetailedOrder> {
-    let username = order.user.ingame_name?;
-    Some(WfmDetailedOrder {
-        order_id: order.id,
-        order_type: order.order_type,
-        platinum: order.platinum,
-        quantity: order.quantity.unwrap_or(1),
-        per_trade: order.per_trade.unwrap_or(1),
-        rank: order.rank,
-        username,
-        user_slug: order.user.slug,
-        status: order.user.status,
-        updated_at: order.updated_at,
-    })
-}
-
-fn median_price(values: &[f64]) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-
-    let middle = values.len() / 2;
-    if values.len() % 2 == 0 {
-        Some((values[middle - 1] + values[middle]) / 2.0)
-    } else {
-        Some(values[middle])
-    }
-}
-
-fn build_depth_levels(orders: &[WfmDetailedOrder], side: &str) -> Vec<MarketDepthLevel> {
-    let mut aggregated: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
-    for order in orders {
-        let price_key = order.platinum.round() as i64;
-        let entry = aggregated.entry(price_key).or_insert((0, 0));
-        entry.0 += order.quantity;
-        entry.1 += 1;
-    }
-
-    let mut levels = aggregated
-        .into_iter()
-        .map(|(price_key, (quantity, order_count))| MarketDepthLevel {
-            side: side.to_string(),
-            price: price_key as f64,
-            quantity,
-            order_count,
-            band_kind: "top".to_string(),
-        })
-        .collect::<Vec<_>>();
-
-    if side == "sell" {
-        levels.sort_by(|left, right| left.price.total_cmp(&right.price));
-    } else {
-        levels.sort_by(|left, right| right.price.total_cmp(&left.price));
-    }
-    levels.truncate(6);
-    levels
-}
-
-fn compute_pressure_ratio(
-    buy_quantity: i64,
-    sell_quantity: i64,
-    buy_count: i64,
-    sell_count: i64,
-) -> Option<f64> {
-    if sell_quantity <= 0 || sell_count <= 0 {
-        return None;
-    }
-
-    let quantity_ratio = buy_quantity as f64 / sell_quantity as f64;
-    let count_ratio = if sell_count <= 0 {
-        0.0
-    } else {
-        buy_count as f64 / sell_count as f64
-    };
-
-    Some((quantity_ratio * 0.65) + (count_ratio * 0.35))
-}
-
-/// Minimum number of live buy (WTB) orders before the pressure ratio is trusted
-/// to read anything other than "Balanced". On Warframe.Market most trading happens
-/// by buyers browsing WTS listings rather than posting WTB, so buy-side books are
-/// frequently 0–2 orders deep. A pressure ratio built on that little data is noise,
-/// not signal, and would otherwise swing the action card to Entry/Exit Pressure on a
-/// single stale WTB listing.
-const MIN_BUY_ORDERS_FOR_PRESSURE: i64 = 5;
-
-fn pressure_label(pressure_ratio: Option<f64>, buy_order_count: i64) -> String {
-    // Gate the directional reading behind a minimum buy-order count. Below it, the
-    // book is too thin on the demand side to infer pressure, so report Balanced.
-    if buy_order_count < MIN_BUY_ORDERS_FOR_PRESSURE {
-        return "Balanced".to_string();
-    }
-    match pressure_ratio {
-        Some(value) if value >= 1.1 => "Entry Pressure".to_string(),
-        Some(value) if value <= 0.9 => "Exit Pressure".to_string(),
-        Some(_) => "Balanced".to_string(),
-        None => "Balanced".to_string(),
-    }
-}
-
-fn build_market_snapshot(
-    captured_at: &str,
-    sell_orders: &[WfmDetailedOrder],
-    buy_orders: &[WfmDetailedOrder],
-) -> MarketSnapshot {
-    let mut sorted_sell_prices = sell_orders
-        .iter()
-        .map(|entry| entry.platinum)
-        .collect::<Vec<_>>();
-    sorted_sell_prices.sort_by(|left, right| left.total_cmp(right));
-    let mut sorted_buy_prices = buy_orders
-        .iter()
-        .map(|entry| entry.platinum)
-        .collect::<Vec<_>>();
-    sorted_buy_prices.sort_by(|left, right| right.total_cmp(left));
-
-    let lowest_sell = sorted_sell_prices.first().copied();
-    let median_sell = median_price(&sorted_sell_prices);
-    let highest_buy = sorted_buy_prices.first().copied();
-    let spread = match (lowest_sell, highest_buy) {
-        (Some(sell), Some(buy)) => Some(sell - buy),
-        _ => None,
-    };
-    let spread_pct = match (spread, lowest_sell) {
-        (Some(value), Some(lowest)) if lowest > 0.0 => Some((value / lowest) * 100.0),
-        _ => None,
-    };
-
-    let near_floor_seller_count = lowest_sell
-        .map(|floor| {
-            sell_orders
-                .iter()
-                .filter(|order| order.platinum <= floor + 2.0)
-                .count() as i64
-        })
-        .unwrap_or(0);
-    let near_floor_quantity = lowest_sell
-        .map(|floor| {
-            sell_orders
-                .iter()
-                .filter(|order| order.platinum <= floor + 2.0)
-                .map(|order| order.quantity)
-                .sum()
-        })
-        .unwrap_or(0);
-    let sell_quantity = sell_orders.iter().map(|order| order.quantity).sum();
-    let buy_quantity = buy_orders.iter().map(|order| order.quantity).sum();
-    let sell_order_count = sell_orders.len() as i64;
-    let buy_order_count = buy_orders.len() as i64;
-
-    let unique_sell_users = sell_orders
-        .iter()
-        .map(|order| {
-            order
-                .user_slug
-                .clone()
-                .unwrap_or_else(|| order.username.to_lowercase())
-        })
-        .collect::<HashSet<_>>()
-        .len() as i64;
-    let unique_buy_users = buy_orders
-        .iter()
-        .map(|order| {
-            order
-                .user_slug
-                .clone()
-                .unwrap_or_else(|| order.username.to_lowercase())
-        })
-        .collect::<HashSet<_>>()
-        .len() as i64;
-    let pressure_ratio = compute_pressure_ratio(
-        buy_quantity,
-        sell_quantity,
-        buy_order_count,
-        sell_order_count,
-    );
-
-    let sell_levels = build_depth_levels(sell_orders, "sell");
-    let buy_levels = build_depth_levels(buy_orders, "buy");
-    let depth_levels = sell_levels
-        .iter()
-        .cloned()
-        .chain(buy_levels.iter().cloned())
-        .collect::<Vec<_>>();
-    let entry_depth = buy_levels
-        .iter()
-        .take(3)
-        .map(|level| level.quantity as f64)
-        .sum::<f64>();
-    let exit_depth = sell_levels
-        .iter()
-        .take(3)
-        .map(|level| level.quantity as f64)
-        .sum::<f64>();
-
-    MarketSnapshot {
-        captured_at: captured_at.to_string(),
-        lowest_sell,
-        median_sell,
-        highest_buy,
-        spread,
-        spread_pct,
-        sell_order_count,
-        sell_quantity,
-        buy_order_count,
-        buy_quantity,
-        near_floor_seller_count,
-        near_floor_quantity,
-        unique_sell_users,
-        unique_buy_users,
-        pressure_ratio,
-        entry_depth,
-        exit_depth,
-        depth_levels,
-    }
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
 }
 
 fn fetch_filtered_orders_with_cancel<C>(
@@ -3334,45 +1528,8 @@ where
     if response.status < 200 || response.status >= 300 {
         return Err(extract_wfm_error_body("WFM orders request", &response));
     }
-    let payload = serde_json::from_slice::<WfmOrdersApiResponse>(&response.body)
-        .context("failed to parse WFM orders response")?;
-
-    let mut sell_orders = Vec::new();
-    let mut buy_orders = Vec::new();
-
-    for order in payload.data {
-        if !filter_supported_order(&order, variant_key, seller_mode) {
-            continue;
-        }
-        let Some(normalized) = normalize_order(order) else {
-            continue;
-        };
-
-        if normalized.order_type == "sell" {
-            sell_orders.push(normalized);
-        } else if normalized.order_type == "buy" {
-            buy_orders.push(normalized);
-        }
-    }
-
-    sell_orders.sort_by(|left, right| {
-        left.platinum.total_cmp(&right.platinum).then_with(|| {
-            left.username
-                .to_lowercase()
-                .cmp(&right.username.to_lowercase())
-        })
-    });
-    buy_orders.sort_by(|left, right| {
-        right.platinum.total_cmp(&left.platinum).then_with(|| {
-            left.username
-                .to_lowercase()
-                .cmp(&right.username.to_lowercase())
-        })
-    });
-
     let captured_at = format_timestamp(now_utc())?;
-    let snapshot = build_market_snapshot(&captured_at, &sell_orders, &buy_orders);
-    Ok((payload.api_version, sell_orders, buy_orders, snapshot))
+    parse_filtered_orders(&response.body, variant_key, seller_mode, &captured_at)
 }
 
 fn fetch_filtered_orders(
@@ -3873,2039 +2030,6 @@ fn latest_snapshot_for_item(
     Ok(Some(snapshot))
 }
 
-fn aggregate_weighted(values: impl Iterator<Item = (Option<f64>, f64)>) -> Option<f64> {
-    let mut total_weight = 0.0;
-    let mut total_value = 0.0;
-
-    for (value, weight) in values {
-        if let Some(value) = value {
-            total_value += value * weight.max(1.0);
-            total_weight += weight.max(1.0);
-        }
-    }
-
-    if total_weight > 0.0 {
-        Some(total_value / total_weight)
-    } else {
-        None
-    }
-}
-
-fn row_low_anchor(row: &InternalStatsRow) -> Option<f64> {
-    [
-        row.min_price,
-        row.open_price,
-        row.closed_price,
-        row.avg_price,
-        row.wa_price,
-        row.median,
-        row.moving_avg,
-    ]
-    .into_iter()
-    .flatten()
-    .reduce(f64::min)
-}
-
-fn row_high_anchor(row: &InternalStatsRow) -> Option<f64> {
-    [
-        row.max_price,
-        row.open_price,
-        row.closed_price,
-        row.avg_price,
-        row.wa_price,
-        row.median,
-        row.moving_avg,
-        row.donch_top,
-    ]
-    .into_iter()
-    .flatten()
-    .reduce(f64::max)
-}
-
-fn row_median_anchor(row: &InternalStatsRow) -> Option<f64> {
-    row.median
-        .or(row.wa_price)
-        .or(row.avg_price)
-        .or(row.closed_price)
-        .or(row.open_price)
-        .or(row.moving_avg)
-        .or(row.min_price)
-        .or(row.max_price)
-}
-
-fn row_open_anchor(row: &InternalStatsRow) -> Option<f64> {
-    row.open_price
-        .or(row.closed_price)
-        .or(row.min_price)
-        .or(row.max_price)
-        .or(row.avg_price)
-        .or(row.wa_price)
-        .or(row.median)
-        .or(row.moving_avg)
-}
-
-fn row_close_anchor(row: &InternalStatsRow) -> Option<f64> {
-    row.closed_price
-        .or(row.open_price)
-        .or(row.max_price)
-        .or(row.min_price)
-        .or(row.avg_price)
-        .or(row.wa_price)
-        .or(row.median)
-        .or(row.moving_avg)
-}
-
-fn fair_center_anchor(row: &InternalStatsRow) -> Option<f64> {
-    let mut weighted_sum = 0.0;
-    let mut total_weight = 0.0;
-
-    for (value, weight) in [
-        (row.median, 0.45),
-        (row.wa_price, 0.3),
-        (row.moving_avg, 0.15),
-        (row.avg_price, 0.1),
-    ] {
-        if let Some(value) = value {
-            weighted_sum += value * weight;
-            total_weight += weight;
-        }
-    }
-
-    if total_weight > 0.0 {
-        Some(weighted_sum / total_weight)
-    } else {
-        row_median_anchor(row)
-    }
-}
-
-#[derive(Debug, Clone)]
-struct ZoneBands {
-    entry_low: f64,
-    entry_high: f64,
-    exit_low: f64,
-    exit_high: f64,
-    entry_target: f64,
-    exit_target: f64,
-}
-
-struct HistoricalZoneAnchors {
-    support_floor: Option<f64>,
-    support_recurrence: Option<f64>,
-    fair_low: Option<f64>,
-    fair_high: Option<f64>,
-    fair_center: Option<f64>,
-}
-
-struct HistoricalExitProfile {
-    fair_high_anchor: Option<f64>,
-    recent_fair_anchor: Option<f64>,
-    recent_mid_anchor: Option<f64>,
-    drift_pct: Option<f64>,
-    relative_volume: Option<f64>,
-}
-
-#[derive(Debug, Clone)]
-struct SharedExitPricing {
-    zone_bands: Option<ZoneBands>,
-    recommended_exit_price: Option<f64>,
-}
-
-fn round_platinum(value: f64) -> f64 {
-    value.round()
-}
-
-fn percentile_price(sorted_values: &[f64], percentile: f64) -> Option<f64> {
-    if sorted_values.is_empty() {
-        return None;
-    }
-
-    let clamped = percentile.clamp(0.0, 1.0);
-    let max_index = sorted_values.len().saturating_sub(1) as f64;
-    let index = max_index * clamped;
-    let lower_index = index.floor() as usize;
-    let upper_index = index.ceil() as usize;
-    if lower_index == upper_index {
-        return sorted_values.get(lower_index).copied();
-    }
-
-    let lower_value = *sorted_values.get(lower_index)?;
-    let upper_value = *sorted_values.get(upper_index)?;
-    let weight = index - lower_index as f64;
-    Some(lower_value + ((upper_value - lower_value) * weight))
-}
-
-// ── Recency- and volume-weighted zone anchors ─────────────────────────────────
-// These anchors are the single source of truth for "good" entry/exit zones across the
-// whole app (Analytics, Analysis, Quick View, arbitrage scanner, set planner). Prices
-// drift over time — a vaulting, prime access, or riven dispo change can move a market in
-// days — so each historical bucket is weighted by:
-//   • exponential recency decay (7-day half-life), so month-old prices barely count, and
-//   • trade volume (capped), so a level is only "proven" if real trades happened there.
-// A regime guard additionally discards pre-shift history outright when the recent price
-// level has diverged sharply from the wider window.
-const ZONE_HISTORY_WINDOW_DAYS: i64 = 30;
-const ZONE_RECENT_WINDOW_DAYS: i64 = 7;
-const ZONE_RECENCY_HALF_LIFE_DAYS: f64 = 7.0;
-const ZONE_VOLUME_WEIGHT_CAP: f64 = 50.0;
-// A regime shift discards the whole 30-day window and trusts only the last
-// `ZONE_RECENT_WINDOW_DAYS` — so it needs real, sustained evidence, not a single spiky bucket.
-// Requiring 5+ recent daily buckets (most of the 7-day recent window) means one outlier day can no
-// longer dominate the coarse median; the threshold is raised to 35% so ordinary week-to-week noise
-// doesn't trip it either.
-const ZONE_REGIME_SHIFT_THRESHOLD: f64 = 0.35;
-const ZONE_REGIME_MIN_RECENT_ROWS: usize = 5;
-
-fn zone_row_weight(row: &InternalStatsRow, now: OffsetDateTime) -> f64 {
-    let age_days = (now - row.bucket_at).whole_seconds().max(0) as f64 / 86_400.0;
-    let recency = 0.5_f64.powf(age_days / ZONE_RECENCY_HALF_LIFE_DAYS);
-    // Floor at 1 so a zero-volume bucket still contributes a small amount, cap so one
-    // huge-volume day can't dominate the distribution.
-    let volume_weight = row.volume.clamp(0.0, ZONE_VOLUME_WEIGHT_CAP).max(1.0);
-    recency * volume_weight
-}
-
-/// Weighted percentile over (value, weight) pairs. Sorts in place; returns `None` only
-/// when there are no values.
-fn weighted_percentile(pairs: &mut [(f64, f64)], percentile: f64) -> Option<f64> {
-    if pairs.is_empty() {
-        return None;
-    }
-    pairs.sort_by(|left, right| left.0.total_cmp(&right.0));
-    let clamped = percentile.clamp(0.0, 1.0);
-    let total_weight: f64 = pairs.iter().map(|(_, weight)| weight).sum();
-    if total_weight <= 0.0 {
-        let index = ((pairs.len() - 1) as f64 * clamped).round() as usize;
-        return pairs.get(index).map(|(value, _)| *value);
-    }
-    let target = total_weight * clamped;
-    let mut cumulative = 0.0;
-    for (value, weight) in pairs.iter() {
-        cumulative += weight;
-        if cumulative >= target {
-            return Some(*value);
-        }
-    }
-    pairs.last().map(|(value, _)| *value)
-}
-
-fn zone_fair_value(row: &InternalStatsRow) -> Option<f64> {
-    row.median
-        .or(row.wa_price)
-        .or(row.avg_price)
-        .or(row.moving_avg)
-}
-
-/// Coarse unweighted median of the fair value across rows — used only for the
-/// regime-shift comparison.
-fn rows_fair_median(rows: &[&InternalStatsRow]) -> Option<f64> {
-    let mut values: Vec<f64> = rows.iter().filter_map(|row| zone_fair_value(row)).collect();
-    if values.is_empty() {
-        return None;
-    }
-    values.sort_by(|left, right| left.total_cmp(right));
-    Some(values[values.len() / 2])
-}
-
-fn build_historical_zone_anchors(rows: &[InternalStatsRow]) -> Option<HistoricalZoneAnchors> {
-    if rows.is_empty() {
-        return None;
-    }
-
-    let now = now_utc();
-    let window_cutoff = now - TimeDuration::days(ZONE_HISTORY_WINDOW_DAYS);
-    let mut windowed: Vec<&InternalStatsRow> = rows
-        .iter()
-        .filter(|row| row.bucket_at >= window_cutoff)
-        .collect();
-    if windowed.is_empty() {
-        windowed = rows.iter().collect();
-    }
-
-    // Regime guard: when the recent price level has diverged sharply from the wider
-    // window (an event moved the market), trust recent data only.
-    let recent_cutoff = now - TimeDuration::days(ZONE_RECENT_WINDOW_DAYS);
-    let recent: Vec<&InternalStatsRow> = windowed
-        .iter()
-        .filter(|row| row.bucket_at >= recent_cutoff)
-        .copied()
-        .collect();
-    let source_rows: Vec<&InternalStatsRow> = if recent.len() >= ZONE_REGIME_MIN_RECENT_ROWS {
-        match (rows_fair_median(&recent), rows_fair_median(&windowed)) {
-            (Some(recent_median), Some(full_median))
-                if full_median > 0.0
-                    && (recent_median - full_median).abs() / full_median
-                        > ZONE_REGIME_SHIFT_THRESHOLD =>
-            {
-                recent
-            }
-            _ => windowed,
-        }
-    } else {
-        windowed
-    };
-
-    let mut dip_pairs = Vec::new();
-    let mut fair_pairs = Vec::new();
-    let mut ceiling_pairs = Vec::new();
-    for &row in &source_rows {
-        let weight = zone_row_weight(row, now);
-        if weight <= 0.0 {
-            continue;
-        }
-        if let Some(value) = row.min_price.or(row.donch_bot) {
-            dip_pairs.push((value, weight));
-        }
-        if let Some(value) = zone_fair_value(row) {
-            fair_pairs.push((value, weight));
-        }
-        if let Some(value) = row
-            .max_price
-            .or(row.donch_top)
-            .or(row.median)
-            .or(row.wa_price)
-        {
-            ceiling_pairs.push((value, weight));
-        }
-    }
-
-    Some(HistoricalZoneAnchors {
-        support_floor: weighted_percentile(&mut dip_pairs, 0.18),
-        support_recurrence: weighted_percentile(&mut dip_pairs, 0.38),
-        fair_low: weighted_percentile(&mut fair_pairs, 0.35),
-        fair_high: weighted_percentile(&mut ceiling_pairs, 0.82),
-        fair_center: weighted_percentile(&mut fair_pairs, 0.55),
-    })
-}
-
-fn compute_zone_bands(
-    lower_anchor: Option<f64>,
-    upper_anchor: Option<f64>,
-    support_recurrence: Option<f64>,
-    fair_center: Option<f64>,
-) -> Option<ZoneBands> {
-    let fair_center = fair_center.or_else(|| match (lower_anchor, upper_anchor) {
-        (Some(lower), Some(upper)) => Some((lower + upper) * 0.5),
-        (Some(value), None) | (None, Some(value)) => Some(value),
-        _ => None,
-    })?;
-
-    let mut lower_bound = lower_anchor.unwrap_or(fair_center).min(fair_center).floor();
-    let mut upper_bound = upper_anchor.unwrap_or(fair_center).max(fair_center).ceil();
-    if upper_bound <= lower_bound {
-        upper_bound = lower_bound + 4.0;
-    }
-
-    let range = (upper_bound - lower_bound).max(4.0);
-    let zone_width = (range * 0.2).round().clamp(3.0, 6.0);
-    let max_entry_high = (upper_bound - 3.0).max(lower_bound + 2.0);
-    let support_high = support_recurrence
-        .map(round_platinum)
-        .unwrap_or_else(|| round_platinum(lower_bound + zone_width));
-    let mut entry_high = support_high.clamp(lower_bound + 2.0, max_entry_high);
-    let mut entry_low = (entry_high - zone_width).max(lower_bound);
-    if entry_high <= entry_low {
-        entry_high = entry_low + 1.0;
-    }
-
-    let mut exit_high = upper_bound;
-    let mut exit_low = (upper_bound - zone_width).max(entry_high + 2.0);
-    if exit_low >= exit_high {
-        exit_low = (exit_high - 1.0).max(entry_high + 1.0);
-    }
-    if exit_low >= exit_high {
-        exit_high = exit_low + 1.0;
-    }
-
-    lower_bound = round_platinum(lower_bound);
-    upper_bound = round_platinum(upper_bound);
-    entry_low = round_platinum(entry_low.clamp(lower_bound, upper_bound));
-    entry_high = round_platinum(entry_high.clamp(entry_low + 1.0, upper_bound));
-    exit_low = round_platinum(
-        exit_low
-            .max(entry_high + 1.0)
-            .clamp(lower_bound, upper_bound),
-    );
-    exit_high = round_platinum(exit_high.max(exit_low + 1.0).max(upper_bound));
-
-    Some(ZoneBands {
-        entry_low,
-        entry_high,
-        exit_low,
-        exit_high,
-        entry_target: round_platinum((entry_low + entry_high) * 0.5),
-        exit_target: round_platinum((exit_low + exit_high) * 0.5),
-    })
-}
-
-fn recommended_entry_price_from_zone(zone_bands: Option<&ZoneBands>) -> Option<f64> {
-    zone_bands.map(|entry| round_platinum(entry.entry_target))
-}
-
-fn resolved_recommended_entry_price(
-    recommended_entry_price: Option<f64>,
-    current_floor_price: Option<f64>,
-) -> Option<f64> {
-    match (recommended_entry_price, current_floor_price) {
-        (Some(recommended), Some(current)) if current <= recommended => Some(current),
-        (Some(recommended), _) => Some(recommended),
-        (None, current) => current,
-    }
-}
-
-fn average_recent_prices(values: &[f64], take: usize) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-
-    let slice_len = values.len().min(take);
-    let slice = &values[values.len() - slice_len..];
-    Some(slice.iter().sum::<f64>() / slice.len() as f64)
-}
-
-/// Median of the most recent `take` values, taken in chronological order.
-///
-/// The median — not the mean — because these windows are tiny (3 and 7 buckets). One spiked
-/// bucket moves a 3-sample mean by a third of the spike; it can't move the median at all
-/// unless the majority of the window agrees with it. That's exactly the property we want:
-/// responsive to a real move, immune to a single loud print.
-fn median_recent_prices(values: &[f64], take: usize) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-    let slice_len = values.len().min(take);
-    let mut slice = values[values.len() - slice_len..].to_vec();
-    slice.sort_by(|left, right| left.total_cmp(right));
-    percentile_price(&slice, 0.5)
-}
-
-/// Volume-weighted percentile over `(price, volume)` buckets, taken in chronological order in
-/// and sorted by price internally.
-///
-/// Unweighted stats treat a bucket holding one trade exactly like a bucket holding forty, so a
-/// single thin print sets the price for the whole window. Weighting by traded volume makes a
-/// price count for as much as it was actually traded at — which is the difference between
-/// "somebody once asked 300p" and "the market pays 300p".
-///
-/// Buckets with no recorded volume fall back to equal weights, so a series missing volume data
-/// degrades to a plain percentile rather than to nothing.
-fn volume_weighted_percentile(points: &[(f64, f64)], percentile: f64) -> Option<f64> {
-    if points.is_empty() {
-        return None;
-    }
-    let mut sorted = points.to_vec();
-    sorted.sort_by(|left, right| left.0.total_cmp(&right.0));
-
-    let total_weight: f64 = sorted.iter().map(|(_, weight)| weight.max(0.0)).sum();
-    if !(total_weight > 0.0) {
-        let prices = sorted.iter().map(|(price, _)| *price).collect::<Vec<_>>();
-        return percentile_price(&prices, percentile);
-    }
-
-    let target = total_weight * percentile.clamp(0.0, 1.0);
-    let mut cumulative = 0.0;
-    for (price, weight) in &sorted {
-        cumulative += weight.max(0.0);
-        if cumulative >= target {
-            return Some(*price);
-        }
-    }
-    sorted.last().map(|(price, _)| *price)
-}
-
-/// Volume-weighted median of the most recent `take` buckets.
-fn volume_weighted_recent_median(points: &[(f64, f64)], take: usize) -> Option<f64> {
-    if points.is_empty() {
-        return None;
-    }
-    let start = points.len().saturating_sub(take);
-    volume_weighted_percentile(&points[start..], 0.5)
-}
-
-/// Median absolute deviation. Unlike standard deviation (and, on small samples, the IQR), a
-/// single extreme value cannot inflate it — so it stays a usable yardstick for "how far from
-/// normal is this price?" precisely when there IS an outlier to judge.
-fn median_absolute_deviation(values: &[f64]) -> Option<f64> {
-    if values.len() < 4 {
-        return None;
-    }
-    let mut sorted = values.to_vec();
-    sorted.sort_by(|left, right| left.total_cmp(right));
-    let median = percentile_price(&sorted, 0.5)?;
-    let mut deviations = values
-        .iter()
-        .map(|value| (value - median).abs())
-        .collect::<Vec<_>>();
-    deviations.sort_by(|left, right| left.total_cmp(right));
-    percentile_price(&deviations, 0.5)
-}
-
-/// Plausibility band for a price series: `median ± 3·MAD`, falling back to the IQR fence when
-/// MAD collapses to zero (a flat series with one spike in it).
-fn robust_price_bounds(values: &[f64]) -> Option<(f64, f64)> {
-    if values.len() < 4 {
-        return None;
-    }
-    let mut sorted = values.to_vec();
-    sorted.sort_by(|left, right| left.total_cmp(right));
-    let median = percentile_price(&sorted, 0.5)?;
-    match median_absolute_deviation(values) {
-        Some(mad) if mad > 0.0 => Some((median - (mad * 3.0), median + (mad * 3.0))),
-        // MAD of zero means the series is essentially constant apart from the outliers
-        // themselves; the IQR fence still separates them.
-        _ => interquartile_bounds(&sorted),
-    }
-}
-
-/// Clamps each value into the plausibility band, preserving chronological order.
-///
-/// Winsorizing rather than discarding is deliberate: dropping a bucket would silently shorten
-/// the recency window and let older prices masquerade as current, while clamping keeps every
-/// bucket in its real time slot and only limits how far one of them can pull the result. A
-/// genuine sustained rise still moves the anchors, because every bucket rises together and
-/// the band rises with them.
-fn winsorized_series(values: &[f64]) -> Vec<f64> {
-    let Some((lower, upper)) = robust_price_bounds(values) else {
-        return values.to_vec();
-    };
-    values
-        .iter()
-        .map(|value| value.clamp(lower, upper))
-        .collect()
-}
-
-fn interquartile_bounds(sorted_values: &[f64]) -> Option<(f64, f64)> {
-    if sorted_values.len() < 4 {
-        return None;
-    }
-
-    let q1 = percentile_price(sorted_values, 0.25)?;
-    let q3 = percentile_price(sorted_values, 0.75)?;
-    let iqr = q3 - q1;
-    Some((q1 - (iqr * 1.5), q3 + (iqr * 1.5)))
-}
-
-fn weighted_average_pairs(pairs: &[(Option<f64>, f64)]) -> Option<f64> {
-    let mut weighted_sum = 0.0;
-    let mut total_weight = 0.0;
-    for (value, weight) in pairs {
-        if let Some(price) = value {
-            weighted_sum += price * *weight;
-            total_weight += *weight;
-        }
-    }
-
-    if total_weight > 0.0 {
-        Some(weighted_sum / total_weight)
-    } else {
-        None
-    }
-}
-
-fn build_historical_exit_profile(rows: &[InternalStatsRow]) -> HistoricalExitProfile {
-    let cutoff = now_utc() - TimeDuration::days(14);
-    let recent_rows = rows
-        .iter()
-        .filter(|row| row.bucket_at >= cutoff)
-        .collect::<Vec<_>>();
-    let source_rows = if recent_rows.is_empty() {
-        rows.iter().collect::<Vec<_>>()
-    } else {
-        recent_rows
-    };
-
-    // One chronological fair-price series. This used to be built twice — identically — and only
-    // one copy was outlier-treated; the untreated copy fed the two highest-weighted anchors,
-    // which is how a single spiked bucket became the recommended exit price.
-    // Price paired with its own bucket's volume, kept together from the start — deriving the
-    // volumes separately would misalign the moment a row carries no usable price.
-    let fair_points = source_rows
-        .iter()
-        .filter_map(|row| {
-            row.median
-                .or(row.wa_price)
-                .or(row.avg_price)
-                .or(row.moving_avg)
-                .map(|price| (price, row.volume.max(0.0)))
-        })
-        .collect::<Vec<_>>();
-    let fair_series = fair_points
-        .iter()
-        .map(|(price, _)| *price)
-        .collect::<Vec<_>>();
-
-    // Every anchor now reads from the winsorized series, so no single bucket can pull any of
-    // them past what the surrounding history supports. Order is preserved, so "recent" still
-    // means recent.
-    let clamped_series = winsorized_series(&fair_series);
-    let mut sorted_clamped = clamped_series.clone();
-    sorted_clamped.sort_by(|left, right| left.total_cmp(right));
-
-    let clamped_points = clamped_series
-        .iter()
-        .zip(fair_points.iter())
-        .map(|(price, (_, volume))| (*price, *volume))
-        .collect::<Vec<_>>();
-
-    let fair_high_anchor = percentile_price(&sorted_clamped, 0.68)
-        .or_else(|| percentile_price(&sorted_clamped, 0.62))
-        .or_else(|| sorted_clamped.last().copied());
-    let recent_fair_anchor = volume_weighted_recent_median(&clamped_points, 3)
-        .or_else(|| median_recent_prices(&clamped_series, 3));
-    let recent_mid_anchor = volume_weighted_recent_median(&clamped_points, 7)
-        .or_else(|| median_recent_prices(&clamped_series, 7));
-
-    let drift_pct = if clamped_series.len() >= 6 {
-        let midpoint = clamped_series.len() / 2;
-        let previous_avg = clamped_series[..midpoint].iter().sum::<f64>() / midpoint as f64;
-        let recent_avg = clamped_series[midpoint..].iter().sum::<f64>()
-            / (clamped_series.len() - midpoint) as f64;
-        if previous_avg > 0.0 {
-            Some(((recent_avg - previous_avg) / previous_avg) * 100.0)
-        } else {
-            None
-        }
-    } else {
-        let previous_avg =
-            average_recent_prices(&clamped_series[..clamped_series.len().saturating_sub(3)], 3);
-        let recent_avg = average_recent_prices(&clamped_series, 3);
-        match (previous_avg, recent_avg) {
-            (Some(previous), Some(recent)) if previous > 0.0 => {
-                Some(((recent - previous) / previous) * 100.0)
-            }
-            _ => None,
-        }
-    };
-
-    let recent_volume_cutoff = now_utc() - TimeDuration::days(7);
-    let recent_rows = rows
-        .iter()
-        .filter(|row| row.bucket_at >= recent_volume_cutoff)
-        .collect::<Vec<_>>();
-    // Both sides are average-volume-per-bucket so the ratio is unit-consistent
-    // regardless of the bucket granularity (hourly vs daily) feeding this path.
-    let recent_volume_avg = if recent_rows.is_empty() {
-        0.0
-    } else {
-        recent_rows.iter().map(|row| row.volume).sum::<f64>() / recent_rows.len() as f64
-    };
-    let baseline_volume = rows.iter().map(|row| row.volume).sum::<f64>() / rows.len().max(1) as f64;
-    let relative_volume = if baseline_volume > 0.0 {
-        Some(recent_volume_avg / baseline_volume)
-    } else {
-        None
-    };
-
-    HistoricalExitProfile {
-        fair_high_anchor,
-        recent_fair_anchor,
-        recent_mid_anchor,
-        drift_pct,
-        relative_volume,
-    }
-}
-
-fn historical_recommended_exit_price(
-    entry_price: Option<f64>,
-    rows: &[InternalStatsRow],
-    zone_bands: Option<&ZoneBands>,
-    zone_overview: Option<&EntryExitZoneOverview>,
-) -> Option<f64> {
-    if rows.is_empty() {
-        return zone_bands
-            .map(|entry| round_platinum(entry.exit_target))
-            .or_else(|| zone_overview.and_then(|entry| entry.exit_zone_low));
-    }
-
-    let profile = build_historical_exit_profile(rows);
-    let zone_low = zone_bands
-        .map(|entry| entry.exit_low)
-        .or_else(|| zone_overview.and_then(|entry| entry.exit_zone_low));
-    let zone_high = zone_bands
-        .map(|entry| entry.exit_high)
-        .or_else(|| zone_overview.and_then(|entry| entry.exit_zone_high));
-    let zone_target = zone_bands.map(|entry| entry.exit_target).or_else(|| {
-        zone_overview.and_then(|entry| {
-            entry
-                .exit_zone_low
-                .zip(entry.exit_zone_high)
-                .map(|(low, high)| (low + high) * 0.5)
-        })
-    });
-
-    let mut target = weighted_average_pairs(&[
-        (profile.recent_fair_anchor, 0.38),
-        (profile.recent_mid_anchor, 0.27),
-        (profile.fair_high_anchor, 0.20),
-        (zone_target, 0.15),
-    ])
-    .or(profile.recent_fair_anchor)
-    .or(profile.recent_mid_anchor)
-    .or(profile.fair_high_anchor)
-    .or(zone_target)
-    .or(entry_price)?;
-
-    if let Some(relative_volume) = profile.relative_volume {
-        if relative_volume < 0.65 {
-            target -= 3.0;
-        } else if relative_volume < 0.9 {
-            target -= 1.5;
-        }
-    }
-
-    if let Some(drift_pct) = profile.drift_pct {
-        if drift_pct <= -8.0 {
-            target -= 3.0;
-        } else if drift_pct <= -4.0 {
-            target -= 1.5;
-        }
-    }
-
-    if let Some(fair_high_anchor) = profile.fair_high_anchor {
-        target = target.min(fair_high_anchor + 2.0);
-    }
-
-    if let Some(zone_high) = zone_high {
-        target = target.min(zone_high);
-    }
-    if let Some(zone_low) = zone_low {
-        target = target.max(zone_low);
-    }
-
-    let target = round_platinum(target);
-    match entry_price {
-        Some(entry) => Some(target.max(round_platinum(entry + 1.0))),
-        None => Some(target),
-    }
-}
-
-fn choose_live_exit_percentile(snapshot: &MarketSnapshot, liquidity_score: f64) -> f64 {
-    let mut percentile: f64 = if snapshot.sell_order_count < 12 {
-        38.0
-    } else if snapshot.sell_order_count < 25 {
-        44.0
-    } else {
-        49.0
-    };
-
-    match pressure_label(snapshot.pressure_ratio, snapshot.buy_order_count) {
-        label if label == "Exit Pressure" => percentile -= 11.0,
-        label if label == "Balanced" => percentile -= 6.0,
-        _ => {}
-    }
-
-    if liquidity_score >= 78.0
-        && snapshot.near_floor_seller_count <= 3
-        && snapshot.sell_order_count >= 18
-    {
-        percentile += 4.0;
-    } else if liquidity_score < 45.0 {
-        percentile -= 3.0;
-    }
-
-    if snapshot.buy_quantity >= snapshot.sell_quantity
-        && snapshot.buy_order_count >= snapshot.sell_order_count
-    {
-        percentile += 3.0;
-    } else if snapshot.buy_quantity * 2 < snapshot.sell_quantity {
-        percentile -= 4.0;
-    }
-
-    percentile.clamp(25.0, 58.0)
-}
-
-fn live_exit_cap_price(
-    snapshot: Option<&MarketSnapshot>,
-    sell_orders: &[WfmDetailedOrder],
-) -> Option<f64> {
-    let snapshot = snapshot?;
-    let liquidity_score = liquidity_score_percent(snapshot);
-    let live_percentile = choose_live_exit_percentile(snapshot, liquidity_score);
-    let live_target = weighted_sell_percentile_price(sell_orders, live_percentile)?;
-    let execution_cushion = if snapshot.sell_order_count < 10 {
-        1.0
-    } else if snapshot.sell_order_count < 24 {
-        2.0
-    } else {
-        3.0
-    };
-
-    Some(round_platinum(live_target + execution_cushion))
-}
-
-fn align_exit_zone_bands_to_target(
-    zone_bands: &ZoneBands,
-    exit_target: f64,
-    live_cap: Option<f64>,
-) -> ZoneBands {
-    let half_width = ((zone_bands.exit_high - zone_bands.exit_low) / 2.0)
-        .ceil()
-        .max(1.0);
-    let min_exit_low = round_platinum(zone_bands.entry_high + 1.0);
-    let min_exit_high = round_platinum(zone_bands.entry_high + 2.0);
-
-    let mut exit_high = round_platinum((exit_target + half_width).min(zone_bands.exit_high));
-    if let Some(cap) = live_cap {
-        exit_high = exit_high.min(round_platinum(cap + 1.0));
-    }
-    exit_high = exit_high.max(min_exit_high);
-
-    let mut exit_low = round_platinum((exit_target - half_width).min(zone_bands.exit_low));
-    exit_low = exit_low.max(min_exit_low);
-
-    if exit_low >= exit_high {
-        exit_low = round_platinum((exit_high - 1.0).max(min_exit_low));
-    }
-    if exit_low >= exit_high {
-        exit_high = round_platinum(exit_low + 1.0);
-    }
-
-    ZoneBands {
-        entry_low: zone_bands.entry_low,
-        entry_high: zone_bands.entry_high,
-        entry_target: zone_bands.entry_target,
-        exit_low,
-        exit_high,
-        exit_target: round_platinum(exit_target.clamp(exit_low, exit_high)),
-    }
-}
-
-fn build_shared_exit_pricing(
-    entry_price: Option<f64>,
-    rows: &[InternalStatsRow],
-    zone_bands: Option<&ZoneBands>,
-    zone_overview: Option<&EntryExitZoneOverview>,
-    snapshot: Option<&MarketSnapshot>,
-    sell_orders: &[WfmDetailedOrder],
-) -> SharedExitPricing {
-    let historical_target =
-        historical_recommended_exit_price(entry_price, rows, zone_bands, zone_overview);
-    let live_cap = live_exit_cap_price(snapshot, sell_orders);
-    let mut recommended_exit_price = match (historical_target, live_cap) {
-        (Some(history), Some(cap)) => Some(history.min(cap)),
-        (Some(history), None) => Some(history),
-        (None, Some(cap)) => Some(cap),
-        (None, None) => entry_price,
-    };
-
-    if let Some(entry) = entry_price {
-        recommended_exit_price = recommended_exit_price
-            .map(|price| round_platinum(price.max(round_platinum(entry + 1.0))));
-    } else {
-        recommended_exit_price = recommended_exit_price.map(round_platinum);
-    }
-
-    let resolved_zone_bands = match (zone_bands, recommended_exit_price) {
-        (Some(zone_bands), Some(exit_target)) => Some(align_exit_zone_bands_to_target(
-            zone_bands,
-            exit_target,
-            live_cap,
-        )),
-        (Some(zone_bands), None) => Some(zone_bands.clone()),
-        (None, _) => None,
-    };
-
-    SharedExitPricing {
-        zone_bands: resolved_zone_bands,
-        recommended_exit_price,
-    }
-}
-
-fn last_defined_value(
-    rows: &[InternalStatsRow],
-    selector: impl Fn(&InternalStatsRow) -> Option<f64>,
-) -> Option<f64> {
-    rows.iter().rev().find_map(selector)
-}
-
-fn floor_timestamp(
-    timestamp: OffsetDateTime,
-    bucket_size_key: AnalyticsBucketSizeKey,
-) -> OffsetDateTime {
-    let unix = timestamp.unix_timestamp();
-    let bucket_seconds = bucket_size_key.duration().whole_seconds();
-    let floored = unix - (unix.rem_euclid(bucket_seconds));
-    OffsetDateTime::from_unix_timestamp(floored).unwrap_or(timestamp)
-}
-
-fn resample_rows(
-    rows: &[InternalStatsRow],
-    live_buy_rows: &[InternalStatsRow],
-    domain_key: AnalyticsDomainKey,
-    bucket_size_key: AnalyticsBucketSizeKey,
-) -> Vec<AnalyticsChartPoint> {
-    let cutoff = now_utc() - domain_key.lookback();
-    resample_rows_between(rows, live_buy_rows, cutoff, None, bucket_size_key)
-}
-
-/// Buckets of indicator warm-up Market › Charts asks for: MACD's 26 + 9 − 1, the longest.
-const INDICATOR_WARMUP_BUCKETS: i32 = 34;
-
-/// The buckets just before the range, for indicator warm-up (see `warmup_points`). Only whole
-/// buckets that end before the range's first bucket starts, so none of them is drawn twice.
-fn resample_warmup_rows(
-    rows: &[InternalStatsRow],
-    live_buy_rows: &[InternalStatsRow],
-    domain_key: AnalyticsDomainKey,
-    bucket_size_key: AnalyticsBucketSizeKey,
-) -> Vec<AnalyticsChartPoint> {
-    let range_start = now_utc() - domain_key.lookback();
-    let first_visible_bucket = floor_timestamp(range_start, bucket_size_key);
-    let from = first_visible_bucket - bucket_size_key.duration() * INDICATOR_WARMUP_BUCKETS;
-    resample_rows_between(rows, live_buy_rows, from, Some(first_visible_bucket), bucket_size_key)
-}
-
-fn resample_rows_between(
-    rows: &[InternalStatsRow],
-    live_buy_rows: &[InternalStatsRow],
-    cutoff: OffsetDateTime,
-    until: Option<OffsetDateTime>,
-    bucket_size_key: AnalyticsBucketSizeKey,
-) -> Vec<AnalyticsChartPoint> {
-    let in_window = |row: &&InternalStatsRow| row.bucket_at >= cutoff && until.map_or(true, |end| row.bucket_at < end);
-    let filtered_rows = rows
-        .iter()
-        .filter(in_window)
-        .cloned()
-        .collect::<Vec<_>>();
-    let filtered_live_buy = live_buy_rows
-        .iter()
-        .filter(in_window)
-        .cloned()
-        .collect::<Vec<_>>();
-
-    let mut bucket_map: BTreeMap<i64, Vec<InternalStatsRow>> = BTreeMap::new();
-    for row in filtered_rows {
-        let bucket_start = floor_timestamp(row.bucket_at, bucket_size_key).unix_timestamp();
-        bucket_map.entry(bucket_start).or_default().push(row);
-    }
-
-    let mut live_buy_map: BTreeMap<i64, Vec<InternalStatsRow>> = BTreeMap::new();
-    for row in filtered_live_buy {
-        let bucket_start = floor_timestamp(row.bucket_at, bucket_size_key).unix_timestamp();
-        live_buy_map.entry(bucket_start).or_default().push(row);
-    }
-
-    bucket_map
-        .into_iter()
-        .map(|(bucket_start, bucket_rows)| {
-            let live_bucket_rows = live_buy_map.get(&bucket_start).cloned().unwrap_or_default();
-            let bucket_at =
-                OffsetDateTime::from_unix_timestamp(bucket_start).unwrap_or_else(|_| now_utc());
-            let volume = bucket_rows.iter().map(|row| row.volume).sum::<f64>();
-
-            let fair_inputs = bucket_rows.last().cloned();
-            let fair_low = fair_inputs.as_ref().and_then(|row| {
-                let mut values = vec![];
-                if let Some(value) = row_median_anchor(row) {
-                    values.push(value);
-                }
-                if let Some(value) = row.wa_price {
-                    values.push(value);
-                }
-                if let Some(value) = row.moving_avg {
-                    values.push(value);
-                }
-                if let Some(value) = row.donch_bot {
-                    values.push(value);
-                }
-                values.into_iter().reduce(f64::min)
-            });
-            let fair_high = fair_inputs.as_ref().and_then(|row| {
-                let mut values = vec![];
-                if let Some(value) = row_median_anchor(row) {
-                    values.push(value);
-                }
-                if let Some(value) = row.wa_price {
-                    values.push(value);
-                }
-                if let Some(value) = row.moving_avg {
-                    values.push(value);
-                }
-                if let Some(value) = row.donch_top {
-                    values.push(value);
-                }
-                values.into_iter().reduce(f64::max)
-            });
-            let fair_center = fair_inputs.as_ref().and_then(fair_center_anchor);
-            let historical_anchors = build_historical_zone_anchors(&bucket_rows);
-            let zone_bands = historical_anchors
-                .as_ref()
-                .and_then(|anchors| {
-                    compute_zone_bands(
-                        anchors.support_floor.or(fair_low),
-                        anchors.fair_high.or(fair_high),
-                        anchors.support_recurrence,
-                        anchors.fair_center.or(fair_center),
-                    )
-                })
-                .or_else(|| compute_zone_bands(fair_low, fair_high, fair_low, fair_center));
-
-            AnalyticsChartPoint {
-                bucket_at: format_timestamp(bucket_at).unwrap_or_default(),
-                open_price: bucket_rows.first().and_then(row_open_anchor),
-                closed_price: bucket_rows.last().and_then(row_close_anchor),
-                low_price: bucket_rows
-                    .iter()
-                    .filter_map(row_low_anchor)
-                    .reduce(f64::min),
-                high_price: bucket_rows
-                    .iter()
-                    .filter_map(row_high_anchor)
-                    .reduce(f64::max),
-                lowest_sell: bucket_rows
-                    .iter()
-                    .filter_map(row_low_anchor)
-                    .reduce(f64::min),
-                median_sell: aggregate_weighted(
-                    bucket_rows
-                        .iter()
-                        .map(|row| (row_median_anchor(row), row.volume)),
-                ),
-                moving_avg: last_defined_value(&bucket_rows, |row| {
-                    row.moving_avg
-                        .or(row.wa_price)
-                        .or(row.avg_price)
-                        .or(row.median)
-                        .or(row.closed_price)
-                }),
-                weighted_avg: aggregate_weighted(
-                    bucket_rows
-                        .iter()
-                        .map(|row| (row.wa_price.or(row.avg_price).or(row.median), row.volume)),
-                ),
-                average_price: aggregate_weighted(
-                    bucket_rows
-                        .iter()
-                        .map(|row| (row.avg_price.or(row.wa_price).or(row.median), row.volume)),
-                ),
-                highest_buy: live_bucket_rows
-                    .iter()
-                    .filter_map(|row| {
-                        row.max_price
-                            .or(row.median)
-                            .or(row.avg_price)
-                            .or(row.wa_price)
-                            .or(row.closed_price)
-                            .or(row.open_price)
-                    })
-                    .reduce(f64::max),
-                fair_value_low: fair_low,
-                fair_value_high: fair_high.or_else(|| {
-                    bucket_rows
-                        .iter()
-                        .filter_map(row_high_anchor)
-                        .reduce(f64::max)
-                }),
-                entry_zone: zone_bands.as_ref().map(|zone| zone.entry_target),
-                exit_zone: zone_bands.as_ref().map(|zone| zone.exit_target),
-                volume,
-            }
-        })
-        .collect()
-}
-
-fn slope_over_hours(points: &[AnalyticsChartPoint], series_key: &str, hours: i64) -> Option<f64> {
-    let latest = points.last()?;
-    let latest_time = parse_timestamp(&latest.bucket_at)?;
-    let cutoff = latest_time - TimeDuration::hours(hours);
-    let start = points
-        .iter()
-        .rev()
-        .find(|point| {
-            parse_timestamp(&point.bucket_at)
-                .map(|value| value <= cutoff)
-                .unwrap_or(false)
-        })
-        .or_else(|| points.first())?;
-
-    let end_value = value_from_series(latest, series_key)?;
-    let start_value = value_from_series(start, series_key)?;
-    if start_value <= 0.0 {
-        return None;
-    }
-
-    Some(((end_value - start_value) / start_value) * 100.0)
-}
-
-fn value_from_series(point: &AnalyticsChartPoint, series_key: &str) -> Option<f64> {
-    match series_key {
-        "lowestSell" => point.lowest_sell,
-        "medianSell" => point.median_sell,
-        "weightedAvg" => point.weighted_avg,
-        _ => None,
-    }
-}
-
-fn build_trend_metric_set(points: &[AnalyticsChartPoint], series_key: &str) -> TrendMetricSet {
-    let slope_1h = slope_over_hours(points, series_key, 1);
-    let slope_3h = slope_over_hours(points, series_key, 3);
-    let slope_6h = slope_over_hours(points, series_key, 6);
-    let latest = points.last();
-    let current_value = latest.and_then(|point| value_from_series(point, series_key));
-    let fair_midpoint =
-        latest.and_then(
-            |point| match (point.fair_value_low, point.fair_value_high) {
-                (Some(low), Some(high)) => Some((low + high) / 2.0),
-                _ => None,
-            },
-        );
-
-    let cross_signal = match (current_value, fair_midpoint) {
-        (Some(current), Some(fair)) if current < fair => "Below fair value".to_string(),
-        (Some(current), Some(fair)) if current > fair => "Above fair value".to_string(),
-        _ => "Near fair value".to_string(),
-    };
-
-    let reversal = match (slope_1h, slope_3h) {
-        (Some(short), Some(medium)) if short > 0.0 && medium < 0.0 => {
-            "Bullish reversal".to_string()
-        }
-        (Some(short), Some(medium)) if short < 0.0 && medium > 0.0 => {
-            "Bearish reversal".to_string()
-        }
-        _ => "No active reversal".to_string(),
-    };
-
-    let mut confirming_signals = Vec::new();
-    if slope_1h.unwrap_or(0.0) > 0.0 {
-        confirming_signals.push("1h slope positive".to_string());
-    }
-    if slope_3h.unwrap_or(0.0) > 0.0 {
-        confirming_signals.push("3h slope positive".to_string());
-    }
-    if slope_6h.unwrap_or(0.0) > 0.0 {
-        confirming_signals.push("6h slope positive".to_string());
-    }
-    if cross_signal == "Below fair value" {
-        confirming_signals.push("Trading below fair midpoint".to_string());
-    }
-
-    let confidence = (confirming_signals.len() as f64 / 4.0).clamp(0.25, 1.0) * 100.0;
-
-    TrendMetricSet {
-        slope_1h,
-        slope_3h,
-        slope_6h,
-        cross_signal,
-        reversal,
-        confidence,
-        confirming_signals,
-    }
-}
-
-fn compute_stability(points: &[AnalyticsChartPoint]) -> (f64, f64, f64) {
-    // Prefer median_sell (live snapshot data), but fall back to closed statistics
-    // price series so stability is meaningful even in the stats-only scanner path
-    // where median_sell is never populated.
-    let values = points
-        .iter()
-        .filter_map(|point| {
-            point
-                .median_sell
-                .or(point.weighted_avg)
-                .or(point.average_price)
-                .or(point.closed_price)
-        })
-        .collect::<Vec<_>>();
-    if values.len() < 2 {
-        return (50.0, 0.0, 50.0);
-    }
-
-    let mut returns = Vec::new();
-    for window in values.windows(2) {
-        if let [previous, current] = window {
-            if *previous > 0.0 {
-                returns.push((current - previous) / previous);
-            }
-        }
-    }
-
-    if returns.is_empty() {
-        return (50.0, 0.0, 50.0);
-    }
-
-    let mean = returns.iter().sum::<f64>() / returns.len() as f64;
-    let variance = returns
-        .iter()
-        .map(|entry| (entry - mean).powi(2))
-        .sum::<f64>()
-        / returns.len() as f64;
-    let volatility = variance.sqrt() * 100.0;
-    let stability = (100.0 - (volatility * 8.0)).clamp(10.0, 100.0);
-    let noise = (100.0 - (volatility * 10.0)).clamp(5.0, 100.0);
-    (stability, volatility, noise)
-}
-
-fn build_entry_exit_zone_overview(
-    snapshot: Option<&MarketSnapshot>,
-    points: &[AnalyticsChartPoint],
-    zone_bands: Option<&ZoneBands>,
-) -> EntryExitZoneOverview {
-    let latest_point = points.last();
-    let fair_value_low = latest_point.and_then(|point| point.fair_value_low);
-    let fair_value_high = latest_point.and_then(|point| point.fair_value_high);
-    let fair_center = latest_point.and_then(|point| {
-        point
-            .weighted_avg
-            .or(point.median_sell)
-            .or(point.average_price)
-            .or(match (point.fair_value_low, point.fair_value_high) {
-                (Some(low), Some(high)) => Some((low + high) * 0.5),
-                _ => None,
-            })
-    });
-    let computed_zone_bands = zone_bands.cloned().or_else(|| {
-        compute_zone_bands(fair_value_low, fair_value_high, fair_value_low, fair_center)
-    });
-    let entry_zone_low = computed_zone_bands.as_ref().map(|zone| zone.entry_low);
-    let entry_zone_high = computed_zone_bands.as_ref().map(|zone| zone.entry_high);
-    let exit_zone_low = computed_zone_bands.as_ref().map(|zone| zone.exit_low);
-    let exit_zone_high = computed_zone_bands.as_ref().map(|zone| zone.exit_high);
-
-    let current_lowest_price = snapshot.and_then(|entry| entry.lowest_sell);
-    let current_median_lowest_price = latest_point
-        .and_then(|point| point.median_sell)
-        .or_else(|| snapshot.and_then(|entry| entry.median_sell));
-    let base_zone_quality = match (
-        current_lowest_price,
-        entry_zone_low,
-        entry_zone_high,
-        exit_zone_low,
-    ) {
-        (Some(current), Some(low), Some(high), _) if current >= low && current <= high => {
-            "Excellent".to_string()
-        }
-        (Some(current), Some(_low), Some(high), _) if current <= high + 2.0 => "Good".to_string(),
-        (Some(current), _, _, Some(exit_low)) if current >= exit_low => "Extended".to_string(),
-        (Some(_), Some(_), Some(_), _) => "Watch".to_string(),
-        _ => "Thin data".to_string(),
-    };
-    let confidence_summary = build_zone_confidence(points, fair_value_low, fair_value_high);
-    let zone_quality = clamp_zone_quality(&base_zone_quality, &confidence_summary);
-    let mut entry_rationale = match (current_lowest_price, entry_zone_low, entry_zone_high) {
-        (Some(current), Some(low), Some(high)) if current >= low && current <= high => {
-            "Current floor is inside the calculated entry band, which supports buying into the market without chasing extremes.".to_string()
-        }
-        (Some(current), Some(_low), Some(high)) if current < high => {
-            "Current floor is approaching the calculated entry band and is close to a favorable reversion level.".to_string()
-        }
-        _ => "Current floor is still above the calculated entry band, so patience is likely better than forcing an entry.".to_string(),
-    };
-    let mut exit_rationale = match (current_median_lowest_price, exit_zone_low, exit_zone_high) {
-        (Some(current), Some(low), Some(high)) if current >= low && current <= high => {
-            "Recent median market price is inside the calculated exit band, which supports taking profit into strength.".to_string()
-        }
-        (Some(current), Some(low), Some(_high)) if current >= low - 2.0 => {
-            "Recent median market price is approaching the calculated exit band, which supports preparing exits rather than chasing more upside.".to_string()
-        }
-        _ => "Recent median market price is still below the calculated exit band, so there is more room before a preferred take-profit area.".to_string(),
-    };
-    if confidence_summary.level != "high" {
-        entry_rationale.push_str(&confidence_suffix(&confidence_summary));
-        exit_rationale.push_str(&confidence_suffix(&confidence_summary));
-    }
-
-    EntryExitZoneOverview {
-        current_lowest_price,
-        current_median_lowest_price,
-        fair_value_low,
-        fair_value_high,
-        entry_zone_low,
-        entry_zone_high,
-        exit_zone_low,
-        exit_zone_high,
-        zone_quality,
-        entry_rationale,
-        exit_rationale,
-        confidence_summary,
-    }
-}
-
-fn build_orderbook_pressure(snapshot: Option<&MarketSnapshot>) -> OrderbookPressureSummary {
-    let confidence_summary = build_pressure_confidence(snapshot);
-    match snapshot {
-        Some(snapshot) => OrderbookPressureSummary {
-            cheapest_sell: snapshot.lowest_sell,
-            highest_buy: snapshot.highest_buy,
-            spread: snapshot.spread,
-            spread_pct: snapshot.spread_pct,
-            entry_depth: snapshot.entry_depth,
-            exit_depth: snapshot.exit_depth,
-            pressure_ratio: snapshot.pressure_ratio,
-            pressure_label: pressure_label(snapshot.pressure_ratio, snapshot.buy_order_count),
-            confidence_summary,
-        },
-        None => OrderbookPressureSummary {
-            cheapest_sell: None,
-            highest_buy: None,
-            spread: None,
-            spread_pct: None,
-            entry_depth: 0.0,
-            exit_depth: 0.0,
-            pressure_ratio: None,
-            pressure_label: "Balanced".to_string(),
-            confidence_summary,
-        },
-    }
-}
-
-/// The checks that used to live only in the frontend's trade posture (`posture.ts`), applied after
-/// the zone/book/confidence decision. Each one stops a trade that loses money even when the price
-/// sits in a good entry zone: a floor that may be manipulated, no edge between the current floor
-/// and the exit zone, or too little trading to get out. Returns the action and, when a veto
-/// changed it, the rationale that says why.
-fn apply_action_vetoes(
-    action: &'static str,
-    manipulation_risk_level: &str,
-    zone_adjusted_edge: Option<f64>,
-    liquidity_score: f64,
-) -> (&'static str, Option<&'static str>) {
-    if manipulation_risk_level == "High" {
-        return ("Caution", Some(VETO_RATIONALE_RISK));
-    }
-    let entering = action == "Buy" || action == "Hold";
-    if entering && zone_adjusted_edge.is_some_and(|edge| edge <= 0.0) {
-        return ("Wait", Some(VETO_RATIONALE_NO_EDGE));
-    }
-    if entering && liquidity_score < ACTION_MIN_LIQUIDITY {
-        return ("Wait", Some(VETO_RATIONALE_THIN));
-    }
-    if action == "Buy" && liquidity_score < ACTION_FULL_LIQUIDITY {
-        return ("Hold", Some(VETO_RATIONALE_THIN));
-    }
-    (action, None)
-}
-
-fn build_action_card(
-    zone_overview: &EntryExitZoneOverview,
-    orderbook_pressure: &OrderbookPressureSummary,
-    trend_breakdown: &TrendQualityBreakdown,
-    liquidity_confidence: &MarketConfidenceSummary,
-    manipulation_confidence: &MarketConfidenceSummary,
-    snapshot: Option<&MarketSnapshot>,
-    manipulation_risk_level: &str,
-    liquidity_score: f64,
-) -> AnalyticsActionCard {
-    let mut aligned_signals = Vec::new();
-    if zone_overview.zone_quality == "Excellent" || zone_overview.zone_quality == "Good" {
-        aligned_signals.push("Entry zone is favorable".to_string());
-    }
-    if orderbook_pressure.pressure_label == "Entry Pressure" {
-        aligned_signals.push("Buy-side depth is stronger than sell-side depth".to_string());
-    }
-    if trend_breakdown
-        .tabs
-        .get("lowestSell")
-        .and_then(|entry| entry.slope_3h)
-        .unwrap_or_default()
-        > 0.0
-    {
-        aligned_signals.push("3h price slope is positive".to_string());
-    }
-    if snapshot.and_then(|entry| entry.spread_pct).unwrap_or(100.0) <= 12.0 {
-        aligned_signals.push("Spread is still tradable".to_string());
-    }
-
-    let base_action = if zone_overview.zone_quality == "Excellent"
-        && orderbook_pressure.pressure_label != "Exit Pressure"
-    {
-        "Buy"
-    } else if zone_overview.zone_quality == "Good"
-        && orderbook_pressure.spread_pct.unwrap_or(100.0) <= 15.0
-    {
-        "Hold"
-    } else if orderbook_pressure.pressure_label == "Exit Pressure" {
-        "Caution"
-    } else {
-        "Wait"
-    };
-    let confidence_summary = combined_confidence(
-        &[
-            &zone_overview.confidence_summary,
-            &orderbook_pressure.confidence_summary,
-            &trend_breakdown.confidence_summary,
-            liquidity_confidence,
-            manipulation_confidence,
-        ],
-        &[],
-    );
-    let confidence_action = match (base_action, confidence_summary.level.as_str()) {
-        ("Buy", "low") => "Wait",
-        ("Buy", "medium") => "Hold",
-        ("Hold", "low") => "Wait",
-        (value, _) => value,
-    };
-    let zone_adjusted_edge = match (
-        zone_overview.exit_zone_low,
-        snapshot.and_then(|entry| entry.lowest_sell),
-    ) {
-        (Some(exit), Some(entry)) => Some(exit - entry),
-        _ => None,
-    };
-    let (action, veto_rationale) = apply_action_vetoes(
-        confidence_action,
-        manipulation_risk_level,
-        zone_adjusted_edge,
-        liquidity_score,
-    );
-
-    let tone = match action {
-        "Buy" => "green",
-        "Hold" => "blue",
-        "Caution" => "red",
-        _ => "amber",
-    }
-    .to_string();
-    let mut rationale = match (veto_rationale, action) {
-        (Some(veto), _) => veto.to_string(),
-        (None, action) => match action {
-        "Buy" => "Current floor is inside a favorable entry zone and the live book is not leaning against the trade.".to_string(),
-        "Hold" => "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup.".to_string(),
-        "Caution" => "Live book pressure is leaning toward exits or the spread is too hostile for a clean entry.".to_string(),
-        _ => "The item needs either a deeper discount, stronger buy support, or a cleaner spread before acting.".to_string(),
-        },
-    };
-    if confidence_summary.level != "high" {
-        rationale.push_str(&confidence_suffix(&confidence_summary));
-    }
-
-    AnalyticsActionCard {
-        suggested_action: action.to_string(),
-        tone,
-        zone_quality: zone_overview.zone_quality.clone(),
-        zone_adjusted_edge,
-        spread: orderbook_pressure.spread,
-        spread_pct: orderbook_pressure.spread_pct,
-        pressure_label: orderbook_pressure.pressure_label.clone(),
-        aligned_signals,
-        rationale,
-        confidence_summary,
-    }
-}
-
-fn round_price_option(value: Option<f64>) -> Option<f64> {
-    value.map(round_platinum)
-}
-
-fn build_confidence_summary(level: &str, mut reasons: Vec<String>) -> MarketConfidenceSummary {
-    let normalized_level = match level {
-        "high" | "medium" | "low" => level,
-        _ => "medium",
-    };
-    reasons.retain(|reason| !reason.trim().is_empty());
-    reasons.truncate(3);
-
-    MarketConfidenceSummary {
-        level: normalized_level.to_string(),
-        label: match normalized_level {
-            "high" => "High confidence".to_string(),
-            "medium" => "Medium confidence".to_string(),
-            _ => "Low confidence".to_string(),
-        },
-        is_degraded: normalized_level != "high" || !reasons.is_empty(),
-        reasons,
-    }
-}
-
-fn confidence_rank(confidence: &MarketConfidenceSummary) -> i32 {
-    match confidence.level.as_str() {
-        "high" => 2,
-        "medium" => 1,
-        _ => 0,
-    }
-}
-
-fn combined_confidence(
-    confidences: &[&MarketConfidenceSummary],
-    extra_reasons: &[&str],
-) -> MarketConfidenceSummary {
-    let lowest_rank = confidences
-        .iter()
-        .map(|confidence| confidence_rank(confidence))
-        .min()
-        .unwrap_or(1);
-    let level = match lowest_rank {
-        2 => "high",
-        1 => "medium",
-        _ => "low",
-    };
-
-    let mut seen = HashSet::new();
-    let mut reasons = Vec::new();
-    for confidence in confidences {
-        for reason in &confidence.reasons {
-            if seen.insert(reason.clone()) {
-                reasons.push(reason.clone());
-            }
-        }
-    }
-    for reason in extra_reasons {
-        if seen.insert((*reason).to_string()) {
-            reasons.push((*reason).to_string());
-        }
-    }
-
-    build_confidence_summary(level, reasons)
-}
-
-fn confidence_suffix(confidence: &MarketConfidenceSummary) -> String {
-    if confidence.reasons.is_empty() {
-        String::new()
-    } else {
-        format!(
-            " Confidence is reduced because {}.",
-            confidence.reasons.join(", ").to_lowercase()
-        )
-    }
-}
-
-fn latest_point_age_hours(points: &[AnalyticsChartPoint]) -> Option<i64> {
-    let latest_bucket = points.last()?;
-    let timestamp = parse_timestamp(&latest_bucket.bucket_at)?;
-    Some((now_utc() - timestamp).whole_hours())
-}
-
-fn build_zone_confidence(
-    points: &[AnalyticsChartPoint],
-    fair_value_low: Option<f64>,
-    fair_value_high: Option<f64>,
-) -> MarketConfidenceSummary {
-    let usable_anchor_points = points
-        .iter()
-        .filter(|point| {
-            point.lowest_sell.is_some()
-                || point.median_sell.is_some()
-                || point.weighted_avg.is_some()
-                || (point.fair_value_low.is_some() && point.fair_value_high.is_some())
-        })
-        .count();
-    let age_hours = latest_point_age_hours(points);
-    let band_width = match (fair_value_low, fair_value_high) {
-        (Some(low), Some(high)) => Some((high - low).abs()),
-        _ => None,
-    };
-
-    let mut reasons = Vec::new();
-    let mut level = "high";
-
-    if usable_anchor_points < 6 {
-        reasons.push("Thin history".to_string());
-        level = "low";
-    } else if usable_anchor_points < 12 {
-        reasons.push("Sparse anchors".to_string());
-        level = "medium";
-    }
-
-    if age_hours.unwrap_or(999) > 72 {
-        reasons.push("Stale stats".to_string());
-        level = "low";
-    } else if age_hours.unwrap_or(999) > 24 && level == "high" {
-        reasons.push("Aging stats".to_string());
-        level = "medium";
-    }
-
-    if band_width.unwrap_or_default() < 4.0 && level == "high" {
-        reasons.push("Compressed range".to_string());
-        level = "medium";
-    }
-
-    build_confidence_summary(level, reasons)
-}
-
-fn clamp_zone_quality(base_quality: &str, confidence: &MarketConfidenceSummary) -> String {
-    match (base_quality, confidence.level.as_str()) {
-        ("Excellent", "high") => "Excellent".to_string(),
-        ("Excellent", "medium") => "Good".to_string(),
-        ("Excellent", _) => "Watch".to_string(),
-        ("Good", "low") => "Watch".to_string(),
-        (quality, _) => quality.to_string(),
-    }
-}
-
-fn build_pressure_confidence(snapshot: Option<&MarketSnapshot>) -> MarketConfidenceSummary {
-    match snapshot {
-        Some(snapshot) => {
-            let mut reasons = Vec::new();
-            let mut level = "high";
-            if snapshot.sell_order_count < 6 || snapshot.buy_order_count < 3 {
-                reasons.push("Thin live book".to_string());
-                level = "medium";
-            }
-            if snapshot.highest_buy.is_none() || snapshot.lowest_sell.is_none() {
-                reasons.push("Missing side depth".to_string());
-                level = "low";
-            }
-            build_confidence_summary(level, reasons)
-        }
-        None => build_confidence_summary("low", vec!["No live orderbook".to_string()]),
-    }
-}
-
-fn build_liquidity_confidence(
-    snapshot: &MarketSnapshot,
-    recent_snapshots: &[MarketSnapshot],
-) -> MarketConfidenceSummary {
-    let mut reasons = Vec::new();
-    let mut level = "high";
-
-    if recent_snapshots.len() < 4 {
-        reasons.push("Sparse tape".to_string());
-        level = "low";
-    } else if recent_snapshots.len() < 8 {
-        reasons.push("Shallow tape".to_string());
-        level = "medium";
-    }
-
-    let latest_snapshot_age = recent_snapshots
-        .last()
-        .and_then(|entry| parse_timestamp(&entry.captured_at))
-        .map(|timestamp| (now_utc() - timestamp).whole_hours())
-        .unwrap_or(999);
-    if latest_snapshot_age > 24 {
-        reasons.push("Stale tape".to_string());
-        level = "low";
-    } else if latest_snapshot_age > 6 && level == "high" {
-        reasons.push("Aging tape".to_string());
-        level = "medium";
-    }
-
-    if snapshot.sell_order_count < 6 || snapshot.buy_order_count < 3 {
-        reasons.push("Thin live depth".to_string());
-        if level == "high" {
-            level = "medium";
-        }
-    }
-
-    build_confidence_summary(level, reasons)
-}
-
-fn build_trend_confidence(
-    points: &[AnalyticsChartPoint],
-    selected_metric: Option<&TrendMetricSet>,
-) -> MarketConfidenceSummary {
-    let usable_points = points
-        .iter()
-        .filter(|point| {
-            point.lowest_sell.is_some()
-                || point.median_sell.is_some()
-                || point.weighted_avg.is_some()
-        })
-        .count();
-    let latest_age = latest_point_age_hours(points).unwrap_or(999);
-    let confidence_pct = selected_metric.map(|entry| entry.confidence).unwrap_or(0.0);
-    let flat_signal = selected_metric
-        .map(|entry| {
-            entry.slope_1h.unwrap_or_default().abs() < 0.05
-                && entry.slope_3h.unwrap_or_default().abs() < 0.08
-                && entry.slope_6h.unwrap_or_default().abs() < 0.10
-        })
-        .unwrap_or(true);
-
-    let mut reasons = Vec::new();
-    let mut level = "high";
-    if usable_points < 8 {
-        reasons.push("Thin history".to_string());
-        level = "low";
-    } else if usable_points < 16 {
-        reasons.push("Sparse hourly points".to_string());
-        level = "medium";
-    }
-
-    if latest_age > 12 {
-        reasons.push("Stale hourly data".to_string());
-        level = "low";
-    }
-
-    if flat_signal && confidence_pct < 60.0 && level == "high" {
-        reasons.push("Flat tape".to_string());
-        level = "medium";
-    }
-
-    build_confidence_summary(level, reasons)
-}
-
-fn build_manipulation_confidence(recent_snapshots: &[MarketSnapshot]) -> MarketConfidenceSummary {
-    let mut reasons = Vec::new();
-    let mut level = "high";
-
-    if recent_snapshots.len() < 4 {
-        reasons.push("Sparse tape".to_string());
-        level = "low";
-    } else if recent_snapshots.len() < 8 {
-        reasons.push("Limited tape".to_string());
-        level = "medium";
-    }
-
-    let latest_snapshot_age = recent_snapshots
-        .last()
-        .and_then(|entry| parse_timestamp(&entry.captured_at))
-        .map(|timestamp| (now_utc() - timestamp).whole_hours())
-        .unwrap_or(999);
-    if latest_snapshot_age > 24 {
-        reasons.push("Stale tape".to_string());
-        level = "low";
-    }
-
-    build_confidence_summary(level, reasons)
-}
-
-fn thin_market_active(snapshot: &MarketSnapshot) -> bool {
-    snapshot.sell_order_count < 6 || snapshot.unique_sell_users < 4 || snapshot.buy_order_count < 3
-}
-
-fn liquidity_withdrawal_active(snapshots: &[MarketSnapshot]) -> bool {
-    if snapshots.len() < 6 {
-        return false;
-    }
-
-    let split_index = snapshots.len() / 2;
-    if split_index == 0 || split_index >= snapshots.len() {
-        return false;
-    }
-
-    let previous_avg = snapshots[..split_index]
-        .iter()
-        .map(|entry| entry.buy_quantity as f64)
-        .sum::<f64>()
-        / split_index as f64;
-    let recent_avg = snapshots[split_index..]
-        .iter()
-        .map(|entry| entry.buy_quantity as f64)
-        .sum::<f64>()
-        / (snapshots.len() - split_index) as f64;
-    let floor_start = snapshots[split_index - 1].lowest_sell.unwrap_or(0.0);
-    let floor_end = snapshots
-        .last()
-        .and_then(|entry| entry.lowest_sell)
-        .unwrap_or(0.0);
-
-    previous_avg > 0.0
-        && recent_avg <= previous_avg * 0.65
-        && (floor_end - floor_start).abs() <= 2.0
-}
-
-fn volatile_undercut_active(snapshots: &[MarketSnapshot]) -> bool {
-    if snapshots.len() < 6 {
-        return false;
-    }
-
-    let mut direction_changes = 0;
-    let mut previous_direction = 0_i8;
-    for window in snapshots.windows(2) {
-        if let [previous, current] = window {
-            if let (Some(previous_floor), Some(current_floor)) =
-                (previous.lowest_sell, current.lowest_sell)
-            {
-                let direction = match current_floor.partial_cmp(&previous_floor) {
-                    Some(Ordering::Less) => -1,
-                    Some(Ordering::Greater) => 1,
-                    _ => 0,
-                };
-                if direction != 0 && previous_direction != 0 && direction != previous_direction {
-                    direction_changes += 1;
-                }
-                if direction != 0 {
-                    previous_direction = direction;
-                }
-            }
-        }
-    }
-
-    direction_changes >= 3 || undercut_velocity_per_hour(snapshots).unwrap_or(0.0) >= 0.45
-}
-
-fn unstable_buy_pressure_active(snapshots: &[MarketSnapshot]) -> bool {
-    if snapshots.len() < 6 {
-        return false;
-    }
-    // Don't fire on items with near-zero buy activity — a pressure_ratio that
-    // bounces between 0.0 and 0.1 on a 1-buy-order market is noise, not instability.
-    let avg_buy_orders = snapshots.iter().map(|s| s.buy_order_count as f64).sum::<f64>()
-        / snapshots.len() as f64;
-    if avg_buy_orders < 3.0 {
-        return false;
-    }
-
-    snapshot_std_dev(
-        &snapshots
-            .iter()
-            .filter_map(|entry| entry.pressure_ratio)
-            .collect::<Vec<_>>(),
-    )
-    .unwrap_or(0.0)
-        >= 0.35
-}
-
-fn append_persistence_detail(base: &str, streak: usize) -> String {
-    if streak >= 6 {
-        format!("{base} This has stayed active across the latest {streak} snapshots.")
-    } else if streak >= 3 {
-        format!("{base} This has persisted across the latest {streak} snapshots.")
-    } else {
-        base.to_string()
-    }
-}
-
-fn latest_signal_streak<F>(
-    snapshots: &[MarketSnapshot],
-    minimum_window: usize,
-    mut is_active: F,
-) -> usize
-where
-    F: FnMut(&[MarketSnapshot]) -> bool,
-{
-    if snapshots.len() < minimum_window {
-        return 0;
-    }
-
-    let mut streak = 0;
-    for end in (minimum_window..=snapshots.len()).rev() {
-        if is_active(&snapshots[..end]) {
-            streak += 1;
-        } else {
-            break;
-        }
-    }
-
-    streak
-}
-
-fn build_time_of_day_confidence(
-    bucket_count: usize,
-    sample_count: usize,
-) -> MarketConfidenceSummary {
-    let mut reasons = Vec::new();
-    let mut level = "high";
-    if sample_count < 8 || bucket_count < 4 {
-        reasons.push("Sparse tape".to_string());
-        level = "low";
-    } else if sample_count < 16 || bucket_count < 8 {
-        reasons.push("Partial tape".to_string());
-        level = "medium";
-    }
-
-    build_confidence_summary(level, reasons)
-}
-
-fn build_supply_confidence(
-    mode: &str,
-    components: &[SetComponentAnalysisEntry],
-    drop_sources: &[DropSourceEntry],
-) -> MarketConfidenceSummary {
-    match mode {
-        "set-components" => {
-            let mut reasons = Vec::new();
-            let level = if components.len() >= 2 {
-                "high"
-            } else {
-                reasons.push("Partial set data".to_string());
-                "medium"
-            };
-            build_confidence_summary(level, reasons)
-        }
-        "drop-sources" => {
-            if drop_sources.is_empty() {
-                return build_confidence_summary("low", vec!["No drop data".to_string()]);
-            }
-            let has_exact_chance = drop_sources
-                .iter()
-                .any(|entry| entry.chance.unwrap_or(0.0) > 0.0);
-            build_confidence_summary(
-                if has_exact_chance { "high" } else { "medium" },
-                if has_exact_chance {
-                    Vec::new()
-                } else {
-                    vec!["Weak drop data".to_string()]
-                },
-            )
-        }
-        _ => build_confidence_summary("low", vec!["No source data".to_string()]),
-    }
-}
-
-/// Linearly interpolates x against a sorted list of (input, output) anchor pairs.
-/// Values outside the range are clamped to the first/last anchor.
-fn piecewise_lerp(x: f64, anchors: &[(f64, f64)]) -> f64 {
-    if anchors.is_empty() {
-        return 0.0;
-    }
-    if x <= anchors[0].0 {
-        return anchors[0].1;
-    }
-    if x >= anchors[anchors.len() - 1].0 {
-        return anchors[anchors.len() - 1].1;
-    }
-    for window in anchors.windows(2) {
-        let (x0, y0) = window[0];
-        let (x1, y1) = window[1];
-        if x <= x1 {
-            return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
-        }
-    }
-    anchors[anchors.len() - 1].1
-}
-
-fn liquidity_score_percent(snapshot: &MarketSnapshot) -> f64 {
-    let demand_ratio = compute_pressure_ratio(
-        snapshot.buy_quantity,
-        snapshot.sell_quantity,
-        snapshot.buy_order_count,
-        snapshot.sell_order_count,
-    )
-    .unwrap_or(0.0);
-    // Smoothly interpolate between the same anchor points as before, removing
-    // the cliff effects that caused 25-point jumps at arbitrary threshold values.
-    let demand_balance = piecewise_lerp(
-        demand_ratio,
-        &[(0.60, 20.0), (0.85, 40.0), (1.10, 60.0), (1.35, 80.0), (1.60, 100.0)],
-    );
-
-    // Use near_floor_seller_count as the primary competition pressure signal,
-    // blended with a quantity factor to preserve the multi-dimensional intent.
-    let competition_index = snapshot.near_floor_seller_count as f64 * 0.65
-        + (snapshot.near_floor_quantity as f64 / 4.0) * 0.35;
-    let low_price_competition = piecewise_lerp(
-        competition_index,
-        &[(2.0, 100.0), (5.0, 80.0), (9.5, 60.0), (16.0, 40.0), (24.0, 20.0)],
-    );
-
-    // Cap raw sell/buy quantity at 10x their respective order counts before weighting.
-    // Without this, a single wall listing (e.g. one order with 9000 units) inflates
-    // the activity index to the maximum tier, falsely implying deep liquid market depth.
-    let capped_sell_qty =
-        (snapshot.sell_quantity as f64).min(snapshot.sell_order_count as f64 * 10.0);
-    let capped_buy_qty = (snapshot.buy_quantity as f64).min(snapshot.buy_order_count as f64 * 10.0);
-    let activity_index = (snapshot.sell_order_count + snapshot.buy_order_count) as f64 * 0.35
-        + (capped_sell_qty + capped_buy_qty) * 0.45
-        + (snapshot.unique_sell_users + snapshot.unique_buy_users) as f64 * 0.20;
-    let market_depth = piecewise_lerp(
-        activity_index,
-        &[(20.0, 20.0), (45.0, 40.0), (80.0, 60.0), (120.0, 80.0), (160.0, 100.0)],
-    );
-
-    let spread_tightness = match snapshot.spread_pct {
-        Some(value) => piecewise_lerp(
-            value,
-            &[(2.0, 100.0), (5.0, 80.0), (10.0, 60.0), (20.0, 40.0), (35.0, 20.0)],
-        ),
-        None => 20.0,
-    };
-
-    let score: f64 = demand_balance * 0.40
-        + low_price_competition * 0.25
-        + market_depth * 0.20
-        + spread_tightness * 0.15;
-
-    score.clamp(0.0, 100.0)
-}
-
-fn liquidity_label(score: f64) -> String {
-    if score >= 75.0 {
-        "Deep".to_string()
-    } else if score >= 55.0 {
-        "Tradable".to_string()
-    } else if score >= 35.0 {
-        "Thin".to_string()
-    } else {
-        "Fragile".to_string()
-    }
-}
-
-fn weighted_sell_percentile_price(
-    sell_orders: &[WfmDetailedOrder],
-    percentile: f64,
-) -> Option<f64> {
-    if sell_orders.is_empty() {
-        return None;
-    }
-
-    // Cap per-order quantity at SELL_ORDER_WALL_QTY_CAP before applying sqrt weight.
-    // This prevents a single bot listing (e.g. 9000 units) from dominating
-    // the weighted percentile and artificially lowering the computed exit price.
-    let mut ladder = sell_orders
-        .iter()
-        .map(|order| {
-            let capped_qty = order.quantity.max(1).min(SELL_ORDER_WALL_QTY_CAP);
-            (order.platinum, (capped_qty as f64).sqrt())
-        })
-        .collect::<Vec<_>>();
-    ladder.sort_by(|left, right| left.0.total_cmp(&right.0));
-
-    let prices = ladder.iter().map(|entry| entry.0).collect::<Vec<_>>();
-    let median = median_price(&prices)?;
-    let max_allowed = median + median.max(10.0) * 0.35;
-    ladder.retain(|entry| entry.0 <= max_allowed);
-    if ladder.is_empty() {
-        return Some(median);
-    }
-
-    let total_weight = ladder.iter().map(|entry| entry.1).sum::<f64>();
-    let target_weight = total_weight * (percentile / 100.0);
-    let mut running_weight = 0.0;
-    for &(price, weight) in &ladder {
-        running_weight += weight;
-        if running_weight >= target_weight {
-            return Some(price);
-        }
-    }
-
-    // Fallback: use the highest price that survived the outlier filter, not the
-    // pre-filter list which can contain wall prices the filter was meant to exclude.
-    ladder.last().map(|&(price, _)| price)
-}
-
-fn recommended_exit_price(
-    entry_price: Option<f64>,
-    sell_orders: &[WfmDetailedOrder],
-    snapshot: &MarketSnapshot,
-    stats_rows: &[InternalStatsRow],
-    zone_overview: &EntryExitZoneOverview,
-) -> Option<f64> {
-    build_shared_exit_pricing(
-        entry_price,
-        stats_rows,
-        None,
-        Some(zone_overview),
-        Some(snapshot),
-        sell_orders,
-    )
-    .recommended_exit_price
-}
-
-fn efficiency_score_percent(
-    entry_price: Option<f64>,
-    exit_price: Option<f64>,
-    liquidity_score: f64,
-    efficiency_penalty_pct: i64,
-) -> Option<f64> {
-    let entry = entry_price?;
-    let exit = exit_price?;
-    if entry <= 0.0 {
-        return None;
-    }
-
-    let profit_percent = ((exit - entry) / entry).max(0.0);
-    let profit_normalization = (profit_percent / 0.25).clamp(0.0, 1.0);
-    let market_quality = (liquidity_score / 100.0).clamp(0.0, 1.0);
-    // Profit is 65%, liquidity is 35% — one path each, no double-counting.
-    // The previous formula had liquidity in both base_score and a multiplier,
-    // making it the dominant factor regardless of the stated weights.
-    let base_score = (0.65 * profit_normalization) + (0.35 * market_quality);
-    let risk_penalty = (100 - efficiency_penalty_pct).max(0) as f64 / 100.0;
-
-    Some((100.0 * base_score * risk_penalty).clamp(0.0, 100.0))
-}
-
-fn efficiency_label(score: Option<f64>) -> String {
-    match score {
-        Some(value) if value >= 75.0 => "Plat Machine".to_string(),
-        Some(value) if value >= 50.0 => "Balanced".to_string(),
-        Some(value) if value >= 25.0 => "Slow Burn".to_string(),
-        Some(_) => "Capital Trap".to_string(),
-        None => "Pending".to_string(),
-    }
-}
-
 fn recent_snapshots(
     connection: &Connection,
     item_key: &str,
@@ -5968,452 +2092,22 @@ fn recent_snapshots(
     Ok(snapshots)
 }
 
-fn undercut_velocity_per_hour(snapshots: &[MarketSnapshot]) -> Option<f64> {
-    if snapshots.len() < 2 {
-        return None;
-    }
-
-    let mut undercut_steps = 0.0;
-    let first_time = parse_timestamp(&snapshots.first()?.captured_at)?;
-    let last_time = parse_timestamp(&snapshots.last()?.captured_at)?;
-    let hours = ((last_time - first_time).whole_minutes().max(1) as f64) / 60.0;
-
-    for window in snapshots.windows(2) {
-        if let [previous, current] = window {
-            if let (Some(previous_floor), Some(current_floor)) =
-                (previous.lowest_sell, current.lowest_sell)
-            {
-                if current_floor < previous_floor {
-                    undercut_steps += 1.0;
-                }
-            }
-        }
-    }
-
-    Some(undercut_steps / hours.max(1.0))
-}
-
-fn snapshot_std_dev(values: &[f64]) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-    let mean = values.iter().sum::<f64>() / values.len() as f64;
-    let variance = values
-        .iter()
-        .map(|entry| (entry - mean).powi(2))
-        .sum::<f64>()
-        / values.len() as f64;
-    Some(variance.sqrt())
-}
-
-fn build_manipulation_risk(
-    snapshot: &MarketSnapshot,
-    recent_snapshots: &[MarketSnapshot],
-) -> ManipulationRiskSummary {
-    let confidence_summary = build_manipulation_confidence(recent_snapshots);
-    let mut snapshots = recent_snapshots.to_vec();
-    match snapshots.last() {
-        Some(last) if last.captured_at == snapshot.captured_at => {
-            if let Some(last_mut) = snapshots.last_mut() {
-                *last_mut = snapshot.clone();
-            }
-        }
-        _ => snapshots.push(snapshot.clone()),
-    }
-
-    let allow_pattern_signals = confidence_summary.level != "low" && snapshots.len() >= 6;
-    // Require at least 8 sell orders before firing the price-wall signal.
-    // On thin books (3–4 sellers) a single concentrated listing is normal,
-    // not a manipulation pattern, so gating avoids systematic false positives.
-    let price_wall_active = snapshot.sell_order_count >= 8
-        && snapshot
-            .depth_levels
-            .iter()
-            .filter(|level| level.side == "sell")
-            .map(|level| level.quantity as f64 / snapshot.sell_quantity.max(1) as f64)
-            .reduce(f64::max)
-            .unwrap_or(0.0)
-            >= 0.40;
-    let liquidity_withdrawal_signal =
-        allow_pattern_signals && liquidity_withdrawal_active(&snapshots);
-    let volatile_undercut_signal = allow_pattern_signals && volatile_undercut_active(&snapshots);
-    let unstable_buy_pressure_signal =
-        allow_pattern_signals && unstable_buy_pressure_active(&snapshots);
-    let thin_market_signal = thin_market_active(snapshot);
-
-    let price_wall_streak = if price_wall_active { 1 } else { 0 };
-    let thin_market_streak = latest_signal_streak(&snapshots, 1, |window| {
-        window.last().map(thin_market_active).unwrap_or(false)
-    });
-    let liquidity_withdrawal_streak =
-        latest_signal_streak(&snapshots, 6, liquidity_withdrawal_active);
-    let volatile_undercut_streak = latest_signal_streak(&snapshots, 6, volatile_undercut_active);
-    let unstable_buy_pressure_streak =
-        latest_signal_streak(&snapshots, 6, unstable_buy_pressure_active);
-
-    let signals = vec![
-        ManipulationSignalState {
-            key: "price_wall".to_string(),
-            label: "Price Wall".to_string(),
-            active: price_wall_active,
-            detail: if price_wall_active {
-                append_persistence_detail(
-                    "A single sell level is carrying an outsized share of visible supply.",
-                    price_wall_streak,
-                )
-            } else {
-                "Visible sell supply is not concentrated at one price wall.".to_string()
-            },
-        },
-        ManipulationSignalState {
-            key: "liquidity_withdrawal".to_string(),
-            label: "Liquidity Withdrawal".to_string(),
-            active: liquidity_withdrawal_signal,
-            detail: if liquidity_withdrawal_signal {
-                append_persistence_detail(
-                    "Buy-side quantity has fallen materially without the floor repricing down.",
-                    liquidity_withdrawal_streak,
-                )
-            } else {
-                "Buy-side liquidity is not showing a sharp withdrawal pattern.".to_string()
-            },
-        },
-        ManipulationSignalState {
-            key: "volatile_undercut_cycling".to_string(),
-            label: "Volatile Undercut Cycling".to_string(),
-            active: volatile_undercut_signal,
-            detail: if volatile_undercut_signal {
-                append_persistence_detail(
-                    "Recent floor changes are cycling fast enough to suggest unstable queue behavior.",
-                    volatile_undercut_streak,
-                )
-            } else {
-                "Recent floor changes are not cycling aggressively.".to_string()
-            },
-        },
-        ManipulationSignalState {
-            key: "unstable_buy_pressure".to_string(),
-            label: "Unstable Buy Pressure".to_string(),
-            active: unstable_buy_pressure_signal,
-            detail: if unstable_buy_pressure_signal {
-                append_persistence_detail(
-                    "Pressure ratio is moving around too aggressively across recent snapshots.",
-                    unstable_buy_pressure_streak,
-                )
-            } else {
-                "Buy pressure has been comparatively stable across recent snapshots.".to_string()
-            },
-        },
-        ManipulationSignalState {
-            key: "thin_market".to_string(),
-            label: "Thin Market".to_string(),
-            active: thin_market_signal,
-            detail: if thin_market_signal {
-                append_persistence_detail(
-                    "Visible supply and demand are both too light for stable execution.",
-                    thin_market_streak,
-                )
-            } else {
-                "The live book is deep enough to avoid the thinnest-market warning.".to_string()
-            },
-        },
-    ];
-
-    let active_signals = signals.iter().filter(|signal| signal.active).count();
-    let max_signal_streak = [
-        price_wall_streak,
-        liquidity_withdrawal_streak,
-        volatile_undercut_streak,
-        unstable_buy_pressure_streak,
-        thin_market_streak,
-    ]
-    .into_iter()
-    .max()
-    .unwrap_or(0);
-    let risk_level = if active_signals >= 3 || max_signal_streak >= 6 {
-        "High"
-    } else if active_signals >= 2 || max_signal_streak >= 3 {
-        "Moderate"
-    } else {
-        "Low"
-    };
-    let efficiency_penalty_pct = match risk_level {
-        "High" => 45,
-        "Moderate" => 20,
-        _ => 0,
-    };
-
-    ManipulationRiskSummary {
-        risk_level: risk_level.to_string(),
-        active_signals,
-        efficiency_penalty_pct,
-        signals,
-        confidence_summary,
-    }
-}
-
 fn build_time_of_day_liquidity(
     connection: &Connection,
     item_key: &str,
     variant_key: &str,
     seller_mode: &str,
+    now: OffsetDateTime,
 ) -> Result<TimeOfDayLiquiditySummary> {
-    let cutoff = format_timestamp(now_utc() - TimeDuration::days(30))?;
-    let mut statement = connection.prepare(
-        "SELECT
-           captured_at,
-           lowest_sell,
-           median_sell,
-           highest_buy,
-           spread,
-           spread_pct,
-           sell_order_count,
-           sell_quantity,
-           buy_order_count,
-           buy_quantity,
-           near_floor_seller_count,
-           near_floor_quantity,
-           unique_sell_users,
-           unique_buy_users,
-           pressure_ratio,
-           entry_depth,
-           exit_depth
-         FROM orderbook_snapshots
-         WHERE item_key = ?1
-           AND variant_key = ?2
-           AND seller_mode = ?3
-         AND captured_at >= ?4
-         ORDER BY captured_at ASC",
+    let snapshots = load_snapshots_since(
+        connection,
+        item_key,
+        variant_key,
+        seller_mode,
+        now - TimeDuration::days(TIME_OF_DAY_DAYS),
     )?;
-    let rows = statement.query_map(params![item_key, variant_key, seller_mode, cutoff], |row| {
-        Ok(MarketSnapshot {
-            captured_at: row.get(0)?,
-            lowest_sell: row.get(1)?,
-            median_sell: row.get(2)?,
-            highest_buy: row.get(3)?,
-            spread: row.get(4)?,
-            spread_pct: row.get(5)?,
-            sell_order_count: row.get(6)?,
-            sell_quantity: row.get(7)?,
-            buy_order_count: row.get(8)?,
-            buy_quantity: row.get(9)?,
-            near_floor_seller_count: row.get(10)?,
-            near_floor_quantity: row.get(11)?,
-            unique_sell_users: row.get(12)?,
-            unique_buy_users: row.get(13)?,
-            pressure_ratio: row.get(14)?,
-            entry_depth: row.get(15)?,
-            exit_depth: row.get(16)?,
-            depth_levels: Vec::new(),
-        })
-    })?;
-
-    #[derive(Default)]
-    struct TimeOfDayAccumulator {
-        liquidity_sum: f64,
-        visible_quantity_sum: f64,
-        sell_order_sum: f64,
-        spread_sum: f64,
-        spread_count: usize,
-        volume_sum: f64,
-        volume_sample_count: usize,
-        sample_count: usize,
-    }
-
-    // Key by (weekday, UTC hour) → 7×24, then fold pairs of hours into the 7×12 grid below.
-    // weekday: 0 = Monday … 6 = Sunday.
-    let mut per_hour = BTreeMap::<(i64, i64), TimeOfDayAccumulator>::new();
-    for row in rows {
-        let snapshot = row?;
-        let Some(timestamp) = parse_timestamp(&snapshot.captured_at) else {
-            continue;
-        };
-        let weekday = timestamp.weekday().number_days_from_monday() as i64;
-        let entry = per_hour.entry((weekday, timestamp.hour() as i64)).or_default();
-        entry.sample_count += 1;
-        entry.liquidity_sum += liquidity_score_percent(&snapshot);
-        entry.visible_quantity_sum += (snapshot.sell_quantity + snapshot.buy_quantity) as f64;
-        entry.sell_order_sum += snapshot.sell_order_count as f64;
-        if let Some(spread_pct) = snapshot.spread_pct {
-            entry.spread_sum += spread_pct;
-            entry.spread_count += 1;
-        }
-    }
-
-    // Closed trades per hour, from the kept hourly history (four weeks), not just the latest
-    // 48-hour statistics window.
-    for row in crate::hourly_trade_history::load(connection, item_key, variant_key, now_utc())? {
-        let weekday = row.bucket_at.weekday().number_days_from_monday() as i64;
-        let entry = per_hour.entry((weekday, row.bucket_at.hour() as i64)).or_default();
-        entry.volume_sum += row.volume.max(0.0);
-        entry.volume_sample_count += 1;
-    }
-
-    let mut hour_of_week = Vec::with_capacity(168);
-    let mut per_cell = BTreeMap::<(i64, i64), TimeOfDayAccumulator>::new();
-    for weekday in 0_i64..7 {
-        for hour in 0_i64..24 {
-            let entry = per_hour.remove(&(weekday, hour)).unwrap_or_default();
-            hour_of_week.push(HourOfWeekCell {
-                weekday,
-                hour,
-                avg_liquidity_score: if entry.sample_count > 0 {
-                    entry.liquidity_sum / entry.sample_count as f64
-                } else {
-                    0.0
-                },
-                liquidity_samples: entry.sample_count,
-                avg_hourly_volume: if entry.volume_sample_count > 0 {
-                    entry.volume_sum / entry.volume_sample_count as f64
-                } else {
-                    0.0
-                },
-                volume_samples: entry.volume_sample_count,
-            });
-            let block = per_cell.entry((weekday, hour / 2)).or_default();
-            block.liquidity_sum += entry.liquidity_sum;
-            block.visible_quantity_sum += entry.visible_quantity_sum;
-            block.sell_order_sum += entry.sell_order_sum;
-            block.spread_sum += entry.spread_sum;
-            block.spread_count += entry.spread_count;
-            block.volume_sum += entry.volume_sum;
-            block.volume_sample_count += entry.volume_sample_count;
-            block.sample_count += entry.sample_count;
-        }
-    }
-
-    let total_sample_count = per_cell
-        .values()
-        .map(|entry| entry.sample_count)
-        .sum::<usize>();
-    let populated_bucket_count = per_cell
-        .values()
-        .filter(|entry| entry.sample_count > 0 || entry.volume_sample_count > 0)
-        .count();
-
-    let mut raw_buckets = Vec::with_capacity(84);
-    for weekday in 0_i64..7 {
-        for bucket_index in 0_i64..12 {
-            let entry = per_cell.remove(&(weekday, bucket_index)).unwrap_or_default();
-            let avg_liquidity_score = if entry.sample_count > 0 {
-                entry.liquidity_sum / entry.sample_count as f64
-            } else {
-                0.0
-            };
-            let avg_visible_quantity = if entry.sample_count > 0 {
-                entry.visible_quantity_sum / entry.sample_count as f64
-            } else {
-                0.0
-            };
-            let avg_sell_orders = if entry.sample_count > 0 {
-                entry.sell_order_sum / entry.sample_count as f64
-            } else {
-                0.0
-            };
-            let avg_hourly_volume = if entry.volume_sample_count > 0 {
-                entry.volume_sum / entry.volume_sample_count as f64
-            } else {
-                0.0
-            };
-            let start_hour = bucket_index * 2;
-            let end_hour = (start_hour + 2) % 24;
-
-            raw_buckets.push(TimeOfDayLiquidityBucket {
-                weekday,
-                bucket_index,
-                hour: start_hour,
-                label: format!("{start_hour:02}–{end_hour:02}"),
-                avg_visible_quantity,
-                avg_sell_orders,
-                avg_spread_pct: if entry.spread_count > 0 {
-                    Some(entry.spread_sum / entry.spread_count as f64)
-                } else {
-                    None
-                },
-                avg_liquidity_score,
-                avg_hourly_volume,
-                sample_count: entry.sample_count.max(entry.volume_sample_count),
-                normalized_liquidity: 0.0,
-                normalized_volume: 0.0,
-                heat_score: 0.0,
-            });
-        }
-    }
-
-    let max_liquidity = raw_buckets
-        .iter()
-        .map(|bucket| bucket.avg_liquidity_score)
-        .reduce(f64::max)
-        .unwrap_or(0.0)
-        .max(0.0);
-    let max_volume = raw_buckets
-        .iter()
-        .map(|bucket| bucket.avg_hourly_volume)
-        .reduce(f64::max)
-        .unwrap_or(0.0)
-        .max(0.0);
-
-    let mut strongest_raw_score = 0.0_f64;
-    for bucket in &mut raw_buckets {
-        bucket.normalized_liquidity = if max_liquidity > 0.0 {
-            (bucket.avg_liquidity_score / max_liquidity).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        bucket.normalized_volume = if max_volume > 0.0 {
-            (bucket.avg_hourly_volume / max_volume).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let raw_score = (bucket.normalized_liquidity * 0.65) + (bucket.normalized_volume * 0.35);
-        strongest_raw_score = strongest_raw_score.max(raw_score);
-        bucket.heat_score = raw_score;
-    }
-
-    for bucket in &mut raw_buckets {
-        bucket.heat_score = if strongest_raw_score > 0.0 {
-            (bucket.heat_score / strongest_raw_score).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-    }
-
-    let strongest_window_label = raw_buckets
-        .iter()
-        .max_by(|left, right| left.heat_score.total_cmp(&right.heat_score))
-        .map(|bucket| bucket.label.clone());
-    let weakest_window_label = raw_buckets
-        .iter()
-        .min_by(|left, right| left.heat_score.total_cmp(&right.heat_score))
-        .map(|bucket| bucket.label.clone());
-
-    // Best 2-hour windows for today's weekday (highest heat first), used by the summary.
-    let today_weekday = now_utc().weekday().number_days_from_monday() as i64;
-    let mut today_cells = raw_buckets
-        .iter()
-        .filter(|bucket| bucket.weekday == today_weekday && bucket.heat_score > 0.0)
-        .collect::<Vec<_>>();
-    today_cells.sort_by(|left, right| right.heat_score.total_cmp(&left.heat_score));
-    let today_best_labels = today_cells
-        .iter()
-        .take(3)
-        .map(|bucket| bucket.label.clone())
-        .collect::<Vec<_>>();
-
-    let current_hour_label = format!("{:02}:00", now_utc().hour());
-    let confidence_summary =
-        build_time_of_day_confidence(populated_bucket_count, total_sample_count);
-
-    Ok(TimeOfDayLiquiditySummary {
-        current_hour_label,
-        strongest_window_label,
-        weakest_window_label,
-        today_weekday,
-        today_best_labels,
-        buckets: raw_buckets,
-        hour_of_week,
-        confidence_summary,
-    })
+    let hourly_trades = crate::hourly_trade_history::load(connection, item_key, variant_key, now)?;
+    time_of_day_liquidity(&snapshots, &hourly_trades, now)
 }
 
 fn compress_rank_stat_line(start: &str, end: &str) -> String {
@@ -6934,24 +2628,6 @@ fn list_relic_roots_from_catalog(connection: &Connection) -> Result<Vec<RelicRoo
 
     rows.collect::<std::result::Result<Vec<_>, _>>()
         .map_err(Into::into)
-}
-
-fn relic_refinement_label(refinement_key: &str) -> &'static str {
-    match refinement_key {
-        RELIC_REFINEMENT_EXCEPTIONAL => "Exceptional",
-        RELIC_REFINEMENT_FLAWLESS => "Flawless",
-        RELIC_REFINEMENT_RADIANT => "Radiant",
-        _ => "Intact",
-    }
-}
-
-fn all_relic_refinement_keys() -> [&'static str; 4] {
-    [
-        RELIC_REFINEMENT_INTACT,
-        RELIC_REFINEMENT_EXCEPTIONAL,
-        RELIC_REFINEMENT_FLAWLESS,
-        RELIC_REFINEMENT_RADIANT,
-    ]
 }
 
 fn load_cached_set_components(
@@ -7682,7 +3358,7 @@ pub fn scan_recommended_exit_prices(
     for (item_key, slug) in items {
         let _ =
             ensure_statistics_cached_for_scan(&observatory, item_key, slug, "base", || false);
-        let price = build_statistics_price_model(&observatory, item_key, "base")
+        let price = build_statistics_price_model(&observatory, item_key, "base", now_utc())
             .ok()
             .flatten()
             .and_then(|model| model.recommended_exit_price)
@@ -7701,7 +3377,7 @@ fn cached_recommended_exit_price(
     if let Some(value) = cache.get(item_key) {
         return *value;
     }
-    let value = build_statistics_price_model(observatory, item_key, "base")
+    let value = build_statistics_price_model(observatory, item_key, "base", now_utc())
         .ok()
         .flatten()
         .and_then(|model| model.recommended_exit_price);
@@ -8909,76 +4585,16 @@ fn load_drop_sources(app: &tauri::AppHandle, slug: &str) -> Result<Vec<DropSourc
     Ok(deduped_sources.into_iter().take(12).collect())
 }
 
-fn build_trend_quality_breakdown(points: &[AnalyticsChartPoint]) -> TrendQualityBreakdown {
-    let mut tabs = HashMap::new();
-    tabs.insert(
-        "lowestSell".to_string(),
-        build_trend_metric_set(points, "lowestSell"),
-    );
-    tabs.insert(
-        "medianSell".to_string(),
-        build_trend_metric_set(points, "medianSell"),
-    );
-    tabs.insert(
-        "weightedAvg".to_string(),
-        build_trend_metric_set(points, "weightedAvg"),
-    );
-    let (stability, volatility, noise) = compute_stability(points);
-    let confidence_summary = build_trend_confidence(points, tabs.get("lowestSell"));
-
-    TrendQualityBreakdown {
-        selected_tab: "lowestSell".to_string(),
-        tabs,
-        stability,
-        volatility,
-        noise,
-        confidence_summary,
-    }
-}
-
-fn build_trend_summary(breakdown: &TrendQualityBreakdown) -> TrendSummary {
-    let lowest_sell = breakdown.tabs.get("lowestSell");
-    let slope_1h = lowest_sell.and_then(|entry| entry.slope_1h);
-    let slope_3h = lowest_sell.and_then(|entry| entry.slope_3h);
-    let slope_6h = lowest_sell.and_then(|entry| entry.slope_6h);
-
-    let direction = match (slope_3h.unwrap_or(0.0), slope_6h.unwrap_or(0.0)) {
-        (short, medium) if short > 0.4 && medium >= 0.0 => "Rising",
-        (short, medium) if short < -0.4 && medium <= 0.0 => "Falling",
-        _ => "Flat",
-    };
-
-    let mut summary = match direction {
-        "Rising" => "Short-term momentum is positive and the live structure is leaning upward.".to_string(),
-        "Falling" => "Recent slope structure is still pointing down, so patience matters more than chase entries.".to_string(),
-        _ => "Recent price structure is mixed, with neither buyers nor sellers holding a clean short-term trend.".to_string(),
-    };
-    if breakdown.confidence_summary.level != "high" {
-        summary.push_str(&confidence_suffix(&breakdown.confidence_summary));
-    }
-
-    TrendSummary {
-        direction: direction.to_string(),
-        confidence: lowest_sell.map(|entry| entry.confidence),
-        summary,
-        slope_1h,
-        slope_3h,
-        slope_6h,
-        confidence_summary: breakdown.confidence_summary.clone(),
-    }
-}
-
-fn build_supply_context(
+/// Where the item's supply comes from, for `supply_context`: a set's parts with their price
+/// models, or the item's drop sources.
+fn load_supply_input(
     app: &tauri::AppHandle,
     item_key: &str,
     slug: &str,
     item_details: &ItemDetailSummary,
-    _seller_mode: &str,
-) -> Result<ItemSupplyContext> {
-    let looks_like_set =
-        item_details.tags.iter().any(|tag| tag == "set") || item_details.name.ends_with(" Set");
-
-    if looks_like_set {
+    now: OffsetDateTime,
+) -> Result<SupplyInput> {
+    if item_looks_like_set(item_details) {
         let catalog_connection = item_catalog_v2::open_catalog_v2_readonly(app)?;
         let observatory_connection = open_market_observatory_database(app)?;
         let set_root = SetRootCatalogRecord {
@@ -8993,275 +4609,33 @@ fn build_supply_context(
             &observatory_connection,
             &set_root,
         )?;
-        let mut components = Vec::new();
-        for component in cached_components {
-            let model = component
+        return set_component_inputs(&observatory_connection, cached_components, now)
+            .map(SupplyInput::SetComponents);
+    }
+
+    Ok(SupplyInput::DropSources(load_drop_sources(app, slug)?))
+}
+
+/// Each set part with its stored 30-day price model (`base` variant).
+fn set_component_inputs(
+    observatory_connection: &Connection,
+    cached_components: Vec<CachedSetComponentRecord>,
+    now: OffsetDateTime,
+) -> Result<Vec<SetComponentInput>> {
+    cached_components
+        .into_iter()
+        .map(|component| {
+            let price_model = component
                 .component_item_key
                 .as_deref()
                 .map(|component_item_key| {
-                    build_statistics_price_model(&observatory_connection, component_item_key, "base")
+                    build_statistics_price_model(observatory_connection, component_item_key, "base", now)
                 })
                 .transpose()?
                 .flatten();
-            let current_lowest_price = model.as_ref().and_then(|entry| entry.current_stats_price);
-            let recommended_entry_price = model
-                .as_ref()
-                .and_then(|entry| entry.recommended_entry_price.or(entry.current_stats_price));
-
-            components.push(SetComponentAnalysisEntry {
-                item_key: component.component_item_key,
-                slug: component.component_slug,
-                name: component.component_name,
-                image_path: component.component_image_path,
-                quantity_in_set: component.quantity_in_set.max(1),
-                current_lowest_price,
-                recommended_entry_price,
-                variant_key: "base".to_string(),
-                variant_label: "Base Market".to_string(),
-            });
-        }
-
-        if components.is_empty() {
-            return Ok(ItemSupplyContext {
-                mode: "none".to_string(),
-                components: Vec::new(),
-                drop_sources: Vec::new(),
-                confidence_summary: build_confidence_summary(
-                    "low",
-                    vec!["No cached set components".to_string()],
-                ),
-            });
-        }
-        let confidence_summary = build_supply_confidence("set-components", &components, &[]);
-
-        return Ok(ItemSupplyContext {
-            mode: "set-components".to_string(),
-            components,
-            drop_sources: Vec::new(),
-            confidence_summary,
-        });
-    }
-
-    let drop_sources = load_drop_sources(app, slug)?;
-    let mode = if drop_sources.is_empty() {
-        "none".to_string()
-    } else {
-        "drop-sources".to_string()
-    };
-    let confidence_summary = build_supply_confidence(&mode, &[], &drop_sources);
-    Ok(ItemSupplyContext {
-        mode: mode.clone(),
-        components: Vec::new(),
-        drop_sources,
-        confidence_summary,
-    })
-}
-
-fn confidence_percent(confidence: &MarketConfidenceSummary) -> f64 {
-    match confidence.level.as_str() {
-        "high" => 100.0,
-        "medium" => 72.0,
-        _ => 44.0,
-    }
-}
-
-fn build_arbitrage_score(
-    gross_margin: Option<f64>,
-    roi_pct: Option<f64>,
-    liquidity_score: f64,
-    component_entries: &[ArbitrageScannerComponentEntry],
-    confidence_summary: &MarketConfidenceSummary,
-) -> f64 {
-    // Score the absolute-plat margin and the percentage ROI independently, then take
-    // the better of the two (the original logic was an OR across the same tiers).
-    // Interpolating between the tier anchors removes the cliff effect where one extra
-    // plat of margin could jump the score 18 points.
-    let gross = gross_margin.unwrap_or_default();
-    let roi = roi_pct.unwrap_or_default();
-    let gross_component = piecewise_lerp(
-        gross,
-        &[(0.0, 0.0), (8.0, 46.0), (15.0, 64.0), (25.0, 82.0), (40.0, 100.0)],
-    );
-    let roi_component = piecewise_lerp(
-        roi,
-        &[(0.0, 0.0), (8.0, 46.0), (14.0, 64.0), (22.0, 82.0), (35.0, 100.0)],
-    );
-    let margin_score = gross_component.max(roi_component);
-
-    let acquisition_score = if component_entries.is_empty() {
-        20.0
-    } else {
-        let total = component_entries
-            .iter()
-            .map(|entry| {
-                let mut score = (confidence_percent(&entry.confidence_summary) * 0.65)
-                    + (entry.liquidity_score * 0.25);
-                if entry.entry_at_or_below_price {
-                    score += 10.0;
-                }
-                score.clamp(20.0, 100.0)
-            })
-            .sum::<f64>();
-        total / component_entries.len() as f64
-    };
-
-    ((margin_score * 0.45)
-        + (liquidity_score * 0.3)
-        + (acquisition_score * 0.15)
-        + (confidence_percent(confidence_summary) * 0.1))
-        .clamp(0.0, 100.0)
-}
-
-fn build_arbitrage_note(
-    priced_component_count: usize,
-    total_component_count: usize,
-    _entry_ready_count: usize,
-    sale_state: &str,
-    confidence_summary: &MarketConfidenceSummary,
-) -> String {
-    let mut parts = Vec::new();
-    if priced_component_count < total_component_count {
-        parts.push(format!(
-            "Incomplete component stats ({priced_component_count}/{total_component_count})"
-        ));
-    }
-    parts.push(format!("Set sale state: {sale_state}"));
-    if confidence_summary.level != "high" && !confidence_summary.reasons.is_empty() {
-        parts.push(confidence_summary.reasons.join(", "));
-    }
-    parts.join(" · ")
-}
-
-fn build_arbitrage_set_entry(
-    set_root: &SetRootCatalogRecord,
-    set_model: Option<&ScannerPriceModel>,
-    component_records: &[CachedSetComponentRecord],
-    component_models: &[Option<ScannerPriceModel>],
-) -> ArbitrageScannerSetEntry {
-    let mut basket_entry_cost = 0.0;
-    let mut priced_component_count = 0;
-    let mut entry_ready_count = 0;
-    let mut components = Vec::new();
-    let mut confidence_refs = Vec::new();
-    let mut extra_reasons = Vec::new();
-
-    for (component_record, model) in component_records.iter().zip(component_models.iter()) {
-        let confidence_summary = model
-            .as_ref()
-            .map(|entry| entry.confidence_summary.clone())
-            .unwrap_or_else(|| build_confidence_summary("low", vec!["Missing stats".to_string()]));
-        if let Some(model) = model {
-            confidence_refs.push(&model.confidence_summary);
-            if let Some(entry_price) = model.recommended_entry_price {
-                basket_entry_cost += entry_price * component_record.quantity_in_set as f64;
-                priced_component_count += 1;
-            }
-            if model
-                .current_stats_price
-                .zip(model.recommended_entry_price)
-                .map(|(current, entry)| current <= entry)
-                .unwrap_or(false)
-            {
-                entry_ready_count += 1;
-            }
-        } else {
-            extra_reasons.push("Missing component stats");
-        }
-
-        components.push(ArbitrageScannerComponentEntry {
-            item_key: component_record.component_item_key.clone(),
-            slug: component_record.component_slug.clone(),
-            name: component_record.component_name.clone(),
-            image_path: component_record.component_image_path.clone(),
-            quantity_in_set: component_record.quantity_in_set,
-            recommended_entry_low: model.as_ref().and_then(|entry| entry.entry_low),
-            recommended_entry_high: model.as_ref().and_then(|entry| entry.entry_high),
-            recommended_entry_price: model
-                .as_ref()
-                .and_then(|entry| entry.recommended_entry_price),
-            current_stats_price: model.as_ref().and_then(|entry| entry.current_stats_price),
-            entry_at_or_below_price: model
-                .as_ref()
-                .and_then(|entry| {
-                    entry
-                        .current_stats_price
-                        .zip(entry.recommended_entry_price)
-                        .map(|(current, recommended)| current <= recommended)
-                })
-                .unwrap_or(false),
-            liquidity_score: model
-                .as_ref()
-                .map(|entry| entry.liquidity_score)
-                .unwrap_or(20.0),
-            confidence_summary,
-        });
-    }
-
-    let fallback_set_confidence =
-        build_confidence_summary("low", vec!["Missing set stats".to_string()]);
-    let set_confidence = set_model
-        .map(|entry| &entry.confidence_summary)
-        .unwrap_or(&fallback_set_confidence);
-    confidence_refs.push(set_confidence);
-
-    if priced_component_count < component_records.len() {
-        extra_reasons.push("Partial set basket");
-    }
-    let confidence_summary = combined_confidence(&confidence_refs, &extra_reasons);
-
-    let basket_entry_cost =
-        if priced_component_count == component_records.len() && !component_records.is_empty() {
-            Some(round_platinum(basket_entry_cost))
-        } else {
-            None
-        };
-    let recommended_set_exit_price = set_model.and_then(|entry| entry.recommended_exit_price);
-    let gross_margin = match (recommended_set_exit_price, basket_entry_cost) {
-        (Some(exit), Some(entry)) => Some(round_platinum(exit - entry)),
-        _ => None,
-    };
-    let roi_pct = match (gross_margin, basket_entry_cost) {
-        (Some(margin), Some(entry)) if entry > 0.0 => Some(((margin / entry) * 100.0).round()),
-        _ => None,
-    };
-    let liquidity_score = set_model.map(|entry| entry.liquidity_score).unwrap_or(20.0);
-    let sale_state = set_model
-        .map(|entry| entry.sale_state.clone())
-        .unwrap_or_else(|| "Thin".to_string());
-    let arbitrage_score = build_arbitrage_score(
-        gross_margin,
-        roi_pct,
-        liquidity_score,
-        &components,
-        &confidence_summary,
-    );
-    let note = build_arbitrage_note(
-        priced_component_count,
-        component_records.len(),
-        entry_ready_count,
-        &sale_state,
-        &confidence_summary,
-    );
-
-    ArbitrageScannerSetEntry {
-        set_item_key: set_root.item_key.clone(),
-        slug: set_root.slug.clone(),
-        name: set_root.name.clone(),
-        image_path: set_root.image_path.clone(),
-        component_count: component_records.len(),
-        basket_entry_cost,
-        set_exit_low: set_model.and_then(|entry| entry.exit_low),
-        set_exit_high: set_model.and_then(|entry| entry.exit_high),
-        recommended_set_exit_price,
-        gross_margin,
-        roi_pct,
-        liquidity_score,
-        arbitrage_score,
-        sale_state,
-        confidence_summary,
-        note,
-        components,
-    }
+            Ok(SetComponentInput { component, price_model })
+        })
+        .collect()
 }
 
 fn get_or_build_scanner_price_model<C>(
@@ -9296,13 +4670,13 @@ where
         .unwrap_or(false)
     {
         // Warm cache: build model from existing SQLite rows — no network call.
-        build_statistics_price_model(observatory_connection, item_key, "base")?
+        build_statistics_price_model(observatory_connection, item_key, "base", now_utc())?
     } else {
         // Cold cache: fetch from WFM, compute model from the in-memory rows
         // immediately, then hand the write task to the background writer so the
         // HTTP fetch thread is never blocked waiting for SQLite I/O.
         let task = fetch_statistics_for_pipeline(item_key, slug, "base", || is_cancelled())?;
-        let model = build_price_model_from_rows(&task.rows_by_domain);
+        let model = build_price_model_from_rows(&task.rows_by_domain, now_utc());
         // Best-effort: if the writer thread has already exited (e.g. during
         // cancellation) we still return the model rather than failing the scan.
         let _ = write_tx.send(task);
@@ -9317,162 +4691,24 @@ where
     Ok(model)
 }
 
-/// Converts a confidence level string to a numeric score (0–100).
-/// Uses the same scale as `confidence_percent` to ensure consistent scoring
-/// across all features (arbitrage, relic ROI, efficiency).
-fn confidence_score(level: &str) -> f64 {
-    let summary = build_confidence_summary(level, vec![]);
-    confidence_percent(&summary)
-}
-
-fn chance_for_refinement(
-    chance_profile: &RelicRefinementChanceProfile,
-    refinement_key: &str,
-) -> Option<f64> {
-    match refinement_key {
-        RELIC_REFINEMENT_EXCEPTIONAL => chance_profile.exceptional,
-        RELIC_REFINEMENT_FLAWLESS => chance_profile.flawless,
-        RELIC_REFINEMENT_RADIANT => chance_profile.radiant,
-        _ => chance_profile.intact,
-    }
-}
-
-fn normalized_relic_chance(chance_percent: f64) -> f64 {
-    (chance_percent / 100.0).clamp(0.0, 1.0)
-}
-
 fn load_relic_reward_profiles(
     catalog_connection: &Connection,
     relic_item_key: &str,
     slug_to_item_key: &HashMap<String, String>,
 ) -> Result<Vec<RelicRoiDropEntry>> {
     let variants = item_catalog_v2::load_relic_variant_raw_json(catalog_connection, relic_item_key)?;
-
-    let mut reward_map = BTreeMap::<String, RelicRoiDropEntry>::new();
-    for (refinement, raw_json) in variants {
-        let refinement_key = match refinement.trim().to_ascii_lowercase().as_str() {
-            "exceptional" => RELIC_REFINEMENT_EXCEPTIONAL,
-            "flawless" => RELIC_REFINEMENT_FLAWLESS,
-            "radiant" => RELIC_REFINEMENT_RADIANT,
-            _ => RELIC_REFINEMENT_INTACT,
-        };
-
-        let payload = serde_json::from_str::<serde_json::Value>(&raw_json)
-            .context("failed to parse wfstat relic raw json")?;
-        let rewards = payload
-            .get("rewards")
-            .and_then(|value| {
-                serde_json::from_value::<Vec<WfstatRelicRewardApi>>(value.clone()).ok()
-            })
-            .unwrap_or_default();
-
-        for reward in rewards {
-            let Some(item) = reward.item else {
-                continue;
-            };
-            let reward_name = item.name.unwrap_or_default();
-            let reward_slug = item
-                .warframe_market
-                .as_ref()
-                .and_then(|entry| entry.url_name.clone());
-            let Some(reward_slug) = reward_slug else {
-                continue;
-            };
-
-            let item_key = slug_to_item_key.get(&reward_slug).cloned();
-            let image_path = catalog_connection
-                .query_row(
-                    "SELECT preferred_image FROM items WHERE slug = ?1",
-                    params![reward_slug],
-                    |row| row.get::<_, Option<String>>(0),
-                )
-                .optional()
-                .ok()
-                .flatten()
-                .flatten();
-
-            let entry =
-                reward_map
-                    .entry(reward_slug.clone())
-                    .or_insert_with(|| RelicRoiDropEntry {
-                        item_key,
-                        slug: reward_slug.clone(),
-                        name: reward_name.clone(),
-                        image_path,
-                        rarity: reward.rarity.clone(),
-                        chance_profile: RelicRefinementChanceProfile::default(),
-                        recommended_exit_low: None,
-                        recommended_exit_high: None,
-                        recommended_exit_price: None,
-                        current_stats_price: None,
-                        liquidity_score: 20.0,
-                        confidence_summary: build_confidence_summary(
-                            "low",
-                            vec!["Missing stats".to_string()],
-                        ),
-                    });
-
-            match refinement_key {
-                RELIC_REFINEMENT_EXCEPTIONAL => entry.chance_profile.exceptional = reward.chance,
-                RELIC_REFINEMENT_FLAWLESS => entry.chance_profile.flawless = reward.chance,
-                RELIC_REFINEMENT_RADIANT => entry.chance_profile.radiant = reward.chance,
-                _ => entry.chance_profile.intact = reward.chance,
-            }
-            if entry.rarity.is_none() {
-                entry.rarity = reward.rarity.clone();
-            }
-        }
-    }
-
-    let mut drops: Vec<RelicRoiDropEntry> = reward_map.into_values().collect();
-    for drop in &mut drops {
-        if let Some(derived) = relic_rarity_from_chances(&drop.chance_profile) {
-            drop.rarity = Some(derived.to_string());
-        }
-    }
-    drops.sort_by(|left, right| {
-        relic_rarity_rank(left.rarity.as_deref())
-            .cmp(&relic_rarity_rank(right.rarity.as_deref()))
-            .then_with(|| left.name.cmp(&right.name))
-    });
-    Ok(drops)
-}
-
-/// Canonical relic reward chance brackets per refinement (percent). The rarity strings in the
-/// source drop data are unreliable across refinement variants (a Radiant "common" at 16.67%
-/// sits BELOW a Radiant "uncommon" at 20%, and whichever variant was processed first used to
-/// win), so we classify by nearest canonical chance instead — deterministic Common/Uncommon/Rare.
-fn relic_rarity_from_chances(profile: &RelicRefinementChanceProfile) -> Option<&'static str> {
-    let candidates: [(Option<f64>, (f64, f64, f64)); 4] = [
-        (profile.intact, (25.33, 11.0, 2.0)),
-        (profile.exceptional, (23.33, 13.0, 4.0)),
-        (profile.flawless, (20.0, 17.0, 6.0)),
-        (profile.radiant, (16.67, 20.0, 10.0)),
-    ];
-    for (chance, (common, uncommon, rare)) in candidates {
-        if let Some(value) = chance {
-            let d_common = (value - common).abs();
-            let d_uncommon = (value - uncommon).abs();
-            let d_rare = (value - rare).abs();
-            return Some(if d_common <= d_uncommon && d_common <= d_rare {
-                "Common"
-            } else if d_uncommon <= d_rare {
-                "Uncommon"
-            } else {
-                "Rare"
-            });
-        }
-    }
-    None
-}
-
-fn relic_rarity_rank(rarity: Option<&str>) -> u8 {
-    match rarity {
-        Some("Common") => 0,
-        Some("Uncommon") => 1,
-        Some("Rare") => 2,
-        _ => 3,
-    }
+    relic_reward_profiles(&variants, slug_to_item_key, |reward_slug| {
+        catalog_connection
+            .query_row(
+                "SELECT preferred_image FROM items WHERE slug = ?1",
+                params![reward_slug],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .flatten()
+    })
 }
 
 /// v2 has no separate `relic_code` column (the old catalog's own derived field) — a relic's code
@@ -9516,173 +4752,18 @@ fn resolve_relic_catalog_entry(
     }
 }
 
-/// Maximum run value (plat/run EV) that maps to the highest run-value component score.
-/// Relics with EV above this still score at max, but the scale is linear below it,
-/// so a 40p/run relic and an 80p/run relic are now meaningfully differentiated.
-const RELIC_ROI_MAX_RUN_VALUE: f64 = 80.0;
-
-fn build_relic_roi_score(
-    run_value: Option<f64>,
-    weighted_liquidity: f64,
-    confidence_summary: &MarketConfidenceSummary,
-) -> f64 {
-    // Scale linearly from 0 → RELIC_ROI_MAX_RUN_VALUE run value, capping at 75 points.
-    // Previously capped at 50 * 1.5 = 75 but hit the cap at only 33p EV, meaning
-    // all high-value relics scored identically. Now 40p ≈ 37.5 pts, 80p ≈ 75 pts.
-    let run_value_component =
-        (run_value.unwrap_or_default().max(0.0) / RELIC_ROI_MAX_RUN_VALUE).min(1.0) * 75.0;
-    let liquidity_component = weighted_liquidity.clamp(0.0, 100.0) * 0.28;
-    let confidence_component = confidence_score(&confidence_summary.level) * 0.18;
-    (run_value_component + liquidity_component + confidence_component).clamp(0.0, 100.0)
-}
-
-fn build_relic_roi_note(
-    _drop_count: usize,
-    _priced_drop_count: usize,
-    _refinement_label: &str,
-    confidence_summary: &MarketConfidenceSummary,
-) -> String {
-    let mut parts = Vec::new();
-    if confidence_summary.level != "high" && !confidence_summary.reasons.is_empty() {
-        parts.push(confidence_summary.reasons.join(", "));
-    }
-    parts.join(" · ")
-}
-
 fn build_relic_roi_entry<F>(
     catalog_connection: &Connection,
     relic_root: &RelicRootCatalogRecord,
     slug_to_item_key: &HashMap<String, String>,
-    mut fetch_price_model: F,
+    fetch_price_model: F,
 ) -> Result<Option<RelicRoiEntry>>
 where
     F: FnMut(&str, &str, &str) -> Result<Option<ScannerPriceModel>>,
 {
-    let mut drops =
+    let drops =
         load_relic_reward_profiles(catalog_connection, &relic_root.item_key, slug_to_item_key)?;
-    if drops.is_empty() {
-        return Ok(None);
-    }
-
-    let mut entry_confidence_refs = Vec::new();
-    for drop in &mut drops {
-        let reward_model = match drop.item_key.clone() {
-            Some(reward_item_key) => {
-                fetch_price_model(&reward_item_key, &drop.slug, &drop.name)?
-            }
-            None => None,
-        };
-        drop.recommended_exit_low = reward_model.as_ref().and_then(|entry| entry.exit_low);
-        drop.recommended_exit_high = reward_model.as_ref().and_then(|entry| entry.exit_high);
-        drop.recommended_exit_price = reward_model
-            .as_ref()
-            .and_then(|entry| entry.recommended_exit_price);
-        drop.current_stats_price = reward_model
-            .as_ref()
-            .and_then(|entry| entry.current_stats_price);
-        drop.liquidity_score = reward_model
-            .as_ref()
-            .map(|entry| entry.liquidity_score)
-            .unwrap_or(20.0);
-        drop.confidence_summary = reward_model
-            .as_ref()
-            .map(|entry| entry.confidence_summary.clone())
-            .unwrap_or_else(|| build_confidence_summary("low", vec!["Missing stats".to_string()]));
-        entry_confidence_refs.push(drop.confidence_summary.clone());
-    }
-
-    let confidence_refs = entry_confidence_refs.iter().collect::<Vec<_>>();
-    let mut refinement_summaries = Vec::new();
-
-    for refinement_key in all_relic_refinement_keys() {
-        let mut run_value = 0.0;
-        let mut priced_drop_count = 0usize;
-        let mut weighted_liquidity_numerator = 0.0;
-        let mut weighted_liquidity_denominator = 0.0;
-        let mut extra_reasons = Vec::new();
-
-        for drop in &drops {
-            let Some(chance) = chance_for_refinement(&drop.chance_profile, refinement_key) else {
-                continue;
-            };
-            let Some(exit_price) = drop.recommended_exit_price else {
-                extra_reasons.push(format!("Missing exit for {}", drop.name));
-                continue;
-            };
-
-            let expected_contribution = normalized_relic_chance(chance) * exit_price;
-            run_value += expected_contribution;
-            priced_drop_count += 1;
-            weighted_liquidity_numerator += expected_contribution * drop.liquidity_score;
-            weighted_liquidity_denominator += expected_contribution;
-        }
-
-        let run_value = if priced_drop_count > 0 {
-            Some(round_platinum(run_value))
-        } else {
-            None
-        };
-        let weighted_liquidity = if weighted_liquidity_denominator > 0.0 {
-            (weighted_liquidity_numerator / weighted_liquidity_denominator).clamp(20.0, 100.0)
-        } else {
-            20.0
-        };
-
-        if priced_drop_count < drops.len() {
-            extra_reasons.push(format!(
-                "Incomplete priced drops ({priced_drop_count}/{})",
-                drops.len()
-            ));
-        }
-
-        let extra_reason_refs = extra_reasons.iter().map(String::as_str).collect::<Vec<_>>();
-        let confidence_summary = combined_confidence(&confidence_refs, &extra_reason_refs);
-        let note = build_relic_roi_note(
-            drops.len(),
-            priced_drop_count,
-            relic_refinement_label(refinement_key),
-            &confidence_summary,
-        );
-        refinement_summaries.push(RelicRoiRefinementSummary {
-            refinement_key: refinement_key.to_string(),
-            refinement_label: relic_refinement_label(refinement_key).to_string(),
-            run_value,
-            liquidity_score: round_platinum(weighted_liquidity),
-            relic_roi_score: build_relic_roi_score(
-                run_value,
-                weighted_liquidity,
-                &confidence_summary,
-            ),
-            confidence_summary,
-            note,
-        });
-    }
-
-    let default_confidence = refinement_summaries
-        .iter()
-        .find(|entry| entry.refinement_key == RELIC_REFINEMENT_INTACT)
-        .map(|entry| entry.confidence_summary.clone())
-        .unwrap_or_else(|| {
-            build_confidence_summary("low", vec!["Missing ROI summary".to_string()])
-        });
-    let default_note = refinement_summaries
-        .iter()
-        .find(|entry| entry.refinement_key == RELIC_REFINEMENT_INTACT)
-        .map(|entry| entry.note.clone())
-        .unwrap_or_else(|| "No intact ROI summary available.".to_string());
-
-    Ok(Some(RelicRoiEntry {
-        relic_item_id: relic_root.item_key.clone(),
-        slug: relic_root.slug.clone(),
-        name: relic_root.name.clone(),
-        image_path: relic_root.image_path.clone(),
-        is_unvaulted: !relic_root.vaulted,
-        drop_count: drops.len(),
-        confidence_summary: default_confidence,
-        note: default_note,
-        refinements: refinement_summaries,
-        drops,
-    }))
+    relic_roi_entry(relic_root, drops, fetch_price_model)
 }
 
 fn build_arbitrage_scanner_inner(
@@ -10203,6 +5284,7 @@ fn build_item_analysis_inner(
 ) -> Result<ItemAnalysisResponse> {
     let variant_key = normalize_variant_key(variant_key.as_deref());
     let seller_mode = normalize_seller_mode(seller_mode.as_deref());
+    let now = now_utc();
     let perf = crate::perf_log::PerfSpan::start(
         "analysis",
         format!("{item_key}/{variant_key}/{}", if source.is_live() { "live" } else { "cached" }),
@@ -10215,13 +5297,7 @@ fn build_item_analysis_inner(
     //
     // Also the connection and the 30-day closed rows, rather than a second handle and a third
     // read of the same rows.
-    let AnalyticsBuild {
-        response: analytics,
-        connection,
-        support_closed_rows: stats_rows,
-        snapshot: current_snapshot,
-        live_sell_orders: sell_orders,
-    } = build_item_analytics_with_context(
+    let AnalyticsBuild { response: analytics, connection, input } = build_item_analytics_with_context(
         app.clone(),
         item_key.clone(),
         slug.clone(),
@@ -10234,284 +5310,48 @@ fn build_item_analysis_inner(
         // series here is what kept them showing `cached` until the graph had finished building.
         ChartDetail::SignalsOnly,
         force_statistics,
+        now,
     )?;
     perf.mark("analytics-build");
-    let recent_snapshots = recent_snapshots(&connection, &item_key, &variant_key, &seller_mode, 12)?;
-    perf.mark("recent-snapshots");
-
-    let manipulation_risk = build_manipulation_risk(&current_snapshot, &recent_snapshots);
-    let liquidity_score = liquidity_score_percent(&current_snapshot);
-    let liquidity_confidence = build_liquidity_confidence(&current_snapshot, &recent_snapshots);
-    let shared_price_model = build_statistics_price_model(&connection, &item_key, &variant_key)?;
-    let current_floor_price = round_price_option(current_snapshot.lowest_sell);
-    let entry_price = resolved_recommended_entry_price(
-        shared_price_model
-            .as_ref()
-            .and_then(|entry| entry.recommended_entry_price),
-        current_floor_price,
-    );
-    let exit_price = round_price_option(recommended_exit_price(
-        entry_price,
-        &sell_orders,
-        &current_snapshot,
-        &stats_rows,
-        &analytics.entry_exit_zone_overview,
-    ));
-    let gross_margin = match (
-        shared_price_model
-            .as_ref()
-            .and_then(|entry| entry.recommended_exit_price),
-        entry_price,
-    ) {
-        (Some(exit_ceiling), Some(entry)) => Some(exit_ceiling - entry),
-        _ => None,
-    };
-    let net_margin = match (exit_price, entry_price) {
-        (Some(exit), Some(entry)) => Some(exit - entry),
-        _ => None,
-    };
-    let efficiency_score = efficiency_score_percent(
-        entry_price,
-        exit_price,
-        liquidity_score,
-        manipulation_risk.efficiency_penalty_pct,
-    );
-    let demand_ratio = compute_pressure_ratio(
-        current_snapshot.buy_quantity,
-        current_snapshot.sell_quantity,
-        current_snapshot.buy_order_count,
-        current_snapshot.sell_order_count,
-    );
-    let quantity_weighted_demand = if current_snapshot.sell_quantity > 0 {
-        Some(
-            (current_snapshot.buy_quantity as f64
-                / (current_snapshot.buy_quantity + current_snapshot.sell_quantity) as f64)
-                * 100.0,
-        )
-    } else {
-        None
-    };
-    let liquidity_state = match demand_ratio {
-        Some(value) if value >= 1.1 => "Demand Heavy",
-        Some(value) if value <= 0.9 => "Supply Heavy",
-        Some(_) => "Balanced",
-        None => "Balanced",
-    };
-    let trend = build_trend_summary(&analytics.trend_quality_breakdown);
     let item_details = load_item_detail_summary(&app, &item_key, &slug)?;
-    let supply_context = build_supply_context(&app, &item_key, &slug, &item_details, &seller_mode)?;
-    let headline_confidence = combined_confidence(
-        &[
-            &analytics.entry_exit_zone_overview.confidence_summary,
-            &liquidity_confidence,
-            &trend.confidence_summary,
-            &manipulation_risk.confidence_summary,
-            &supply_context.confidence_summary,
-        ],
-        &[],
-    );
-    let flip_confidence = combined_confidence(
-        &[
-            &analytics.action_card.confidence_summary,
-            &liquidity_confidence,
-            &manipulation_risk.confidence_summary,
-        ],
-        &[],
-    );
+    let supply = load_supply_input(&app, &item_key, &slug, &item_details, now)?;
+    build_item_analysis_from_build(connection, input, analytics, item_details, supply, perf)
+}
 
-    let price_range_30d = build_price_range_30d(&stats_rows, current_snapshot.lowest_sell, now_utc());
-    let (rows_90d, _, _) = load_statistics_rows_for_domain(&connection, &item_key, &variant_key, "90days")?;
-    let market_age = build_market_age(&rows_90d, item_details.release_date.as_deref(), now_utc());
-
+/// The analysis from a finished analytics build plus the catalog facts: no request, no catalog
+/// read. Loads the stored snapshots and hourly trades from `connection` and hands the calculation
+/// to `warstonks-core`.
+fn build_item_analysis_from_build(
+    connection: Connection,
+    mut input: ItemInput,
+    analytics: ItemAnalyticsResponse,
+    item_details: ItemDetailSummary,
+    supply: SupplyInput,
+    perf: crate::perf_log::PerfSpan,
+) -> Result<ItemAnalysisResponse> {
+    let now = input.now;
+    input.recent_snapshots = recent_snapshots(
+        &connection,
+        &input.item_key,
+        &input.variant_key,
+        &input.seller_mode,
+        RECENT_SNAPSHOT_COUNT as i64,
+    )?;
+    input.snapshot_history = load_snapshots_since(
+        &connection,
+        &input.item_key,
+        &input.variant_key,
+        &input.seller_mode,
+        now - TimeDuration::days(TIME_OF_DAY_DAYS),
+    )?;
+    input.hourly_trades =
+        crate::hourly_trade_history::load(&connection, &input.item_key, &input.variant_key, now)?;
+    perf.mark("load-snapshots");
+    input.item_details = Some(item_details);
+    input.supply = supply;
+    let analysis = item_analysis(&input, &analytics)?;
     perf.finish("total");
-    Ok(ItemAnalysisResponse {
-        item_key: item_key.clone(),
-        slug,
-        variant_key: analytics.variant_key.clone(),
-        variant_label: analytics.variant_label.clone(),
-        computed_at: format_timestamp(now_utc())?,
-        source_snapshot_at: Some(current_snapshot.captured_at.clone()),
-        source_stats_fetched_at: analytics.source_stats_fetched_at.clone(),
-        headline: AnalysisHeadline {
-            sold_48h: closed_volume_last_48h(&connection, &item_key, &variant_key)?,
-            top_bid: current_snapshot.highest_buy,
-            entry_price,
-            exit_price,
-            exit_percentile_label: "Adaptive".to_string(),
-            net_margin,
-            liquidity_score: Some(liquidity_score),
-            liquidity_label: liquidity_label(liquidity_score),
-            confidence_summary: headline_confidence,
-        },
-        flip_analysis: FlipAnalysisSummary {
-            entry_price,
-            exit_price,
-            gross_margin,
-            net_margin,
-            efficiency_score,
-            efficiency_label: efficiency_label(efficiency_score),
-            confidence_summary: flip_confidence,
-        },
-        liquidity_detail: LiquidityDetailSummary {
-            demand_ratio,
-            state: liquidity_state.to_string(),
-            sellers_within_two_pt: current_snapshot.near_floor_seller_count,
-            undercut_velocity: undercut_velocity_per_hour(&recent_snapshots),
-            quantity_weighted_demand,
-            liquidity_score: Some(liquidity_score),
-            confidence_summary: liquidity_confidence,
-        },
-        trend,
-        manipulation_risk,
-        time_of_day_liquidity: build_time_of_day_liquidity(
-            &connection,
-            &item_key,
-            &variant_key,
-            &seller_mode,
-        )?,
-        item_details,
-        supply_context,
-        action_card: analytics.action_card.clone(),
-        price_range_30d,
-        market_age,
-    })
-}
-
-/// Statistics older than this make "Sold 48h" unknown rather than a number: the stored window is
-/// the 48 hours before its fetch, so past a day it no longer describes "the last 48 hours".
-const SOLD_48H_MAX_AGE_HOURS: i64 = 24;
-
-/// Closed trades in the latest stored 48-hour statistics window (WFM replaces the window on every
-/// fetch, so it is always 48 hours ending at its fetch). `None` when there is no window, or when it
-/// is too old to call recent — never 0 for "unknown". The first version counted only rows inside
-/// 48h of *now*, which undercounted any window fetched a few hours ago and said "0 sold" for one
-/// fetched more than two days ago.
-fn closed_volume_last_48h(
-    connection: &Connection,
-    item_key: &str,
-    variant_key: &str,
-) -> Result<Option<f64>> {
-    let (closed_rows, _, fetched_at) =
-        load_statistics_rows_for_domain(connection, item_key, variant_key, "48hours")?;
-    Ok(sold_48h_from_window(
-        &closed_rows,
-        fetched_at.as_deref().and_then(parse_timestamp),
-        now_utc(),
-    ))
-}
-
-fn sold_48h_from_window(
-    closed_rows: &[InternalStatsRow],
-    fetched_at: Option<OffsetDateTime>,
-    now: OffsetDateTime,
-) -> Option<f64> {
-    let fetched_at = fetched_at?;
-    if closed_rows.is_empty() || now - fetched_at > TimeDuration::hours(SOLD_48H_MAX_AGE_HOURS) {
-        return None;
-    }
-    Some(closed_rows.iter().map(|row| row.volume.max(0.0)).sum())
-}
-
-/// Fewer days than this and the 30-day bar says nothing: one or two days are not a range.
-const PRICE_RANGE_MIN_DAYS: usize = 5;
-
-/// One price per UTC day from the 30-day statistics rows (daily rows, plus the latest window's
-/// hourly ones), then where `current` sits among them.
-fn build_price_range_30d(
-    rows: &[InternalStatsRow],
-    current: Option<f64>,
-    now: OffsetDateTime,
-) -> PriceRange30d {
-    let cutoff = now - TimeDuration::days(30);
-    let mut by_day: std::collections::BTreeMap<time::Date, Vec<f64>> = std::collections::BTreeMap::new();
-    for row in rows {
-        if row.bucket_at < cutoff || row.volume <= 0.0 {
-            continue;
-        }
-        let price = row
-            .median
-            .or(row.wa_price)
-            .or(row.avg_price)
-            .or(row.closed_price)
-            .filter(|value| value.is_finite() && *value > 0.0);
-        if let Some(price) = price {
-            by_day.entry(row.bucket_at.date()).or_default().push(price);
-        }
-    }
-    let mut daily: Vec<f64> = by_day.into_values().filter_map(|values| median_of(&values)).collect();
-    let days = daily.len();
-    if days < PRICE_RANGE_MIN_DAYS {
-        return PriceRange30d { days, ..PriceRange30d::default() };
-    }
-    daily.sort_by(|left, right| left.total_cmp(right));
-    let cheaper_than_pct = current.filter(|value| value.is_finite() && *value > 0.0).map(|now_price| {
-        let above = daily.iter().filter(|day| **day > now_price + 0.5).count() as f64;
-        let ties = daily.iter().filter(|day| (**day - now_price).abs() <= 0.5).count() as f64;
-        ((above + ties / 2.0) / days as f64 * 100.0).round()
-    });
-    PriceRange30d {
-        low: round_price_option(daily.first().copied()),
-        high: round_price_option(daily.last().copied()),
-        median: round_price_option(median_of(&daily)),
-        cheaper_than_pct,
-        days,
-    }
-}
-
-fn median_of(values: &[f64]) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-    let mut sorted = values.to_vec();
-    sorted.sort_by(|left, right| left.total_cmp(right));
-    let middle = sorted.len() / 2;
-    Some(if sorted.len() % 2 == 0 {
-        (sorted[middle - 1] + sorted[middle]) / 2.0
-    } else {
-        sorted[middle]
-    })
-}
-
-/// An item is new for three weeks: long enough for the launch price to settle.
-const NEW_ITEM_MAX_AGE_DAYS: i64 = 21;
-/// Without a release date, a first trade inside three weeks only means "new" when the item has
-/// traded like a launch since. An old, thin item whose first trade in the 90-day window happens to
-/// be recent has a handful of trades, not dozens.
-const NEW_ITEM_MIN_LAUNCH_VOLUME: f64 = 30.0;
-
-fn build_market_age(
-    rows_90d: &[InternalStatsRow],
-    release_date: Option<&str>,
-    now: OffsetDateTime,
-) -> MarketAge {
-    let traded: Vec<&InternalStatsRow> = rows_90d.iter().filter(|row| row.volume > 0.0).collect();
-    let first_trade = traded.iter().map(|row| row.bucket_at).min();
-    let released = release_date.and_then(parse_release_date);
-    let today = now.date();
-
-    if let Some(released) = released {
-        let age_days = (today - released).whole_days().max(0);
-        return MarketAge {
-            first_trade_at: first_trade.and_then(|at| format_timestamp(at).ok()),
-            age_days: Some(age_days),
-            is_new: age_days < NEW_ITEM_MAX_AGE_DAYS,
-        };
-    }
-
-    let Some(first_trade) = first_trade else {
-        return MarketAge::default();
-    };
-    let age_days = (today - first_trade.date()).whole_days().max(0);
-    // A window that starts at its own edge says nothing about age: the item may be far older.
-    let window_start = now - TimeDuration::days(85);
-    let launch_volume: f64 = traded.iter().map(|row| row.volume).sum();
-    MarketAge {
-        first_trade_at: format_timestamp(first_trade).ok(),
-        age_days: if first_trade > window_start { Some(age_days) } else { None },
-        is_new: first_trade > window_start
-            && age_days < NEW_ITEM_MAX_AGE_DAYS
-            && launch_volume >= NEW_ITEM_MIN_LAUNCH_VOLUME,
-    }
+    Ok(analysis)
 }
 
 /// The slugs among `slugs` that are new items, by the same `build_market_age` rule as Market's
@@ -10527,25 +5367,15 @@ pub(crate) fn new_item_slugs(app: &tauri::AppHandle, slugs: &[String]) -> Result
         let Ok(details) = load_item_detail_summary(app, "", slug) else {
             continue;
         };
-        let Ok((rows_90d, _, _)) =
-            load_statistics_rows_for_domain(&observatory, &details.item_key, "base", "90days")
+        let Ok(days_90) = load_statistics_domain(&observatory, &details.item_key, "base", "90days")
         else {
             continue;
         };
-        if build_market_age(&rows_90d, details.release_date.as_deref(), now).is_new {
+        if build_market_age(&days_90.closed, details.release_date.as_deref(), now).is_new {
             out.insert(slug.clone());
         }
     }
     Ok(out)
-}
-
-/// The catalog's `YYYY-MM-DD` (anything after the date is ignored).
-fn parse_release_date(value: &str) -> Option<time::Date> {
-    let mut parts = value.get(..10)?.split('-');
-    let year: i32 = parts.next()?.parse().ok()?;
-    let month: u8 = parts.next()?.parse().ok()?;
-    let day: u8 = parts.next()?.parse().ok()?;
-    time::Date::from_calendar_date(year, time::Month::try_from(month).ok()?, day).ok()
 }
 
 fn load_cached_analytics(
@@ -10744,9 +5574,9 @@ pub(crate) fn load_cached_trade_health_context(
         let recent = recent_snapshots(connection, item_key, variant_key, seller_mode, 24)?;
         let undercut_velocity = undercut_velocity_per_hour(&recent);
         let current_hour_volume_factor =
-            build_time_of_day_liquidity(connection, item_key, variant_key, seller_mode)
+            build_time_of_day_liquidity(connection, item_key, variant_key, seller_mode, now_utc())
                 .ok()
-                .and_then(|summary| current_hour_volume_factor(&summary));
+                .and_then(|summary| current_hour_volume_factor(&summary, now_utc()));
         // Graded confidence: take the weakest of the section confidences (a chain is only as
         // trustworthy as its shakiest link), then downgrade further if data is stale.
         let (confidence_level, confidence_label) = derive_trade_health_confidence(
@@ -10768,7 +5598,7 @@ pub(crate) fn load_cached_trade_health_context(
             pressure_label: analytics.orderbook_pressure.pressure_label,
             exit_zone_low: analytics.entry_exit_zone_overview.exit_zone_low,
             exit_zone_high: analytics.entry_exit_zone_overview.exit_zone_high,
-            daily_volume: estimate_daily_volume(&analytics.chart_points),
+            daily_volume: estimate_daily_volume(&analytics.chart_points, now_utc()),
             current_hour_volume_factor,
             undercut_velocity,
             confidence_level,
@@ -10851,29 +5681,12 @@ impl AnalysisSource {
     }
 }
 
-/// How much of the analytics response the caller actually needs.
-///
-/// The Charts tab wants the plotted series. **The analysis path does not** — `zone_overview`,
-/// `orderbook_pressure`, `trend_quality_breakdown` and `action_card` are all derived from the
-/// snapshot, the 48-hour trend points and the zone bands, and none of them reads `chart_points`.
-///
-/// Building them anyway meant the Overview panels waited on a resample of the whole chart domain,
-/// a second snapshot query and the merge — which is why the numbers stayed marked `cached` until
-/// the graph finished. They are two different questions and only one of them needs the series.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum ChartDetail {
-    /// Everything, including the plotted series. What `get_item_analytics` returns.
-    Full,
-    /// The derived signals only; `chart_points` comes back empty.
-    SignalsOnly,
-}
-
 /// What `build_item_analysis_inner` would otherwise recompute from scratch.
 ///
 /// The analysis builder runs the analytics builder and then needs two things it has already
-/// produced: an open database handle, and the 30-day closed rows behind its price model. It used
-/// to open a second connection and re-read those rows. Handing them over is the whole point of
-/// this struct.
+/// produced: an open database handle, and the inputs it loaded (statistics, snapshot, order book).
+/// It used to open a second connection and re-read those rows. Handing them over is the whole
+/// point of this struct.
 ///
 /// It also hands over the order book it fetched. The analysis builder used to download the same
 /// `/orders/item/{slug}` a second time, straight after this one had returned it — a full extra
@@ -10882,9 +5695,8 @@ enum ChartDetail {
 struct AnalyticsBuild {
     response: ItemAnalyticsResponse,
     connection: Connection,
-    support_closed_rows: Vec<InternalStatsRow>,
-    snapshot: MarketSnapshot,
-    live_sell_orders: Vec<WfmDetailedOrder>,
+    /// The inputs the analytics read; the analysis adds what only it needs.
+    input: ItemInput,
 }
 
 fn build_item_analytics_inner(
@@ -10909,6 +5721,7 @@ fn build_item_analytics_inner(
         source,
         ChartDetail::Full,
         force_statistics,
+        now_utc(),
     )?
     .response)
 }
@@ -10924,6 +5737,7 @@ fn build_item_analytics_with_context(
     source: AnalysisSource,
     chart_detail: ChartDetail,
     force_statistics: bool,
+    now: OffsetDateTime,
 ) -> Result<AnalyticsBuild> {
     let analytics_domain_key = domain_key
         .as_deref()
@@ -10937,7 +5751,6 @@ fn build_item_analytics_with_context(
         .unwrap_or(AnalyticsBucketSizeKey::OneHour);
     let variant_key = normalize_variant_key(variant_key.as_deref());
     let seller_mode = normalize_seller_mode(seller_mode.as_deref());
-    let variant_label = derive_variant_label(&variant_key);
     // Cumulative marks against one start, so each `stage=` line reads as "time since the command
     // began" — which is what tells you where the wall clock actually goes.
     let perf = crate::perf_log::PerfSpan::start(
@@ -10945,9 +5758,6 @@ fn build_item_analytics_with_context(
         format!("{item_key}/{variant_key}/{}", if source.is_live() { "live" } else { "cached" }),
     );
     let connection = open_market_observatory_database(&app)?;
-    // One cache for the whole request: the chart domain and the 30-day support rows below read
-    // the same source domains out of SQLite.
-    let mut stats_row_cache = StatisticsRowCache::default();
     perf.mark("db-open");
 
     // `fetch_and_cache_statistics` caches every domain for this item+variant at once, so the
@@ -10955,7 +5765,7 @@ fn build_item_analytics_with_context(
     let statistics_are_fresh = !force_statistics
         && latest_statistics_fetch_timestamp(&connection, &item_key, &variant_key)?
             .map(|fetched_at| {
-                (now_utc() - fetched_at)
+                (now - fetched_at)
                     < TimeDuration::minutes(MARKET_STATS_FRESHNESS_MINUTES)
             })
             .unwrap_or(false);
@@ -11009,198 +5819,126 @@ fn build_item_analytics_with_context(
         (Vec::new(), snapshot)
     };
     perf.mark("snapshot");
-    let (hourly_closed_rows, hourly_live_buy_rows, hourly_stats_fetched_at) =
-        load_statistics_rows_for_domain(&connection, &item_key, &variant_key, "48hours")?;
-    perf.mark("load-48h");
-    let trend_points = resample_rows(
-        &hourly_closed_rows,
-        &hourly_live_buy_rows,
-        AnalyticsDomainKey::FortyEightHours,
-        AnalyticsBucketSizeKey::OneHour,
-    );
-    perf.mark("resample-trend");
-    let (chart_closed_rows, chart_live_buy_rows, chart_stats_fetched_at) =
-        load_chart_statistics_rows_with_history(
-            &mut stats_row_cache,
-            &connection,
-            &item_key,
-            &variant_key,
-            analytics_domain_key,
-        )?;
-    perf.mark("load-chart");
-    // Hits the cache above rather than re-reading SQLite: for any domain from 7d up this reads
-    // the same source rows and differs only in the cutoff.
-    let (support_closed_rows, _, _) = load_chart_statistics_rows_cached(
-        &mut stats_row_cache,
-        &connection,
-        &item_key,
-        &variant_key,
-        AnalyticsDomainKey::ThirtyDays,
-    )?;
-    perf.mark("load-support-30d");
-    let historical_zone_anchors = build_historical_zone_anchors(&support_closed_rows);
-    perf.mark("zone-anchors");
-    let historical_zone_bands = historical_zone_anchors.as_ref().and_then(|anchors| {
-        compute_zone_bands(
-            anchors.support_floor.or(anchors.fair_low),
-            anchors.fair_high,
-            anchors.support_recurrence,
-            anchors.fair_center,
-        )
-    });
-    let shared_exit_pricing = build_shared_exit_pricing(
-        recommended_entry_price_from_zone(historical_zone_bands.as_ref()),
-        &support_closed_rows,
-        historical_zone_bands.as_ref(),
-        None,
-        Some(&snapshot),
-        &live_sell_orders,
-    );
-    // The cache check moved ABOVE the chart assembly. It used to sit below it, so a cache hit
-    // still paid for the resample, the snapshot-points query and the merge before throwing all
-    // of it away. Nothing in the cache key depends on the chart points — only on the snapshot
-    // and the statistics fetch stamps, both of which are already in hand.
-    let latest_stats_fetched_at =
-        merge_latest_fetched_at(hourly_stats_fetched_at, chart_stats_fetched_at);
-    let source_snapshot_at = Some(snapshot.captured_at.clone());
-    if let Some(cached) = load_cached_analytics(
-        &connection,
-        &item_key,
-        &variant_key,
-        &seller_mode,
+    build_item_analytics_from_snapshot(
+        connection,
+        item_key,
+        slug,
+        variant_key,
+        seller_mode,
         analytics_domain_key,
         analytics_bucket_size_key,
-        source_snapshot_at.as_deref(),
+        chart_detail,
+        snapshot,
+        live_sell_orders,
+        now,
+        perf,
+    )
+}
+
+/// The analytics build from the moment the snapshot is in hand: everything after the network.
+/// Loads the stored statistics, snapshots and history from `connection` into an `ItemInput` and
+/// hands the calculation to `warstonks-core`; makes no request.
+#[allow(clippy::too_many_arguments)]
+fn build_item_analytics_from_snapshot(
+    connection: Connection,
+    item_key: String,
+    slug: String,
+    variant_key: String,
+    seller_mode: String,
+    analytics_domain_key: AnalyticsDomainKey,
+    analytics_bucket_size_key: AnalyticsBucketSizeKey,
+    chart_detail: ChartDetail,
+    snapshot: MarketSnapshot,
+    live_sell_orders: Vec<WfmDetailedOrder>,
+    now: OffsetDateTime,
+    perf: crate::perf_log::PerfSpan,
+) -> Result<AnalyticsBuild> {
+    let statistics = load_stored_statistics(&connection, &item_key, &variant_key)?;
+    perf.mark("load-statistics");
+    let (history, history_fetched_at) =
+        load_chart_history(&connection, &item_key, &variant_key, analytics_domain_key, now);
+    perf.mark("load-history");
+    let mut input = ItemInput {
+        now,
+        item_key,
+        slug,
+        variant_key,
+        seller_mode,
+        statistics,
+        history,
+        history_fetched_at,
+        snapshot,
+        live_sell_orders,
+        recent_snapshots: Vec::new(),
+        snapshot_history: Vec::new(),
+        hourly_trades: Vec::new(),
+        item_details: None,
+        supply: SupplyInput::default(),
+    };
+
+    // The cache check comes before the rest is loaded: a hit needs no snapshot history and no
+    // chart assembly. The cache key is the snapshot and the statistics fetch stamps, both in hand.
+    let latest_stats_fetched_at = analytics_stats_fetched_at(&input, analytics_domain_key);
+    if let Some(cached) = load_cached_analytics(
+        &connection,
+        &input.item_key,
+        &input.variant_key,
+        &input.seller_mode,
+        analytics_domain_key,
+        analytics_bucket_size_key,
+        Some(input.snapshot.captured_at.as_str()),
         latest_stats_fetched_at.as_deref(),
     )? {
-        // Carries the connection and support rows, so the analysis builder above does not reopen
-        // or reload either.
+        // Carries the connection and inputs, so the analysis builder does not reopen or reload.
         perf.finish("total-analytics-cache-hit");
-        return Ok(AnalyticsBuild {
-            response: cached,
-            connection,
-            support_closed_rows,
-            snapshot,
-            live_sell_orders,
-        });
+        return Ok(AnalyticsBuild { response: cached, connection, input });
     }
     perf.mark("analytics-cache-miss");
 
-    let chart_points = if chart_detail == ChartDetail::Full {
-        let mut points = merge_snapshot_chart_points(
-            resample_rows(
-                &chart_closed_rows,
-                &chart_live_buy_rows,
-                analytics_domain_key,
-                analytics_bucket_size_key,
-            ),
-            load_snapshot_chart_points(
-                &connection,
-                &item_key,
-                &variant_key,
-                &seller_mode,
-                analytics_domain_key,
-                analytics_bucket_size_key,
-            )?,
-        );
-        if let Some(zone_bands) = historical_zone_bands.as_ref() {
-            for point in &mut points {
-                point.entry_zone = Some(zone_bands.entry_target);
-                point.exit_zone = Some(zone_bands.exit_target);
-            }
-        }
-        if let Some(zone_bands) = shared_exit_pricing.zone_bands.as_ref() {
-            if let Some(last_point) = points.last_mut() {
-                last_point.entry_zone = Some(zone_bands.entry_target);
-                last_point.exit_zone = Some(zone_bands.exit_target);
-            }
-        }
-        points
-    } else {
-        Vec::new()
-    };
-    let warmup_points = if chart_detail == ChartDetail::Full {
-        resample_warmup_rows(
-            &chart_closed_rows,
-            &chart_live_buy_rows,
-            analytics_domain_key,
-            analytics_bucket_size_key,
-        )
-    } else {
-        Vec::new()
-    };
-    perf.mark("chart-points");
-
-    let recent_snapshots = recent_snapshots(&connection, &item_key, &variant_key, &seller_mode, 12)?;
-    let liquidity_confidence = build_liquidity_confidence(&snapshot, &recent_snapshots);
-    let manipulation_confidence = build_manipulation_confidence(&recent_snapshots);
-    let zone_overview = build_entry_exit_zone_overview(
-        Some(&snapshot),
-        &trend_points,
-        shared_exit_pricing.zone_bands.as_ref(),
-    );
-    let orderbook_pressure = build_orderbook_pressure(Some(&snapshot));
-    let trend_quality_breakdown = build_trend_quality_breakdown(&trend_points);
-    let manipulation_risk_level = build_manipulation_risk(&snapshot, &recent_snapshots).risk_level;
-    let action_card = build_action_card(
-        &zone_overview,
-        &orderbook_pressure,
-        &trend_quality_breakdown,
-        &liquidity_confidence,
-        &manipulation_confidence,
-        Some(&snapshot),
-        &manipulation_risk_level,
-        liquidity_score_percent(&snapshot),
-    );
-    let response = ItemAnalyticsResponse {
-        item_key: item_key.clone(),
-        slug,
-        variant_key: variant_key.clone(),
-        variant_label,
-        chart_domain_key: analytics_domain_key.as_str().to_string(),
-        chart_bucket_size_key: analytics_bucket_size_key.as_str().to_string(),
-        computed_at: format_timestamp(now_utc())?,
-        source_snapshot_at,
-        source_stats_fetched_at: latest_stats_fetched_at,
-        current_snapshot: Some(snapshot.clone()),
-        chart_points,
-        warmup_points,
-        entry_exit_zone_overview: zone_overview,
-        orderbook_pressure,
-        trend_quality_breakdown,
-        action_card,
-    };
-
+    input.recent_snapshots = recent_snapshots(
+        &connection,
+        &input.item_key,
+        &input.variant_key,
+        &input.seller_mode,
+        RECENT_SNAPSHOT_COUNT as i64,
+    )?;
+    if chart_detail == ChartDetail::Full {
+        input.snapshot_history = load_snapshots_since(
+            &connection,
+            &input.item_key,
+            &input.variant_key,
+            &input.seller_mode,
+            now - analytics_domain_key.lookback(),
+        )?;
+    }
+    perf.mark("load-snapshots");
+    let response =
+        item_analytics(&input, analytics_domain_key, analytics_bucket_size_key, chart_detail)?;
     perf.mark("assemble");
+
     // Only a complete response may be cached. A `SignalsOnly` build has no chart points, and
     // caching it would serve an empty graph to the Charts tab.
     if chart_detail == ChartDetail::Full {
         persist_analytics_cache(
             &connection,
             &response,
-            &seller_mode,
+            &input.seller_mode,
             analytics_domain_key,
             analytics_bucket_size_key,
         )?;
         perf.mark("persist-cache");
     }
     // Best-effort: errors here must never fail the analytics response.
-    let _ = maybe_emit_recommendation_outcome(&connection, &response, &seller_mode);
+    let _ = maybe_emit_recommendation_outcome(&connection, &response, &input.seller_mode);
     // The chart points are the bulk of what crosses the Tauri bridge as JSON, and no stage timer
     // can see serialization — so the size is recorded alongside the timings.
     crate::perf_log::log_payload_size(
         "analytics",
-        &format!("{item_key}/chartPoints"),
+        &format!("{}/chartPoints", input.item_key),
         response.chart_points.len(),
     );
     perf.finish("total");
-    Ok(AnalyticsBuild {
-        response,
-        connection,
-        support_closed_rows,
-        snapshot,
-        live_sell_orders,
-    })
+    Ok(AnalyticsBuild { response, connection, input })
 }
 
 // ─── Backtest / recommendation outcome tracking ───────────────────────────────
@@ -13029,45 +7767,20 @@ pub async fn stop_arbitrage_scanner(app: tauri::AppHandle) -> Result<bool, Strin
 }
 
 #[cfg(test)]
-mod tests {
+#[path = "market_observatory_fixtures.rs"]
+mod fixtures;
 
+#[cfg(test)]
+mod tests {
     use super::{
-        build_action_card, build_confidence_summary, build_entry_exit_zone_overview,
-        build_liquidity_confidence, build_manipulation_risk, build_market_snapshot,
-        build_orderbook_pressure, build_relic_roi_score, build_supply_confidence,
-        apply_action_vetoes, build_time_of_day_liquidity, build_trend_quality_breakdown,
-        chance_for_refinement, VETO_RATIONALE_NO_EDGE, VETO_RATIONALE_RISK, VETO_RATIONALE_THIN,
-        compute_pressure_ratio, compute_stability, compute_zone_bands, confidence_percent,
-        confidence_score, efficiency_score_percent, extract_rank_stat_highlights,
-        initialize_market_observatory_schema, insert_statistics_rows_for_domain,
-        liquidity_score_percent, normalize_variant_key, persist_snapshot, pressure_label,
-        resample_rows, scoped_wfm_coalesce_key, scoped_wfm_orders_coalesce_key,
-        stale_arbitrage_scanner_progress, weighted_sell_percentile_price, AnalyticsBucketSizeKey,
-        AnalyticsChartPoint, AnalyticsDomainKey, ArbitrageScannerProgress, InternalStatsRow,
-        MarketConfidenceSummary, MarketSnapshot, RelicRefinementChanceProfile, WfmDetailedOrder,
-        WfmStatisticsRowApi,
+        build_time_of_day_liquidity, extract_rank_stat_highlights,
+        initialize_market_observatory_schema, insert_statistics_rows_for_domain, persist_snapshot,
+        scoped_wfm_coalesce_key, scoped_wfm_orders_coalesce_key, stale_arbitrage_scanner_progress,
+        AnalyticsBucketSizeKey, AnalyticsDomainKey, ArbitrageScannerProgress, InternalStatsRow,
+        MarketSnapshot, now_utc,
     };
     use crate::wfm_scheduler::RequestPriority;
     use rusqlite::Connection;
-    fn sample_order(
-        order_type: &str,
-        platinum: f64,
-        quantity: i64,
-        username: &str,
-    ) -> WfmDetailedOrder {
-        WfmDetailedOrder {
-            order_id: format!("{order_type}-{platinum}-{username}"),
-            order_type: order_type.to_string(),
-            platinum,
-            quantity,
-            per_trade: 1,
-            rank: None,
-            username: username.to_string(),
-            user_slug: Some(username.to_string()),
-            status: Some("online".to_string()),
-            updated_at: None,
-        }
-    }
 
     #[test]
     fn marks_stale_arbitrage_scan_as_error() {
@@ -13222,12 +7935,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn normalizes_variant_key_defaults_to_base() {
-        assert_eq!(normalize_variant_key(None), "base");
-        assert_eq!(normalize_variant_key(Some("  ")), "base");
-        assert_eq!(normalize_variant_key(Some("rank:5")), "rank:5");
-    }
 
     #[test]
     fn scopes_coalesce_keys_by_priority() {
@@ -13250,376 +7957,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn computes_pressure_ratio_and_labels() {
-        let strong_entry = compute_pressure_ratio(100, 40, 20, 10).expect("ratio");
-        assert!(strong_entry > 1.1);
-        // With enough buy orders the directional reading comes through.
-        assert_eq!(pressure_label(Some(strong_entry), 10), "Entry Pressure");
-        assert_eq!(pressure_label(Some(0.5), 10), "Exit Pressure");
-        // Below the minimum buy-order count the signal is gated to Balanced.
-        assert_eq!(pressure_label(Some(strong_entry), 2), "Balanced");
-        assert_eq!(pressure_label(Some(0.5), 2), "Balanced");
-    }
 
-    #[test]
-    fn builds_snapshot_metrics_from_filtered_orders() {
-        let snapshot = build_market_snapshot(
-            "2026-03-11T00:00:00Z",
-            &[
-                sample_order("sell", 10.0, 2, "alpha"),
-                sample_order("sell", 12.0, 1, "bravo"),
-                sample_order("sell", 11.0, 3, "charlie"),
-            ],
-            &[
-                sample_order("buy", 8.0, 2, "delta"),
-                sample_order("buy", 9.0, 1, "echo"),
-            ],
-        );
 
-        assert_eq!(snapshot.lowest_sell, Some(10.0));
-        assert_eq!(snapshot.highest_buy, Some(9.0));
-        assert_eq!(snapshot.spread, Some(1.0));
-        assert_eq!(snapshot.sell_order_count, 3);
-        assert_eq!(snapshot.buy_order_count, 2);
-    }
 
-    #[test]
-    fn resamples_native_rows_into_chart_points() {
-        let base_time = super::floor_timestamp(
-            super::now_utc() - time::Duration::hours(2),
-            AnalyticsBucketSizeKey::ThreeHours,
-        );
-        let rows = vec![
-            InternalStatsRow {
-                bucket_at: base_time,
-                source_kind: "closed".to_string(),
-                volume: 5.0,
-                min_price: Some(10.0),
-                max_price: Some(14.0),
-                open_price: Some(10.0),
-                closed_price: Some(12.0),
-                avg_price: Some(11.5),
-                wa_price: Some(11.8),
-                median: Some(12.0),
-                moving_avg: Some(11.0),
-                donch_top: Some(14.0),
-                donch_bot: Some(9.0),
-            },
-            InternalStatsRow {
-                bucket_at: base_time + time::Duration::hours(1),
-                source_kind: "closed".to_string(),
-                volume: 7.0,
-                min_price: Some(11.0),
-                max_price: Some(15.0),
-                open_price: Some(12.0),
-                closed_price: Some(13.0),
-                avg_price: Some(12.5),
-                wa_price: Some(12.8),
-                median: Some(12.0),
-                moving_avg: Some(11.5),
-                donch_top: Some(15.0),
-                donch_bot: Some(9.0),
-            },
-        ];
 
-        let points = resample_rows(
-            &rows,
-            &[],
-            AnalyticsDomainKey::FortyEightHours,
-            AnalyticsBucketSizeKey::ThreeHours,
-        );
 
-        assert_eq!(points.len(), 1);
-        assert_eq!(points[0].lowest_sell, Some(10.0));
-        assert_eq!(points[0].volume, 12.0);
-    }
 
-    #[test]
-    fn resamples_sparse_rows_into_visible_chart_points() {
-        let base_time = super::floor_timestamp(
-            super::now_utc() - time::Duration::days(2),
-            AnalyticsBucketSizeKey::TwentyFourHours,
-        );
-        let rows = vec![
-            InternalStatsRow {
-                bucket_at: base_time,
-                source_kind: "closed".to_string(),
-                volume: 12.0,
-                min_price: None,
-                max_price: None,
-                open_price: None,
-                closed_price: None,
-                avg_price: None,
-                wa_price: None,
-                median: Some(67.0),
-                moving_avg: None,
-                donch_top: None,
-                donch_bot: None,
-            },
-            InternalStatsRow {
-                bucket_at: base_time + time::Duration::hours(6),
-                source_kind: "closed".to_string(),
-                volume: 18.0,
-                min_price: None,
-                max_price: None,
-                open_price: None,
-                closed_price: None,
-                avg_price: None,
-                wa_price: Some(69.0),
-                median: Some(68.0),
-                moving_avg: None,
-                donch_top: None,
-                donch_bot: None,
-            },
-        ];
 
-        let points = resample_rows(
-            &rows,
-            &[],
-            AnalyticsDomainKey::SevenDays,
-            AnalyticsBucketSizeKey::TwentyFourHours,
-        );
-
-        assert_eq!(points.len(), 1);
-        assert_eq!(points[0].lowest_sell, Some(67.0));
-        assert_eq!(points[0].median_sell, Some(67.6));
-        assert_eq!(points[0].weighted_avg, Some(68.2));
-        assert_eq!(points[0].fair_value_high, Some(69.0));
-    }
-
-    #[test]
-    fn computes_short_term_slopes_from_hourly_points() {
-        let base_time = super::now_utc() - time::Duration::hours(6);
-        let points = (0..7)
-            .map(|index| AnalyticsChartPoint {
-                bucket_at: super::format_timestamp(base_time + time::Duration::hours(index as i64))
-                    .expect("timestamp"),
-                open_price: Some(60.0 + index as f64),
-                closed_price: Some(60.5 + index as f64),
-                low_price: Some(60.0 + index as f64),
-                high_price: Some(61.8 + index as f64),
-                lowest_sell: Some(60.0 + index as f64),
-                median_sell: Some(61.0 + index as f64),
-                moving_avg: Some(60.5 + index as f64),
-                weighted_avg: Some(60.8 + index as f64),
-                average_price: Some(60.6 + index as f64),
-                highest_buy: Some(58.0 + index as f64),
-                fair_value_low: Some(59.0),
-                fair_value_high: Some(66.0),
-                entry_zone: Some(61.0),
-                exit_zone: Some(65.0),
-                volume: 10.0,
-            })
-            .collect::<Vec<_>>();
-
-        let breakdown = build_trend_quality_breakdown(&points);
-        let lowest_sell = breakdown.tabs.get("lowestSell").expect("lowest sell tab");
-
-        assert!(lowest_sell.slope_1h.unwrap_or_default() > 0.0);
-        assert!(lowest_sell.slope_3h.unwrap_or_default() > 0.0);
-        assert!(lowest_sell.slope_6h.unwrap_or_default() > 0.0);
-    }
-
-    #[test]
-    fn merge_snapshot_chart_points_preserves_closed_fields_and_refreshes_live_fields() {
-        let stats_points = vec![AnalyticsChartPoint {
-            bucket_at: "2026-03-11T00:00:00Z".to_string(),
-            open_price: Some(20.0),
-            closed_price: Some(21.0),
-            low_price: Some(20.0),
-            high_price: Some(28.0),
-            lowest_sell: Some(20.0),
-            median_sell: Some(28.0),
-            moving_avg: Some(22.0),
-            weighted_avg: Some(23.0),
-            average_price: Some(24.0),
-            highest_buy: Some(18.0),
-            fair_value_low: Some(19.0),
-            fair_value_high: Some(25.0),
-            entry_zone: Some(20.0),
-            exit_zone: Some(24.0),
-            volume: 10.0,
-        }];
-        // Live snapshot points only carry the live floor and highest-buy; closed-trade
-        // fields are None (mirrors load_snapshot_chart_points).
-        let snapshot_points = vec![AnalyticsChartPoint {
-            bucket_at: "2026-03-11T00:00:00Z".to_string(),
-            open_price: None,
-            closed_price: None,
-            low_price: None,
-            high_price: None,
-            lowest_sell: Some(20.0),
-            median_sell: None,
-            moving_avg: None,
-            weighted_avg: None,
-            average_price: None,
-            highest_buy: Some(19.0),
-            fair_value_low: None,
-            fair_value_high: None,
-            entry_zone: None,
-            exit_zone: None,
-            volume: 0.0,
-        }];
-
-        let merged = super::merge_snapshot_chart_points(stats_points, snapshot_points);
-
-        assert_eq!(merged.len(), 1);
-        // Closed-trade fields stay sourced from the closed statistics line.
-        assert_eq!(merged[0].open_price, Some(20.0));
-        assert_eq!(merged[0].closed_price, Some(21.0));
-        assert_eq!(merged[0].low_price, Some(20.0));
-        assert_eq!(merged[0].high_price, Some(28.0));
-        assert_eq!(merged[0].median_sell, Some(28.0));
-        assert_eq!(merged[0].average_price, Some(24.0));
-        // Live fields refreshed from the snapshot.
-        assert_eq!(merged[0].lowest_sell, Some(20.0));
-        assert_eq!(merged[0].highest_buy, Some(19.0));
-        assert_eq!(merged[0].fair_value_high, Some(25.0));
-    }
-
-    #[test]
-    fn filter_variant_statistics_rows_treats_rank_zero_as_base_market() {
-        let rows = vec![
-            WfmStatisticsRowApi {
-                datetime: "2026-03-11T00:00:00Z".to_string(),
-                volume: Some(1.0),
-                min_price: Some(10.0),
-                max_price: Some(12.0),
-                open_price: Some(10.0),
-                closed_price: Some(11.0),
-                avg_price: Some(11.0),
-                wa_price: Some(11.0),
-                median: Some(11.0),
-                moving_avg: Some(11.0),
-                donch_top: None,
-                donch_bot: None,
-                order_type: Some("sell".to_string()),
-                mod_rank: Some(0),
-            },
-            WfmStatisticsRowApi {
-                datetime: "2026-03-11T01:00:00Z".to_string(),
-                volume: Some(1.0),
-                min_price: Some(20.0),
-                max_price: Some(22.0),
-                open_price: Some(20.0),
-                closed_price: Some(21.0),
-                avg_price: Some(21.0),
-                wa_price: Some(21.0),
-                median: Some(21.0),
-                moving_avg: Some(21.0),
-                donch_top: None,
-                donch_bot: None,
-                order_type: Some("sell".to_string()),
-                mod_rank: Some(2),
-            },
-        ];
-
-        let filtered_base = super::filter_variant_statistics_rows(rows.clone(), "base");
-        let filtered_rank_two = super::filter_variant_statistics_rows(rows, "rank:2");
-
-        assert_eq!(filtered_base.len(), 1);
-        assert_eq!(filtered_base[0].mod_rank, Some(0));
-        assert_eq!(filtered_rank_two.len(), 1);
-        assert_eq!(filtered_rank_two[0].mod_rank, Some(2));
-    }
-
-    #[test]
-    fn builds_analytics_panels_without_panicking() {
-        let snapshot = MarketSnapshot {
-            captured_at: "2026-03-11T00:00:00Z".to_string(),
-            lowest_sell: Some(10.0),
-            median_sell: Some(12.0),
-            highest_buy: Some(9.0),
-            spread: Some(1.0),
-            spread_pct: Some(10.0),
-            sell_order_count: 3,
-            sell_quantity: 6,
-            buy_order_count: 2,
-            buy_quantity: 4,
-            near_floor_seller_count: 2,
-            near_floor_quantity: 3,
-            unique_sell_users: 3,
-            unique_buy_users: 2,
-            pressure_ratio: Some(1.2),
-            entry_depth: 9.0,
-            exit_depth: 5.0,
-            depth_levels: vec![],
-        };
-        let points = vec![
-            AnalyticsChartPoint {
-                bucket_at: "2026-03-10T21:00:00Z".to_string(),
-                open_price: Some(11.2),
-                closed_price: Some(11.0),
-                low_price: Some(11.0),
-                high_price: Some(12.1),
-                lowest_sell: Some(11.0),
-                median_sell: Some(12.0),
-                moving_avg: Some(11.5),
-                weighted_avg: Some(11.7),
-                average_price: Some(11.6),
-                highest_buy: Some(10.0),
-                fair_value_low: Some(11.2),
-                fair_value_high: Some(12.5),
-                entry_zone: Some(11.0),
-                exit_zone: Some(12.0),
-                volume: 8.0,
-            },
-            AnalyticsChartPoint {
-                bucket_at: "2026-03-11T00:00:00Z".to_string(),
-                open_price: Some(10.8),
-                closed_price: Some(10.0),
-                low_price: Some(10.0),
-                high_price: Some(12.0),
-                lowest_sell: Some(10.0),
-                median_sell: Some(12.0),
-                moving_avg: Some(11.4),
-                weighted_avg: Some(11.6),
-                average_price: Some(11.5),
-                highest_buy: Some(9.0),
-                fair_value_low: Some(11.1),
-                fair_value_high: Some(12.6),
-                entry_zone: Some(11.0),
-                exit_zone: Some(12.0),
-                volume: 10.0,
-            },
-        ];
-
-        let zone = build_entry_exit_zone_overview(Some(&snapshot), &points, None);
-        let pressure = build_orderbook_pressure(Some(&snapshot));
-        let trend = build_trend_quality_breakdown(&points);
-        let action = build_action_card(
-            &zone,
-            &pressure,
-            &trend,
-            &build_confidence_summary("high", Vec::new()),
-            &build_confidence_summary("high", Vec::new()),
-            Some(&snapshot),
-            "Low",
-            80.0,
-        );
-
-        // The exact pressure label depends on tunable thresholds; this test only
-        // guarantees the panels build and produce valid, non-empty labels.
-        assert!(!pressure.pressure_label.is_empty());
-        assert!(!action.suggested_action.is_empty());
-        assert!(!zone.zone_quality.is_empty());
-
-        // The vetoes reach the finished card: action, tone and reason agree (rule version 2).
-        let vetoed = build_action_card(
-            &zone,
-            &pressure,
-            &trend,
-            &build_confidence_summary("high", Vec::new()),
-            &build_confidence_summary("high", Vec::new()),
-            Some(&snapshot),
-            "High",
-            80.0,
-        );
-        assert_eq!(vetoed.suggested_action, "Caution");
-        assert_eq!(vetoed.tone, "red");
-        assert!(vetoed.rationale.starts_with(VETO_RATIONALE_RISK));
-    }
 
     #[test]
     fn backtest_counts_only_the_current_rule_version() {
@@ -13648,345 +7992,21 @@ mod tests {
         assert_eq!(buy.trade_count, 1);
     }
 
-    #[test]
-    fn sold_48h_is_the_whole_window_and_unknown_when_stale() {
-        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
-        let row = |at: &str, volume: f64| InternalStatsRow {
-            bucket_at: super::parse_timestamp(at).unwrap(),
-            source_kind: "closed".to_string(),
-            volume,
-            min_price: None,
-            max_price: None,
-            open_price: None,
-            closed_price: None,
-            avg_price: None,
-            wa_price: None,
-            median: None,
-            moving_avg: None,
-            donch_top: None,
-            donch_bot: None,
-        };
-        // Fetched 10 hours ago: the window's oldest hour is 58 hours old and still counts.
-        let rows = vec![row("2026-12-10T02:00:00Z", 3.0), row("2026-12-12T01:00:00Z", 4.0)];
-        let fetched = super::parse_timestamp("2026-12-12T02:00:00Z");
-        assert_eq!(super::sold_48h_from_window(&rows, fetched, now), Some(7.0));
-        // A window fetched more than a day ago is unknown, not 0.
-        let stale = super::parse_timestamp("2026-12-10T12:00:00Z");
-        assert_eq!(super::sold_48h_from_window(&rows, stale, now), None);
-        assert_eq!(super::sold_48h_from_window(&[], fetched, now), None);
-        assert_eq!(super::sold_48h_from_window(&rows, None, now), None);
-    }
 
-    fn stats_row(at: &str, volume: f64, median: Option<f64>) -> InternalStatsRow {
-        InternalStatsRow {
-            bucket_at: super::parse_timestamp(at).unwrap(),
-            source_kind: "closed".to_string(),
-            volume,
-            min_price: None,
-            max_price: None,
-            open_price: None,
-            closed_price: None,
-            avg_price: None,
-            wa_price: None,
-            median,
-            moving_avg: None,
-            donch_top: None,
-            donch_bot: None,
-        }
-    }
 
-    #[test]
-    fn warmup_buckets_end_where_the_range_begins() {
-        // 60 daily rows ending today: a 30-day chart has ~30 older days to warm up from.
-        let today = super::floor_timestamp(super::now_utc(), AnalyticsBucketSizeKey::TwentyFourHours);
-        let rows: Vec<InternalStatsRow> = (0..60)
-            .map(|day| {
-                let at = (today - time::Duration::days(day))
-                    .format(&time::format_description::well_known::Rfc3339)
-                    .unwrap();
-                stats_row(&at, 2.0, Some(50.0))
-            })
-            .collect();
-        let visible = super::resample_rows(
-            &rows,
-            &[],
-            super::AnalyticsDomainKey::ThirtyDays,
-            AnalyticsBucketSizeKey::TwentyFourHours,
-        );
-        let warmup = super::resample_warmup_rows(
-            &rows,
-            &[],
-            super::AnalyticsDomainKey::ThirtyDays,
-            AnalyticsBucketSizeKey::TwentyFourHours,
-        );
-        assert!(!warmup.is_empty() && warmup.len() <= super::INDICATOR_WARMUP_BUCKETS as usize);
-        let first_visible = visible.first().unwrap().bucket_at.clone();
-        assert!(
-            warmup.iter().all(|point| point.bucket_at < first_visible),
-            "no warm-up bucket is also a visible one"
-        );
-        // 48h statistics hold nothing older than the range: no warm-up, never invented.
-        let hourly: Vec<InternalStatsRow> = (0..48)
-            .map(|hour| {
-                let at = (super::now_utc() - time::Duration::hours(hour))
-                    .format(&time::format_description::well_known::Rfc3339)
-                    .unwrap();
-                stats_row(&at, 1.0, Some(50.0))
-            })
-            .collect();
-        assert!(super::resample_warmup_rows(
-            &hourly,
-            &[],
-            super::AnalyticsDomainKey::FortyEightHours,
-            AnalyticsBucketSizeKey::OneHour,
-        )
-        .is_empty());
-    }
 
-    #[test]
-    fn price_range_takes_one_price_per_day() {
-        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
-        let mut rows: Vec<InternalStatsRow> = (1..=10)
-            .map(|day| stats_row(&format!("2026-12-{day:02}T00:00:00Z"), 5.0, Some(50.0 + day as f64)))
-            .collect();
-        // 24 hourly rows on the 12th, all at 90: still one day, not 24.
-        for hour in 0..12 {
-            rows.push(stats_row(&format!("2026-12-12T{hour:02}:00:00Z"), 1.0, Some(90.0)));
-        }
-        // Outside the window, and a day with no trades: both ignored.
-        rows.push(stats_row("2026-10-01T00:00:00Z", 5.0, Some(1.0)));
-        rows.push(stats_row("2026-12-11T00:00:00Z", 0.0, Some(500.0)));
-        let range = super::build_price_range_30d(&rows, Some(55.0), now);
-        assert_eq!(range.days, 11);
-        assert_eq!(range.low, Some(51.0));
-        assert_eq!(range.high, Some(90.0));
-        assert_eq!(range.median, Some(56.0));
-        // Days above 55: 56..60 and 90 = 6, one tie (55) counts half: 6.5 / 11.
-        assert_eq!(range.cheaper_than_pct, Some(59.0));
-    }
 
-    #[test]
-    fn price_range_needs_five_days_and_a_price() {
-        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
-        let rows: Vec<InternalStatsRow> = (1..=3)
-            .map(|day| stats_row(&format!("2026-12-{day:02}T00:00:00Z"), 5.0, Some(60.0)))
-            .collect();
-        let range = super::build_price_range_30d(&rows, Some(60.0), now);
-        assert_eq!((range.days, range.low, range.cheaper_than_pct), (3, None, None));
-        let rows: Vec<InternalStatsRow> = (1..=6)
-            .map(|day| stats_row(&format!("2026-12-{day:02}T00:00:00Z"), 5.0, Some(60.0)))
-            .collect();
-        assert_eq!(super::build_price_range_30d(&rows, None, now).cheaper_than_pct, None);
-    }
 
-    #[test]
-    fn market_age_prefers_the_release_date() {
-        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
-        let rows = vec![stats_row("2026-12-05T00:00:00Z", 2.0, Some(60.0))];
-        let fresh = super::build_market_age(&rows, Some("2026-12-01"), now);
-        assert_eq!((fresh.age_days, fresh.is_new), (Some(11), true));
-        // An old release is never new, however recent its first trade in the window.
-        let old = super::build_market_age(&rows, Some("2019-03-04"), now);
-        assert!(!old.is_new);
-    }
 
-    #[test]
-    fn market_age_without_release_needs_a_launch() {
-        let now = super::parse_timestamp("2026-12-12T12:00:00Z").unwrap();
-        let launch: Vec<InternalStatsRow> = (2..=11)
-            .map(|day| stats_row(&format!("2026-12-{day:02}T00:00:00Z"), 40.0, Some(300.0 - day as f64 * 20.0)))
-            .collect();
-        let age = super::build_market_age(&launch, None, now);
-        assert_eq!((age.age_days, age.is_new), (Some(10), true));
-        // A thin old item whose first trade in the window is recent: a few trades, not new.
-        let thin = vec![stats_row("2026-12-05T00:00:00Z", 2.0, Some(20.0))];
-        assert!(!super::build_market_age(&thin, None, now).is_new);
-        // Trades from the window's start: age unknown, not new.
-        let mut old = launch.clone();
-        old.push(stats_row("2026-09-14T00:00:00Z", 3.0, Some(40.0)));
-        let age = super::build_market_age(&old, None, now);
-        assert_eq!((age.age_days, age.is_new), (None, false));
-        assert!(!super::build_market_age(&[], None, now).is_new);
-    }
 
-    #[test]
-    fn high_manipulation_risk_overrides_any_action() {
-        for action in ["Buy", "Hold", "Wait", "Caution"] {
-            assert_eq!(
-                apply_action_vetoes(action, "High", Some(10.0), 90.0),
-                ("Caution", Some(VETO_RATIONALE_RISK))
-            );
-        }
-    }
 
-    #[test]
-    fn no_edge_at_the_current_floor_means_wait() {
-        assert_eq!(
-            apply_action_vetoes("Buy", "Low", Some(0.0), 90.0),
-            ("Wait", Some(VETO_RATIONALE_NO_EDGE))
-        );
-        assert_eq!(
-            apply_action_vetoes("Hold", "Moderate", Some(-3.0), 90.0),
-            ("Wait", Some(VETO_RATIONALE_NO_EDGE))
-        );
-        // Unknown edge is not a veto: the zone check already ran on the data that exists.
-        assert_eq!(apply_action_vetoes("Buy", "Low", None, 90.0), ("Buy", None));
-    }
 
-    #[test]
-    fn thin_liquidity_caps_the_verdict() {
-        assert_eq!(
-            apply_action_vetoes("Buy", "Low", Some(5.0), 30.0),
-            ("Wait", Some(VETO_RATIONALE_THIN))
-        );
-        assert_eq!(
-            apply_action_vetoes("Buy", "Low", Some(5.0), 50.0),
-            ("Hold", Some(VETO_RATIONALE_THIN))
-        );
-        assert_eq!(apply_action_vetoes("Hold", "Low", Some(5.0), 50.0), ("Hold", None));
-        assert_eq!(apply_action_vetoes("Buy", "Low", Some(5.0), 60.0), ("Buy", None));
-    }
 
-    #[test]
-    fn vetoes_never_raise_a_weak_verdict() {
-        assert_eq!(apply_action_vetoes("Wait", "Low", Some(-5.0), 10.0), ("Wait", None));
-        assert_eq!(apply_action_vetoes("Caution", "Moderate", Some(-5.0), 10.0), ("Caution", None));
-    }
 
-    #[test]
-    fn computes_integer_zone_bands_inside_the_historical_range() {
-        let zone =
-            compute_zone_bands(Some(55.0), Some(70.0), Some(58.0), Some(63.0)).expect("zone bands");
 
-        assert_eq!(zone.entry_low, 55.0);
-        assert_eq!(zone.entry_high, 58.0);
-        assert_eq!(zone.exit_low, 67.0);
-        assert_eq!(zone.exit_high, 70.0);
-        assert_eq!(zone.entry_target, 57.0);
-        assert_eq!(zone.exit_target, 69.0);
-    }
 
-    #[test]
-    fn keeps_entry_zone_from_climbing_too_high_when_market_bias_rises() {
-        let zone =
-            compute_zone_bands(Some(55.0), Some(70.0), Some(60.0), Some(66.0)).expect("zone bands");
 
-        assert_eq!(zone.entry_low, 57.0);
-        assert_eq!(zone.entry_high, 60.0);
-        assert_eq!(zone.exit_low, 67.0);
-        assert_eq!(zone.exit_high, 70.0);
-    }
 
-    #[test]
-    fn downgrades_zone_quality_when_history_is_sparse() {
-        let snapshot = sample_snapshot("2026-03-11T00:00:00Z");
-        let points = vec![AnalyticsChartPoint {
-            bucket_at: "2026-03-11T00:00:00Z".to_string(),
-            open_price: Some(58.0),
-            closed_price: Some(59.0),
-            low_price: Some(58.0),
-            high_price: Some(63.0),
-            lowest_sell: Some(58.0),
-            median_sell: Some(60.0),
-            moving_avg: Some(59.0),
-            weighted_avg: Some(60.0),
-            average_price: Some(59.5),
-            highest_buy: Some(56.0),
-            fair_value_low: Some(57.0),
-            fair_value_high: Some(61.0),
-            entry_zone: Some(58.0),
-            exit_zone: Some(60.0),
-            volume: 6.0,
-        }];
-
-        let zone = build_entry_exit_zone_overview(Some(&snapshot), &points, None);
-
-        assert_eq!(zone.zone_quality, "Watch");
-        assert_eq!(zone.confidence_summary.level, "low");
-    }
-
-    #[test]
-    fn downgrades_trend_confidence_when_hourly_history_is_sparse() {
-        let points = vec![
-            AnalyticsChartPoint {
-                bucket_at: "2026-03-11T00:00:00Z".to_string(),
-                open_price: Some(60.0),
-                closed_price: Some(60.0),
-                low_price: Some(60.0),
-                high_price: Some(61.0),
-                lowest_sell: Some(60.0),
-                median_sell: Some(61.0),
-                moving_avg: Some(60.5),
-                weighted_avg: Some(60.7),
-                average_price: Some(60.6),
-                highest_buy: Some(58.0),
-                fair_value_low: Some(59.0),
-                fair_value_high: Some(62.0),
-                entry_zone: Some(59.0),
-                exit_zone: Some(61.0),
-                volume: 4.0,
-            },
-            AnalyticsChartPoint {
-                bucket_at: "2026-03-11T01:00:00Z".to_string(),
-                open_price: Some(60.0),
-                closed_price: Some(60.1),
-                low_price: Some(60.0),
-                high_price: Some(61.1),
-                lowest_sell: Some(60.0),
-                median_sell: Some(61.0),
-                moving_avg: Some(60.5),
-                weighted_avg: Some(60.7),
-                average_price: Some(60.6),
-                highest_buy: Some(58.0),
-                fair_value_low: Some(59.0),
-                fair_value_high: Some(62.0),
-                entry_zone: Some(59.0),
-                exit_zone: Some(61.0),
-                volume: 4.0,
-            },
-        ];
-
-        let breakdown = build_trend_quality_breakdown(&points);
-
-        assert_eq!(breakdown.confidence_summary.level, "low");
-    }
-
-    #[test]
-    fn liquidity_confidence_respects_tape_depth() {
-        let base_time = super::now_utc() - time::Duration::hours(7);
-        let snapshot = sample_snapshot(
-            &super::format_timestamp(base_time + time::Duration::hours(7)).expect("timestamp"),
-        );
-        let sparse_confidence = build_liquidity_confidence(&snapshot, &[snapshot.clone()]);
-        let dense_history = vec![
-            sample_snapshot(&super::format_timestamp(base_time).expect("timestamp")),
-            sample_snapshot(
-                &super::format_timestamp(base_time + time::Duration::hours(1)).expect("timestamp"),
-            ),
-            sample_snapshot(
-                &super::format_timestamp(base_time + time::Duration::hours(2)).expect("timestamp"),
-            ),
-            sample_snapshot(
-                &super::format_timestamp(base_time + time::Duration::hours(3)).expect("timestamp"),
-            ),
-            sample_snapshot(
-                &super::format_timestamp(base_time + time::Duration::hours(4)).expect("timestamp"),
-            ),
-            sample_snapshot(
-                &super::format_timestamp(base_time + time::Duration::hours(5)).expect("timestamp"),
-            ),
-            sample_snapshot(
-                &super::format_timestamp(base_time + time::Duration::hours(6)).expect("timestamp"),
-            ),
-            sample_snapshot(
-                &super::format_timestamp(base_time + time::Duration::hours(7)).expect("timestamp"),
-            ),
-        ];
-        let dense_confidence = build_liquidity_confidence(&snapshot, &dense_history);
-
-        assert_eq!(sparse_confidence.level, "low");
-        assert_eq!(dense_confidence.level, "high");
-    }
 
     #[test]
     fn time_of_day_liquidity_builds_weekday_grid_with_normalized_heat_scores() {
@@ -14066,7 +8086,7 @@ mod tests {
         )
         .expect("insert 48h stats");
 
-        let summary = build_time_of_day_liquidity(&connection, item_key, variant_key, seller_mode)
+        let summary = build_time_of_day_liquidity(&connection, item_key, variant_key, seller_mode, now_utc())
             .expect("time of day summary");
 
         // 7 weekdays × 12 two-hour blocks.
@@ -14108,73 +8128,8 @@ mod tests {
         assert_eq!(noon.liquidity_samples, 1);
     }
 
-    #[test]
-    fn manipulation_risk_degrades_when_tape_is_sparse() {
-        let snapshot = sample_snapshot("2026-03-11T00:00:00Z");
-        let sparse_recent = vec![
-            sample_snapshot("2026-03-10T23:00:00Z"),
-            sample_snapshot("2026-03-11T00:00:00Z"),
-        ];
 
-        let risk = build_manipulation_risk(&snapshot, &sparse_recent);
 
-        assert_eq!(risk.confidence_summary.level, "low");
-        assert!(
-            risk.signals
-                .iter()
-                .find(|signal| signal.key == "liquidity_withdrawal")
-                .map(|signal| signal.active)
-                .unwrap_or(false)
-                == false
-        );
-    }
-
-    #[test]
-    fn persistent_thin_market_escalates_manipulation_risk() {
-        let mut snapshot = sample_snapshot("2026-03-11T06:00:00Z");
-        snapshot.sell_order_count = 3;
-        snapshot.unique_sell_users = 2;
-        snapshot.buy_order_count = 1;
-
-        let recent = (0..6)
-            .map(|hour| {
-                let mut entry = sample_snapshot(
-                    &super::format_timestamp(
-                        super::parse_timestamp("2026-03-11T00:00:00Z").unwrap()
-                            + time::Duration::hours(hour),
-                    )
-                    .unwrap(),
-                );
-                entry.sell_order_count = 3;
-                entry.unique_sell_users = 2;
-                entry.buy_order_count = 1;
-                entry
-            })
-            .collect::<Vec<_>>();
-
-        let risk = build_manipulation_risk(&snapshot, &recent);
-
-        assert_eq!(risk.risk_level, "High");
-        assert_eq!(risk.efficiency_penalty_pct, 45);
-    }
-
-    #[test]
-    fn supply_confidence_stays_variant_agnostic_for_drop_sources() {
-        let low_confidence = build_supply_confidence("drop-sources", &[], &[]);
-        let high_confidence = build_supply_confidence(
-            "drop-sources",
-            &[],
-            &[super::DropSourceEntry {
-                location: "Void Capture".to_string(),
-                chance: Some(0.02),
-                rarity: Some("Rare".to_string()),
-                source_type: Some("Mission Reward".to_string()),
-            }],
-        );
-
-        assert_eq!(low_confidence.level, "low");
-        assert_eq!(high_confidence.level, "high");
-    }
 
     #[test]
     fn extracts_rank_stat_highlights_from_raw_json() {
@@ -14547,148 +8502,9 @@ mod tests {
         .expect("cache usability"),);
     }
 
-    #[test]
-    fn arbitrage_basket_cost_respects_component_quantities() {
-        let set_root = super::SetRootCatalogRecord {
-            item_key: "1".to_string(),
-            slug: "example_set".to_string(),
-            name: "Example Set".to_string(),
-            image_path: None,
-        };
-        let component_records = vec![
-            super::CachedSetComponentRecord {
-                set_item_key: "1".to_string(),
-                set_slug: "example_set".to_string(),
-                set_name: "Example Set".to_string(),
-                set_image_path: None,
-                component_item_key: Some("2".to_string()),
-                component_slug: "first_part".to_string(),
-                component_name: "First Part".to_string(),
-                component_image_path: None,
-                quantity_in_set: 2,
-                sort_order: 0,
-                fetched_at: "2026-03-12T00:00:00Z".to_string(),
-            },
-            super::CachedSetComponentRecord {
-                set_item_key: "1".to_string(),
-                set_slug: "example_set".to_string(),
-                set_name: "Example Set".to_string(),
-                set_image_path: None,
-                component_item_key: Some("3".to_string()),
-                component_slug: "second_part".to_string(),
-                component_name: "Second Part".to_string(),
-                component_image_path: None,
-                quantity_in_set: 1,
-                sort_order: 1,
-                fetched_at: "2026-03-12T00:00:00Z".to_string(),
-            },
-        ];
-        let component_models = vec![
-            Some(super::ScannerPriceModel {
-                entry_low: Some(10.0),
-                entry_high: Some(12.0),
-                recommended_entry_price: Some(12.0),
-                exit_low: Some(18.0),
-                exit_high: Some(20.0),
-                recommended_exit_price: Some(18.0),
-                current_stats_price: Some(11.0),
-                liquidity_score: 70.0,
-                sale_state: "Healthy".to_string(),
-                confidence_summary: super::build_confidence_summary("high", Vec::new()),
-            }),
-            Some(super::ScannerPriceModel {
-                entry_low: Some(5.0),
-                entry_high: Some(6.0),
-                recommended_entry_price: Some(6.0),
-                exit_low: Some(9.0),
-                exit_high: Some(10.0),
-                recommended_exit_price: Some(9.0),
-                current_stats_price: Some(5.0),
-                liquidity_score: 64.0,
-                sale_state: "Healthy".to_string(),
-                confidence_summary: super::build_confidence_summary("high", Vec::new()),
-            }),
-        ];
-        let set_model = super::ScannerPriceModel {
-            entry_low: Some(28.0),
-            entry_high: Some(30.0),
-            recommended_entry_price: Some(30.0),
-            exit_low: Some(42.0),
-            exit_high: Some(46.0),
-            recommended_exit_price: Some(42.0),
-            current_stats_price: Some(41.0),
-            liquidity_score: 82.0,
-            sale_state: "Fast mover".to_string(),
-            confidence_summary: super::build_confidence_summary("high", Vec::new()),
-        };
 
-        let entry = super::build_arbitrage_set_entry(
-            &set_root,
-            Some(&set_model),
-            &component_records,
-            &component_models,
-        );
 
-        assert_eq!(entry.basket_entry_cost, Some(30.0));
-        assert_eq!(entry.gross_margin, Some(12.0));
-        assert_eq!(entry.components[0].quantity_in_set, 2);
-        assert!(entry.note.contains("Set sale state: Fast mover"));
-    }
 
-    #[test]
-    fn relic_refinement_chance_lookup_and_score_behave() {
-        let profile = RelicRefinementChanceProfile {
-            intact: Some(25.33),
-            exceptional: Some(23.33),
-            flawless: Some(20.0),
-            radiant: Some(16.67),
-        };
-        assert_eq!(chance_for_refinement(&profile, "intact"), Some(25.33));
-        assert_eq!(chance_for_refinement(&profile, "radiant"), Some(16.67));
-        assert_eq!(super::normalized_relic_chance(20.0), 0.2);
-        assert_eq!(super::normalized_relic_chance(2.5), 0.025);
-
-        let high_confidence = MarketConfidenceSummary {
-            level: "high".to_string(),
-            label: "High confidence".to_string(),
-            reasons: Vec::new(),
-            is_degraded: false,
-        };
-        let low_confidence = MarketConfidenceSummary {
-            level: "low".to_string(),
-            label: "Low confidence".to_string(),
-            reasons: vec!["Thin history".to_string()],
-            is_degraded: true,
-        };
-
-        let strong_score = build_relic_roi_score(Some(22.0), 78.0, &high_confidence);
-        let weak_score = build_relic_roi_score(Some(3.0), 28.0, &low_confidence);
-
-        assert!(strong_score > weak_score);
-        assert!(strong_score > 50.0);
-    }
-
-    #[test]
-    fn relic_roi_expected_value_uses_percent_chance() {
-        let expected_contribution = super::normalized_relic_chance(20.0) * 50.0;
-        assert!((expected_contribution - 10.0).abs() < f64::EPSILON);
-    }
-
-    #[test]
-    fn relic_roi_opportunity_uses_run_value() {
-        let summary = super::RelicRoiRefinementSummary {
-            refinement_key: super::RELIC_REFINEMENT_INTACT.to_string(),
-            refinement_label: "Intact".to_string(),
-            run_value: Some(14.0),
-            liquidity_score: 72.0,
-            relic_roi_score: 80.0,
-            confidence_summary: super::build_confidence_summary("high", Vec::new()),
-            note: "example".to_string(),
-        };
-
-        assert_eq!(summary.run_value, Some(14.0));
-        assert!(summary.relic_roi_score > 0.0);
-    }
 
     #[test]
     fn scanner_price_model_cache_reuses_existing_prime_item_model() {
@@ -14734,574 +8550,23 @@ mod tests {
         assert_eq!(refreshed_statistics_count, 0);
     }
 
-    #[test]
-    fn resolved_recommended_entry_price_prefers_better_live_floor() {
-        assert_eq!(
-            super::resolved_recommended_entry_price(Some(58.0), Some(55.0)),
-            Some(55.0)
-        );
-        assert_eq!(
-            super::resolved_recommended_entry_price(Some(58.0), Some(61.0)),
-            Some(58.0)
-        );
-    }
 
-    /// Minimal stats row for exit-pricing tests: only price + volume matter to the anchors.
-    fn build_stats_row(bucket_at: time::OffsetDateTime, price: f64, volume: f64) -> InternalStatsRow {
-        InternalStatsRow {
-            bucket_at,
-            source_kind: "closed".to_string(),
-            volume,
-            min_price: Some(price - 1.0),
-            max_price: Some(price + 1.0),
-            open_price: Some(price),
-            closed_price: Some(price),
-            avg_price: Some(price),
-            wa_price: Some(price),
-            median: Some(price),
-            moving_avg: Some(price),
-            donch_top: Some(price + 1.0),
-            donch_bot: Some(price - 1.0),
-        }
-    }
 
-    #[test]
-    fn volume_weighting_ignores_a_thin_spike_bucket() {
-        // Two busy buckets at ~100 and one single-trade bucket at 300: the weighted median must
-        // stay with the volume, not the loudest print.
-        let points = [(100.0, 40.0), (102.0, 35.0), (300.0, 1.0)];
-        let weighted = super::volume_weighted_percentile(&points, 0.5).expect("weighted median");
-        assert!(
-            weighted <= 102.0,
-            "one thin 300p bucket should not set the price, got {weighted}"
-        );
 
-        // With volume data missing entirely it must still produce a sane plain median.
-        let unweighted = super::volume_weighted_percentile(
-            &[(100.0, 0.0), (102.0, 0.0), (300.0, 0.0)],
-            0.5,
-        )
-        .expect("fallback median");
-        assert_eq!(unweighted, 102.0);
-    }
 
-    #[test]
-    fn winsorizing_clamps_outliers_without_reordering() {
-        let series = [100.0, 101.0, 99.0, 100.0, 102.0, 98.0, 300.0];
-        let clamped = super::winsorized_series(&series);
-        assert_eq!(clamped.len(), series.len(), "length must be preserved");
-        // Chronology intact — the spike is still the newest bucket, just pulled back.
-        assert!(clamped[6] < 130.0, "spike should be clamped, got {}", clamped[6]);
-        assert_eq!(&clamped[..6], &series[..6], "normal values must pass through");
-    }
 
-    #[test]
-    fn a_sustained_rise_still_moves_the_anchor() {
-        // Guard against over-correcting: winsorizing must not flatten a genuine trend, or the
-        // app would under-price every rising item — the opposite failure, and a costlier one.
-        let series = [100.0, 104.0, 108.0, 112.0, 116.0, 120.0, 124.0, 128.0];
-        let clamped = super::winsorized_series(&series);
-        let recent = super::median_recent_prices(&clamped, 3).expect("recent median");
-        assert!(
-            recent >= 120.0,
-            "a real uptrend must still lift the anchor, got {recent}"
-        );
-    }
 
-    #[test]
-    fn exit_price_tracks_traded_volume_not_a_lone_recent_print() {
-        // A steady ~100p item whose newest bucket holds a single 300p trade. No zone bands, so
-        // the anchors alone decide — this is the case the old unfiltered mean got badly wrong.
-        let base_time = super::now_utc() - time::Duration::days(12);
-        let mut rows = Vec::new();
-        for day in 0..11 {
-            let price = 100.0 + ((day % 3) as f64) - 1.0;
-            rows.push(build_stats_row(base_time + time::Duration::days(day), price, 30.0));
-        }
-        rows.push(build_stats_row(base_time + time::Duration::days(11), 300.0, 1.0));
 
-        let recommended = super::historical_recommended_exit_price(Some(90.0), &rows, None, None)
-            .expect("recommended exit");
 
-        assert!(
-            recommended <= 110.0,
-            "a single thin 300p print must not drive the exit price, got {recommended}"
-        );
-        assert!(
-            recommended >= 95.0,
-            "must not over-correct below the real market, got {recommended}"
-        );
-    }
 
-    #[test]
-    fn exit_price_follows_a_real_sustained_move() {
-        // Same shape, but the rise is real and traded at volume across many buckets. Here the
-        // recommendation SHOULD follow it up — recency is the feature, outliers are the bug.
-        let base_time = super::now_utc() - time::Duration::days(12);
-        let mut rows = Vec::new();
-        for day in 0..6 {
-            rows.push(build_stats_row(base_time + time::Duration::days(day), 100.0, 30.0));
-        }
-        for day in 6..12 {
-            rows.push(build_stats_row(base_time + time::Duration::days(day), 150.0, 30.0));
-        }
-
-        let recommended = super::historical_recommended_exit_price(Some(90.0), &rows, None, None)
-            .expect("recommended exit");
-
-        assert!(
-            recommended >= 120.0,
-            "a genuine volume-backed rise must lift the exit price, got {recommended}"
-        );
-    }
-
-    #[test]
-    fn historical_recommended_exit_price_ignores_single_spiky_bucket() {
-        let base_time = super::now_utc() - time::Duration::days(10);
-        let rows = vec![
-            InternalStatsRow {
-                bucket_at: base_time,
-                source_kind: "closed".to_string(),
-                volume: 12.0,
-                min_price: Some(61.0),
-                max_price: Some(67.0),
-                open_price: Some(62.0),
-                closed_price: Some(63.0),
-                avg_price: Some(63.0),
-                wa_price: Some(63.0),
-                median: Some(63.0),
-                moving_avg: Some(63.0),
-                donch_top: Some(67.0),
-                donch_bot: Some(61.0),
-            },
-            InternalStatsRow {
-                bucket_at: base_time + time::Duration::days(2),
-                source_kind: "closed".to_string(),
-                volume: 10.0,
-                min_price: Some(62.0),
-                max_price: Some(68.0),
-                open_price: Some(63.0),
-                closed_price: Some(64.0),
-                avg_price: Some(64.0),
-                wa_price: Some(64.0),
-                median: Some(64.0),
-                moving_avg: Some(64.0),
-                donch_top: Some(68.0),
-                donch_bot: Some(62.0),
-            },
-            InternalStatsRow {
-                bucket_at: base_time + time::Duration::days(4),
-                source_kind: "closed".to_string(),
-                volume: 9.0,
-                min_price: Some(63.0),
-                max_price: Some(69.0),
-                open_price: Some(64.0),
-                closed_price: Some(65.0),
-                avg_price: Some(65.0),
-                wa_price: Some(65.0),
-                median: Some(65.0),
-                moving_avg: Some(65.0),
-                donch_top: Some(69.0),
-                donch_bot: Some(63.0),
-            },
-            InternalStatsRow {
-                bucket_at: base_time + time::Duration::days(6),
-                source_kind: "closed".to_string(),
-                volume: 11.0,
-                min_price: Some(64.0),
-                max_price: Some(70.0),
-                open_price: Some(65.0),
-                closed_price: Some(66.0),
-                avg_price: Some(66.0),
-                wa_price: Some(66.0),
-                median: Some(66.0),
-                moving_avg: Some(66.0),
-                donch_top: Some(70.0),
-                donch_bot: Some(64.0),
-            },
-            InternalStatsRow {
-                bucket_at: base_time + time::Duration::days(8),
-                source_kind: "closed".to_string(),
-                volume: 1.0,
-                min_price: Some(80.0),
-                max_price: Some(95.0),
-                open_price: Some(86.0),
-                closed_price: Some(90.0),
-                avg_price: Some(90.0),
-                wa_price: Some(90.0),
-                median: Some(90.0),
-                moving_avg: Some(90.0),
-                donch_top: Some(95.0),
-                donch_bot: Some(80.0),
-            },
-        ];
-
-        let zone = super::ZoneBands {
-            entry_low: 57.0,
-            entry_high: 60.0,
-            exit_low: 67.0,
-            exit_high: 71.0,
-            entry_target: 59.0,
-            exit_target: 69.0,
-        };
-
-        let recommended =
-            super::historical_recommended_exit_price(Some(59.0), &rows, Some(&zone), None)
-                .expect("recommended exit");
-
-        // The single 90-plat spike bucket is ignored: the result stays near the
-        // ~65-67 cluster / zone exit, nowhere near the spike.
-        assert_eq!(recommended, 67.0);
-        assert!(recommended < 75.0);
-    }
-
-    #[test]
-    fn shared_exit_pricing_caps_zone_and_target_with_live_ladder() {
-        let base_time = super::now_utc() - time::Duration::days(10);
-        let rows = vec![
-            InternalStatsRow {
-                bucket_at: base_time,
-                source_kind: "closed".to_string(),
-                volume: 12.0,
-                min_price: Some(61.0),
-                max_price: Some(69.0),
-                open_price: Some(62.0),
-                closed_price: Some(64.0),
-                avg_price: Some(64.0),
-                wa_price: Some(64.0),
-                median: Some(64.0),
-                moving_avg: Some(64.0),
-                donch_top: Some(69.0),
-                donch_bot: Some(61.0),
-            },
-            InternalStatsRow {
-                bucket_at: base_time + time::Duration::days(2),
-                source_kind: "closed".to_string(),
-                volume: 10.0,
-                min_price: Some(63.0),
-                max_price: Some(70.0),
-                open_price: Some(64.0),
-                closed_price: Some(65.0),
-                avg_price: Some(65.0),
-                wa_price: Some(65.0),
-                median: Some(65.0),
-                moving_avg: Some(65.0),
-                donch_top: Some(70.0),
-                donch_bot: Some(63.0),
-            },
-            InternalStatsRow {
-                bucket_at: base_time + time::Duration::days(4),
-                source_kind: "closed".to_string(),
-                volume: 10.0,
-                min_price: Some(64.0),
-                max_price: Some(71.0),
-                open_price: Some(65.0),
-                closed_price: Some(66.0),
-                avg_price: Some(66.0),
-                wa_price: Some(66.0),
-                median: Some(66.0),
-                moving_avg: Some(66.0),
-                donch_top: Some(71.0),
-                donch_bot: Some(64.0),
-            },
-        ];
-
-        let zone = super::ZoneBands {
-            entry_low: 57.0,
-            entry_high: 60.0,
-            exit_low: 67.0,
-            exit_high: 71.0,
-            entry_target: 59.0,
-            exit_target: 69.0,
-        };
-        let snapshot = MarketSnapshot {
-            captured_at: "2026-03-11T00:00:00Z".to_string(),
-            lowest_sell: Some(61.0),
-            median_sell: Some(67.0),
-            highest_buy: Some(58.0),
-            spread: Some(3.0),
-            spread_pct: Some(4.7),
-            sell_order_count: 9,
-            sell_quantity: 9,
-            buy_order_count: 6,
-            buy_quantity: 8,
-            near_floor_seller_count: 2,
-            near_floor_quantity: 2,
-            unique_sell_users: 9,
-            unique_buy_users: 6,
-            pressure_ratio: Some(0.82),
-            entry_depth: 8.0,
-            exit_depth: 5.0,
-            depth_levels: Vec::new(),
-        };
-        let sell_orders = vec![
-            WfmDetailedOrder {
-                order_id: "1".to_string(),
-                order_type: "sell".to_string(),
-                platinum: 61.0,
-                quantity: 1,
-                per_trade: 1,
-                rank: None,
-                username: "a".to_string(),
-                user_slug: Some("a".to_string()),
-                status: Some("ingame".to_string()),
-                updated_at: None,
-            },
-            WfmDetailedOrder {
-                order_id: "2".to_string(),
-                order_type: "sell".to_string(),
-                platinum: 62.0,
-                quantity: 1,
-                per_trade: 1,
-                rank: None,
-                username: "b".to_string(),
-                user_slug: Some("b".to_string()),
-                status: Some("ingame".to_string()),
-                updated_at: None,
-            },
-            WfmDetailedOrder {
-                order_id: "3".to_string(),
-                order_type: "sell".to_string(),
-                platinum: 63.0,
-                quantity: 1,
-                per_trade: 1,
-                rank: None,
-                username: "c".to_string(),
-                user_slug: Some("c".to_string()),
-                status: Some("ingame".to_string()),
-                updated_at: None,
-            },
-            WfmDetailedOrder {
-                order_id: "4".to_string(),
-                order_type: "sell".to_string(),
-                platinum: 64.0,
-                quantity: 1,
-                per_trade: 1,
-                rank: None,
-                username: "d".to_string(),
-                user_slug: Some("d".to_string()),
-                status: Some("ingame".to_string()),
-                updated_at: None,
-            },
-        ];
-
-        let pricing = super::build_shared_exit_pricing(
-            Some(59.0),
-            &rows,
-            Some(&zone),
-            None,
-            Some(&snapshot),
-            &sell_orders,
-        );
-
-        assert_eq!(pricing.recommended_exit_price, Some(63.0));
-        assert_eq!(
-            pricing.zone_bands.as_ref().map(|entry| entry.exit_high),
-            Some(64.0)
-        );
-        assert_eq!(
-            pricing.zone_bands.as_ref().map(|entry| entry.exit_target),
-            Some(63.0)
-        );
-    }
-
-    #[test]
-    fn shared_exit_pricing_preserves_historical_zone_without_live_cap() {
-        let rows = vec![InternalStatsRow {
-            bucket_at: super::now_utc() - time::Duration::days(2),
-            source_kind: "closed".to_string(),
-            volume: 10.0,
-            min_price: Some(62.0),
-            max_price: Some(70.0),
-            open_price: Some(63.0),
-            closed_price: Some(65.0),
-            avg_price: Some(65.0),
-            wa_price: Some(65.0),
-            median: Some(65.0),
-            moving_avg: Some(65.0),
-            donch_top: Some(70.0),
-            donch_bot: Some(62.0),
-        }];
-        let zone = super::ZoneBands {
-            entry_low: 57.0,
-            entry_high: 60.0,
-            exit_low: 67.0,
-            exit_high: 71.0,
-            entry_target: 59.0,
-            exit_target: 69.0,
-        };
-
-        let pricing =
-            super::build_shared_exit_pricing(Some(59.0), &rows, Some(&zone), None, None, &[]);
-
-        assert_eq!(
-            pricing.zone_bands.as_ref().map(|entry| entry.exit_high),
-            Some(69.0)
-        );
-        assert_eq!(
-            pricing.zone_bands.as_ref().map(|entry| entry.exit_target),
-            Some(67.0)
-        );
-        assert_eq!(pricing.recommended_exit_price, Some(67.0));
-    }
 
     // ── Calculation audit tests ─────────────────────────────────────────────
 
-    #[test]
-    fn confidence_score_and_confidence_percent_agree() {
-        // confidence_score must delegate to confidence_percent so all features
-        // use the same numeric scale regardless of which helper they call.
-        let high = build_confidence_summary("high", vec![]);
-        let medium = build_confidence_summary("medium", vec![]);
-        let low = build_confidence_summary("low", vec![]);
-        assert_eq!(confidence_score("high"), confidence_percent(&high));
-        assert_eq!(confidence_score("medium"), confidence_percent(&medium));
-        assert_eq!(confidence_score("low"), confidence_percent(&low));
-        // Unknown levels normalise to medium (the safe default); both helpers agree.
-        let unknown = build_confidence_summary("unknown", vec![]);
-        assert_eq!(confidence_score("unknown"), confidence_percent(&unknown));
-        assert_eq!(confidence_percent(&unknown), confidence_percent(&medium));
-    }
 
-    #[test]
-    fn wall_quantity_cap_prevents_bot_listing_from_dominating_exit_price() {
-        // A realistic bot wall scenario: one seller with 9000 units at the floor price,
-        // plus many normal sellers at higher prices.
-        let mut orders = vec![
-            sample_order("sell", 85.0, 9000, "bot_seller"), // wall
-        ];
-        for i in 0..89 {
-            orders.push(sample_order(
-                "sell",
-                89.0 + (i % 5) as f64,
-                2,
-                &format!("seller_{i}"),
-            ));
-        }
 
-        // Without wall capping the wall dominates and percentile returns floor (≈85).
-        // With the cap the wall weight is sqrt(50)≈7 vs 89 sellers at sqrt(2)≈1.4 each,
-        // so the 40th percentile should land above the floor at 89p.
-        let price_at_40 =
-            weighted_sell_percentile_price(&orders, 40.0).expect("should return a price");
-        assert!(
-            price_at_40 >= 89.0,
-            "expected exit percentile above floor (got {price_at_40})"
-        );
-    }
 
-    #[test]
-    fn market_depth_not_inflated_by_wall_listing() {
-        // A market dominated by a bot wall: 1 seller with 9000 qty, 3 tiny buy orders.
-        // Without the cap, activity_index exceeds 120 (max depth tier) solely from quantity.
-        // With the cap, depth correctly reflects the sparse real participation.
-        let wall_snapshot = MarketSnapshot {
-            captured_at: "2026-01-01T00:00:00Z".to_string(),
-            lowest_sell: Some(85.0),
-            median_sell: Some(107.0),
-            highest_buy: Some(82.0),
-            spread: Some(3.0),
-            spread_pct: Some(3.5),
-            sell_order_count: 1,
-            sell_quantity: 9000,
-            buy_order_count: 3,
-            buy_quantity: 6,
-            near_floor_seller_count: 1,
-            near_floor_quantity: 9000,
-            unique_sell_users: 1,
-            unique_buy_users: 3,
-            pressure_ratio: Some(0.3),
-            entry_depth: 6.0,
-            exit_depth: 9000.0,
-            depth_levels: vec![],
-        };
-        let score = liquidity_score_percent(&wall_snapshot);
-        // Without fix: activity_index ≈ 0.5×9006 = 4503 → max depth tier = 100
-        // With fix: capped_qty = min(9000, 1×10)=10, capped_buy=min(6,3×10)=6 → activity_index = 0.35×4 + 0.45×16 + 0.20×4 = 9.6 → depth=20
-        // Even after demand_balance=20 (weak buy side), score should be well below 80.
-        assert!(
-            score < 80.0,
-            "wall-dominated market should not score as highly liquid (got {score})"
-        );
-    }
 
-    #[test]
-    fn compute_stability_uses_fallback_prices_when_median_sell_absent() {
-        fn make_point(weighted_avg: f64, closed_price: f64) -> AnalyticsChartPoint {
-            AnalyticsChartPoint {
-                bucket_at: "2026-01-01T00:00:00Z".to_string(),
-                open_price: None,
-                closed_price: Some(closed_price),
-                low_price: None,
-                high_price: None,
-                lowest_sell: None,
-                median_sell: None, // ← absent as in stats-only path
-                moving_avg: None,
-                weighted_avg: Some(weighted_avg),
-                average_price: None,
-                highest_buy: None,
-                fair_value_low: None,
-                fair_value_high: None,
-                entry_zone: None,
-                exit_zone: None,
-                volume: 10.0,
-            }
-        }
-        let points = vec![
-            make_point(90.0, 90.0),
-            make_point(91.0, 91.0),
-            make_point(90.5, 90.5),
-        ];
-        let (stability, _volatility, _noise) = compute_stability(&points);
-        assert!(
-            stability > 50.0,
-            "stability should reflect fallback price series, not default 50 (got {stability})"
-        );
-    }
 
-    #[test]
-    fn relic_roi_score_differentiates_high_value_relics() {
-        let high_confidence = build_confidence_summary("high", vec![]);
-        let score_low_ev = build_relic_roi_score(Some(5.0), 80.0, &high_confidence);
-        let score_mid_ev = build_relic_roi_score(Some(30.0), 80.0, &high_confidence);
-        let score_high_ev = build_relic_roi_score(Some(60.0), 80.0, &high_confidence);
-        let score_max_ev = build_relic_roi_score(Some(80.0), 80.0, &high_confidence);
-
-        // Scores must be strictly increasing with EV
-        assert!(
-            score_low_ev < score_mid_ev,
-            "5p EV ({score_low_ev}) should score lower than 30p EV ({score_mid_ev})"
-        );
-        assert!(
-            score_mid_ev < score_high_ev,
-            "30p EV ({score_mid_ev}) should score lower than 60p EV ({score_high_ev})"
-        );
-        assert!(
-            score_high_ev < score_max_ev,
-            "60p EV ({score_high_ev}) should score lower than 80p EV ({score_max_ev})"
-        );
-        // The old formula capped at 33p EV; verify we no longer plateau early
-        assert!(
-            (score_max_ev - score_mid_ev) > 5.0,
-            "there should be meaningful score gap between 30p and 80p EV"
-        );
-        // All scores stay in valid range
-        assert!(score_max_ev <= 100.0);
-        assert!(score_low_ev >= 0.0);
-    }
-
-    #[test]
-    fn efficiency_score_penalizes_high_risk_and_rewards_high_liquidity() {
-        // Low risk, good liquidity, decent margin → should score well
-        let good =
-            efficiency_score_percent(Some(80.0), Some(96.0), 75.0, 0).expect("efficiency score");
-        // High risk (45% penalty) → should score much lower
-        let risky =
-            efficiency_score_percent(Some(80.0), Some(96.0), 75.0, 45).expect("efficiency score");
-        assert!(good > risky, "high risk should reduce efficiency score");
-        assert!(good <= 100.0 && good >= 0.0);
-        assert!(risky <= 100.0 && risky >= 0.0);
-    }
 
     fn history_row(ts: &str, median: f64) -> super::InternalStatsRow {
         super::InternalStatsRow {

@@ -1,0 +1,3500 @@
+{
+  "board": [
+    {
+      "actions": [
+        {
+          "itemName": "mesa_prime_neuroptics_blueprint",
+          "itemSlug": "mesa_prime_neuroptics_blueprint",
+          "kind": "sellPart",
+          "labelKey": "opp.actionSell",
+          "labelParams": {},
+          "price": 50
+        }
+      ],
+      "category": "complete",
+      "confidence": 0.8,
+      "confidenceLabel": "High",
+      "cost": 0,
+      "estValue": 140,
+      "id": "set-complete:mesa_prime_set",
+      "imagePath": null,
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonTest",
+          "textParams": {}
+        }
+      ],
+      "score": 140.0,
+      "setSlug": "mesa_prime_set",
+      "subjectKey": "mesa_prime_set",
+      "subtitleKey": null,
+      "subtitleParams": {},
+      "titleKey": "opp.completeTitle",
+      "titleParams": {
+        "name": "set-complete:mesa_prime_set"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    },
+    {
+      "actions": [
+        {
+          "itemName": "primed_ravage",
+          "itemSlug": "primed_ravage",
+          "kind": "sellPart",
+          "labelKey": "opp.actionSell",
+          "labelParams": {},
+          "price": 50
+        }
+      ],
+      "category": "sell",
+      "confidence": 0.9,
+      "confidenceLabel": "High",
+      "cost": 0,
+      "estValue": 95,
+      "id": "sell-holding:primed_ravage",
+      "imagePath": null,
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonTest",
+          "textParams": {}
+        }
+      ],
+      "score": 95.0,
+      "setSlug": null,
+      "subjectKey": "primed_ravage",
+      "subtitleKey": null,
+      "subtitleParams": {},
+      "titleKey": "opp.sellTitle",
+      "titleParams": {
+        "name": "sell-holding:primed_ravage"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    },
+    {
+      "actions": [
+        {
+          "itemName": "tempo_royale",
+          "itemSlug": "tempo_royale",
+          "kind": "sellPart",
+          "labelKey": "opp.actionSell",
+          "labelParams": {},
+          "price": 50
+        }
+      ],
+      "category": "sell",
+      "confidence": 0.6,
+      "confidenceLabel": "Medium",
+      "cost": 0,
+      "estValue": 70,
+      "id": "sell-holding:tempo_royale",
+      "imagePath": null,
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonTest",
+          "textParams": {}
+        }
+      ],
+      "score": 70.0,
+      "setSlug": null,
+      "subjectKey": "tempo_royale",
+      "subtitleKey": null,
+      "subtitleParams": {},
+      "titleKey": "opp.sellTitle",
+      "titleParams": {
+        "name": "sell-holding:tempo_royale"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    },
+    {
+      "actions": [
+        {
+          "itemName": "gara_prime_chassis_blueprint",
+          "itemSlug": "gara_prime_chassis_blueprint",
+          "kind": "sellPart",
+          "labelKey": "opp.actionSell",
+          "labelParams": {},
+          "price": 50
+        }
+      ],
+      "category": "complete",
+      "confidence": 0.39,
+      "confidenceLabel": "Low",
+      "cost": 0,
+      "estValue": 120,
+      "id": "set-complete:gara_prime_set",
+      "imagePath": null,
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "warning",
+          "source": "market",
+          "textKey": "opp.reasonNewItem",
+          "textParams": {}
+        },
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonTest",
+          "textParams": {}
+        }
+      ],
+      "score": 60.0,
+      "setSlug": "gara_prime_set",
+      "subjectKey": "gara_prime_set",
+      "subtitleKey": null,
+      "subtitleParams": {},
+      "titleKey": "opp.completeTitle",
+      "titleParams": {
+        "name": "set-complete:gara_prime_set"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    },
+    {
+      "actions": [
+        {
+          "itemName": "sheev_hilt",
+          "itemSlug": "sheev_hilt",
+          "kind": "sellPart",
+          "labelKey": "opp.actionSell",
+          "labelParams": {},
+          "price": 50
+        }
+      ],
+      "category": "reprice",
+      "confidence": 0.5,
+      "confidenceLabel": "Medium",
+      "cost": 0,
+      "estValue": 40,
+      "id": "reprice:sheev_hilt",
+      "imagePath": null,
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonTest",
+          "textParams": {}
+        }
+      ],
+      "score": 40.0,
+      "setSlug": null,
+      "subjectKey": "sheev_hilt",
+      "subtitleKey": null,
+      "subtitleParams": {},
+      "titleKey": "opp.repriceTitle",
+      "titleParams": {
+        "name": "reprice:sheev_hilt"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    },
+    {
+      "actions": [
+        {
+          "itemName": "Carrier Prime Set",
+          "itemSlug": "carrier_prime_set",
+          "kind": "viewItem",
+          "labelKey": "opp.actionViewSetAnalysis",
+          "labelParams": {},
+          "price": 89
+        }
+      ],
+      "category": "flip",
+      "confidence": 0.47318227255221545,
+      "confidenceLabel": "Medium",
+      "cost": 62,
+      "estValue": 27,
+      "id": "set-flip:carrier_prime_set",
+      "imagePath": "items/images/en/thumbs/carrier_prime_set.1f39e6e9ecef0225b0755dd5c89f3cc8.128x128.png",
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonPartsCostVsSell",
+          "textParams": {
+            "cost": "62",
+            "roi": "44",
+            "sell": "89"
+          }
+        },
+        {
+          "icon": "market",
+          "source": "market",
+          "textKey": "opp.reasonSpeculative",
+          "textParams": {}
+        }
+      ],
+      "score": 12.775921358909818,
+      "setSlug": "carrier_prime_set",
+      "subjectKey": "set:carrier_prime_set",
+      "subtitleKey": "opp.flipSubtitle",
+      "subtitleParams": {
+        "n": "4"
+      },
+      "titleKey": "opp.flipTitle",
+      "titleParams": {
+        "name": "Carrier Prime Set"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    },
+    {
+      "actions": [
+        {
+          "itemName": "Glaive Prime Set",
+          "itemSlug": "glaive_prime_set",
+          "kind": "viewItem",
+          "labelKey": "opp.actionViewSetAnalysis",
+          "labelParams": {},
+          "price": 66
+        }
+      ],
+      "category": "flip",
+      "confidence": 0.45377934033082346,
+      "confidenceLabel": "Medium",
+      "cost": 39,
+      "estValue": 27,
+      "id": "set-flip:glaive_prime_set",
+      "imagePath": "items/images/en/thumbs/glaive_prime_set.17767ab370f143a315df90177995ef92.128x128.png",
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonPartsCostVsSell",
+          "textParams": {
+            "cost": "39",
+            "roi": "69",
+            "sell": "66"
+          }
+        },
+        {
+          "icon": "market",
+          "source": "market",
+          "textKey": "opp.reasonSpeculative",
+          "textParams": {}
+        }
+      ],
+      "score": 12.252042188932233,
+      "setSlug": "glaive_prime_set",
+      "subjectKey": "set:glaive_prime_set",
+      "subtitleKey": "opp.flipSubtitle",
+      "subtitleParams": {
+        "n": "3"
+      },
+      "titleKey": "opp.flipTitle",
+      "titleParams": {
+        "name": "Glaive Prime Set"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    },
+    {
+      "actions": [
+        {
+          "itemName": "Latron Prime Set",
+          "itemSlug": "latron_prime_set",
+          "kind": "viewItem",
+          "labelKey": "opp.actionViewSetAnalysis",
+          "labelParams": {},
+          "price": 72
+        }
+      ],
+      "category": "flip",
+      "confidence": 0.4675835535288938,
+      "confidenceLabel": "Medium",
+      "cost": 51,
+      "estValue": 21,
+      "id": "set-flip:latron_prime_set",
+      "imagePath": "items/images/en/thumbs/latron_prime_set.5c8b8009acbdb97fd49177ba155ecfbe.128x128.png",
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonPartsCostVsSell",
+          "textParams": {
+            "cost": "51",
+            "roi": "41",
+            "sell": "72"
+          }
+        },
+        {
+          "icon": "market",
+          "source": "market",
+          "textKey": "opp.reasonSpeculative",
+          "textParams": {}
+        }
+      ],
+      "score": 9.81925462410677,
+      "setSlug": "latron_prime_set",
+      "subjectKey": "set:latron_prime_set",
+      "subtitleKey": "opp.flipSubtitle",
+      "subtitleParams": {
+        "n": "4"
+      },
+      "titleKey": "opp.flipTitle",
+      "titleParams": {
+        "name": "Latron Prime Set"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    },
+    {
+      "actions": [
+        {
+          "itemName": "Karak Wraith Set",
+          "itemSlug": "karak_wraith_set",
+          "kind": "viewItem",
+          "labelKey": "opp.actionViewSetAnalysis",
+          "labelParams": {},
+          "price": 75
+        }
+      ],
+      "category": "flip",
+      "confidence": 0.34131056231256074,
+      "confidenceLabel": "Low",
+      "cost": 55,
+      "estValue": 20,
+      "id": "set-flip:karak_wraith_set",
+      "imagePath": "items/images/en/thumbs/karak_wraith_set.b26c71305a536b33e469bc4a8866adea.128x128.png",
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonPartsCostVsSell",
+          "textParams": {
+            "cost": "55",
+            "roi": "36",
+            "sell": "75"
+          }
+        },
+        {
+          "icon": "market",
+          "source": "market",
+          "textKey": "opp.reasonSpeculative",
+          "textParams": {}
+        }
+      ],
+      "score": 6.826211246251215,
+      "setSlug": "karak_wraith_set",
+      "subjectKey": "set:karak_wraith_set",
+      "subtitleKey": "opp.flipSubtitle",
+      "subtitleParams": {
+        "n": "4"
+      },
+      "titleKey": "opp.flipTitle",
+      "titleParams": {
+        "name": "Karak Wraith Set"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    },
+    {
+      "actions": [
+        {
+          "itemName": "Ash Prime Set",
+          "itemSlug": "ash_prime_set",
+          "kind": "viewItem",
+          "labelKey": "opp.actionViewSetAnalysis",
+          "labelParams": {},
+          "price": 56
+        }
+      ],
+      "category": "flip",
+      "confidence": 0.29361744142319496,
+      "confidenceLabel": "Low",
+      "cost": 34,
+      "estValue": 22,
+      "id": "set-flip:ash_prime_set",
+      "imagePath": "items/images/en/thumbs/ash_prime_set.9f3f82bee82a9741531857cf76eb6594.128x128.png",
+      "pricedAt": null,
+      "reasons": [
+        {
+          "icon": "warning",
+          "source": "market",
+          "textKey": "opp.reasonNewItem",
+          "textParams": {}
+        },
+        {
+          "icon": "math",
+          "source": "market",
+          "textKey": "opp.reasonPartsCostVsSell",
+          "textParams": {
+            "cost": "34",
+            "roi": "65",
+            "sell": "56"
+          }
+        },
+        {
+          "icon": "market",
+          "source": "market",
+          "textKey": "opp.reasonSpeculative",
+          "textParams": {}
+        }
+      ],
+      "score": 6.459583711310289,
+      "setSlug": "ash_prime_set",
+      "subjectKey": "set:ash_prime_set",
+      "subtitleKey": "opp.flipSubtitle",
+      "subtitleParams": {
+        "n": "4"
+      },
+      "titleKey": "opp.flipTitle",
+      "titleParams": {
+        "name": "Ash Prime Set"
+      },
+      "urgency": "persistent",
+      "valueBasis": "profit"
+    }
+  ],
+  "models": {
+    "54a73e65e779893a797fff22": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 4.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff23": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 62.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 4.0,
+      "saleState": "Healthy"
+    },
+    "54a73e65e779893a797fff24": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 8.0,
+      "entryLow": 6.0,
+      "exitHigh": 10.0,
+      "exitLow": 9.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 7.0,
+      "recommendedExitPrice": 9.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff2c": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 12.0,
+      "entryLow": 10.0,
+      "exitHigh": 23.0,
+      "exitLow": 19.0,
+      "liquidityScore": 65.97967941999774,
+      "recommendedEntryPrice": 11.0,
+      "recommendedExitPrice": 21.0,
+      "saleState": "Healthy"
+    },
+    "54a73e65e779893a797fff31": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 9.0,
+      "entryLow": 7.0,
+      "exitHigh": 12.0,
+      "exitLow": 10.0,
+      "liquidityScore": 58.96643957305113,
+      "recommendedEntryPrice": 8.0,
+      "recommendedExitPrice": 11.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff39": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 4.0,
+      "entryLow": 2.0,
+      "exitHigh": 6.0,
+      "exitLow": 5.0,
+      "liquidityScore": 72.208055531172,
+      "recommendedEntryPrice": 3.0,
+      "recommendedExitPrice": 5.0,
+      "saleState": "Healthy"
+    },
+    "54a73e65e779893a797fff3e": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 8.0,
+      "entryLow": 6.0,
+      "exitHigh": 10.0,
+      "exitLow": 9.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 7.0,
+      "recommendedExitPrice": 9.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff40": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 52.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 4.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff41": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 3.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff42": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 52.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 4.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff43": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 11.0,
+      "entryLow": 9.0,
+      "exitHigh": 19.0,
+      "exitLow": 15.0,
+      "liquidityScore": 47.14542377212983,
+      "recommendedEntryPrice": 10.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff44": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 14.0,
+      "entryLow": 12.0,
+      "exitHigh": 19.0,
+      "exitLow": 15.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 13.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff45": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 7.0,
+      "entryLow": 5.0,
+      "exitHigh": 10.0,
+      "exitLow": 8.0,
+      "liquidityScore": 43.121414797705796,
+      "recommendedEntryPrice": 6.0,
+      "recommendedExitPrice": 9.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff49": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 12.0,
+      "entryLow": 10.0,
+      "exitHigh": 19.0,
+      "exitLow": 15.0,
+      "liquidityScore": 44.93563091692517,
+      "recommendedEntryPrice": 11.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff4a": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 17.0,
+      "entryLow": 15.0,
+      "exitHigh": 24.0,
+      "exitLow": 20.0,
+      "liquidityScore": 47.39468711186568,
+      "recommendedEntryPrice": 16.0,
+      "recommendedExitPrice": 22.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff4b": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 12.0,
+      "entryLow": 10.0,
+      "exitHigh": 19.0,
+      "exitLow": 15.0,
+      "liquidityScore": 55.07366045337808,
+      "recommendedEntryPrice": 11.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff4c": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 14.0,
+      "entryLow": 12.0,
+      "exitHigh": 19.0,
+      "exitLow": 15.0,
+      "liquidityScore": 60.254018510737644,
+      "recommendedEntryPrice": 13.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Healthy"
+    },
+    "54a73e65e779893a797fff53": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 4.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff54": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 4.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff55": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 4.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff56": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 4.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff57": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 3.0,
+      "entryLow": 1.0,
+      "exitHigh": 5.0,
+      "exitLow": 4.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 2.0,
+      "recommendedExitPrice": 4.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff5e": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 10.0,
+      "entryLow": 8.0,
+      "exitHigh": 13.0,
+      "exitLow": 11.0,
+      "liquidityScore": 51.44127926146249,
+      "recommendedEntryPrice": 9.0,
+      "recommendedExitPrice": 12.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff5f": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 9.0,
+      "entryLow": 7.0,
+      "exitHigh": 11.0,
+      "exitLow": 10.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 8.0,
+      "recommendedExitPrice": 10.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff60": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 34.0,
+      "entryLow": 32.0,
+      "exitHigh": 40.0,
+      "exitLow": 36.0,
+      "liquidityScore": 50.00958093160012,
+      "recommendedEntryPrice": 33.0,
+      "recommendedExitPrice": 38.0,
+      "saleState": "Moderate"
+    },
+    "54a73e65e779893a797fff68": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 10.0,
+      "entryLow": 8.0,
+      "exitHigh": 14.0,
+      "exitLow": 11.0,
+      "liquidityScore": 62.0,
+      "recommendedEntryPrice": 9.0,
+      "recommendedExitPrice": 12.0,
+      "saleState": "Healthy"
+    },
+    "54a73e65e779893a797fff69": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 25.0,
+      "entryLow": 23.0,
+      "exitHigh": 30.0,
+      "exitLow": 26.0,
+      "liquidityScore": 74.08370310642563,
+      "recommendedEntryPrice": 24.0,
+      "recommendedExitPrice": 28.0,
+      "saleState": "Healthy"
+    },
+    "54a73e65e779893a797fff6b": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 8.0,
+      "entryLow": 6.0,
+      "exitHigh": 14.0,
+      "exitLow": 10.0,
+      "liquidityScore": 69.70564591003543,
+      "recommendedEntryPrice": 7.0,
+      "recommendedExitPrice": 12.0,
+      "saleState": "Healthy"
+    },
+    "54a73e65e779893a797fff7b": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 10.0,
+      "entryLow": 7.0,
+      "exitHigh": 15.0,
+      "exitLow": 11.0,
+      "liquidityScore": 61.576912808898925,
+      "recommendedEntryPrice": 9.0,
+      "recommendedExitPrice": 13.0,
+      "saleState": "Healthy"
+    },
+    "559daa9fe779897b3263c2c7": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 8.0,
+      "entryLow": 6.0,
+      "exitHigh": 12.0,
+      "exitLow": 9.0,
+      "liquidityScore": 60.163312944599056,
+      "recommendedEntryPrice": 7.0,
+      "recommendedExitPrice": 10.0,
+      "saleState": "Healthy"
+    },
+    "559daaa7e779897b35d626c6": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 8.0,
+      "entryLow": 6.0,
+      "exitHigh": 14.0,
+      "exitLow": 10.0,
+      "liquidityScore": 55.0112581588359,
+      "recommendedEntryPrice": 7.0,
+      "recommendedExitPrice": 12.0,
+      "saleState": "Moderate"
+    },
+    "559daaafe779897b399db0fd": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 14.0,
+      "entryLow": 12.0,
+      "exitHigh": 16.0,
+      "exitLow": 15.0,
+      "liquidityScore": 73.54261176849784,
+      "recommendedEntryPrice": 13.0,
+      "recommendedExitPrice": 15.0,
+      "saleState": "Healthy"
+    },
+    "559daab7e779897b3d86cb8f": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 8.0,
+      "entryLow": 6.0,
+      "exitHigh": 11.0,
+      "exitLow": 9.0,
+      "liquidityScore": 57.232726391894474,
+      "recommendedEntryPrice": 7.0,
+      "recommendedExitPrice": 10.0,
+      "saleState": "Moderate"
+    },
+    "559daac1e779897b4253a85e": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 8.0,
+      "entryLow": 6.0,
+      "exitHigh": 13.0,
+      "exitLow": 9.0,
+      "liquidityScore": 44.948309004404415,
+      "recommendedEntryPrice": 7.0,
+      "recommendedExitPrice": 11.0,
+      "saleState": "Moderate"
+    },
+    "559daacae779897b47b74c13": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 40.0,
+      "entryLow": 37.0,
+      "exitHigh": 49.0,
+      "exitLow": 45.0,
+      "liquidityScore": 67.03346038240218,
+      "recommendedEntryPrice": 39.0,
+      "recommendedExitPrice": 47.0,
+      "saleState": "Healthy"
+    },
+    "559daad1e779897b4be73862": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 11.0,
+      "entryLow": 9.0,
+      "exitHigh": 15.0,
+      "exitLow": 12.0,
+      "liquidityScore": 44.41392197763122,
+      "recommendedEntryPrice": 10.0,
+      "recommendedExitPrice": 13.0,
+      "saleState": "Moderate"
+    },
+    "559daad8e779897b4f59525f": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 7.0,
+      "entryLow": 5.0,
+      "exitHigh": 10.0,
+      "exitLow": 8.0,
+      "liquidityScore": 43.3082405530441,
+      "recommendedEntryPrice": 6.0,
+      "recommendedExitPrice": 9.0,
+      "saleState": "Moderate"
+    },
+    "5667568bf9001cd2824a6828": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 14.0,
+      "entryLow": 12.0,
+      "exitHigh": 19.0,
+      "exitLow": 15.0,
+      "liquidityScore": 44.71544932327983,
+      "recommendedEntryPrice": 13.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Moderate"
+    },
+    "5667568bf9001cd2824a6829": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 13.0,
+      "entryLow": 11.0,
+      "exitHigh": 19.0,
+      "exitLow": 15.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 12.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Moderate"
+    },
+    "5667568bf9001cd2824a682a": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 15.0,
+      "entryLow": 13.0,
+      "exitHigh": 19.0,
+      "exitLow": 16.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 14.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Moderate"
+    },
+    "5667568ff9001cd2824a682b": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 17.0,
+      "entryLow": 15.0,
+      "exitHigh": 27.0,
+      "exitLow": 23.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 16.0,
+      "recommendedExitPrice": 25.0,
+      "saleState": "Moderate"
+    },
+    "56783f24cbfa8f0432dd898d": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 8.0,
+      "entryLow": 6.0,
+      "exitHigh": 10.0,
+      "exitLow": 9.0,
+      "liquidityScore": 52.0,
+      "recommendedEntryPrice": 7.0,
+      "recommendedExitPrice": 9.0,
+      "saleState": "Moderate"
+    },
+    "56783f24cbfa8f0432dd898f": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 45.0,
+      "entryLow": 42.0,
+      "exitHigh": 58.0,
+      "exitLow": 54.0,
+      "liquidityScore": 83.89069754948429,
+      "recommendedEntryPrice": 44.0,
+      "recommendedExitPrice": 56.0,
+      "saleState": "Fast mover"
+    },
+    "56783f24cbfa8f0432dd8996": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 87.0,
+      "entryLow": 84.0,
+      "exitHigh": 91.0,
+      "exitLow": 88.0,
+      "liquidityScore": 67.59746750745936,
+      "recommendedEntryPrice": 86.0,
+      "recommendedExitPrice": 89.0,
+      "saleState": "Healthy"
+    },
+    "56783f24cbfa8f0432dd899b": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 7.0,
+      "entryLow": 5.0,
+      "exitHigh": 10.0,
+      "exitLow": 8.0,
+      "liquidityScore": 52.407843303021906,
+      "recommendedEntryPrice": 6.0,
+      "recommendedExitPrice": 9.0,
+      "saleState": "Moderate"
+    },
+    "56783f24cbfa8f0432dd899d": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 54.0,
+      "entryLow": 52.0,
+      "exitHigh": 68.0,
+      "exitLow": 64.0,
+      "liquidityScore": 64.8256200472605,
+      "recommendedEntryPrice": 53.0,
+      "recommendedExitPrice": 66.0,
+      "saleState": "Healthy"
+    },
+    "56783f24cbfa8f0432dd899f": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 60.0,
+      "entryLow": 55.0,
+      "exitHigh": 78.0,
+      "exitLow": 72.0,
+      "liquidityScore": 48.75865175893725,
+      "recommendedEntryPrice": 58.0,
+      "recommendedExitPrice": 75.0,
+      "saleState": "Moderate"
+    },
+    "56783f24cbfa8f0432dd89a1": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 63.0,
+      "entryLow": 60.0,
+      "exitHigh": 74.0,
+      "exitLow": 70.0,
+      "liquidityScore": 66.79765050412769,
+      "recommendedEntryPrice": 62.0,
+      "recommendedExitPrice": 72.0,
+      "saleState": "Healthy"
+    },
+    "56783f24cbfa8f0432dd89a5": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 60.0,
+      "entryLow": 57.0,
+      "exitHigh": 69.0,
+      "exitLow": 65.0,
+      "liquidityScore": 88.38355959216256,
+      "recommendedEntryPrice": 59.0,
+      "recommendedExitPrice": 67.0,
+      "saleState": "Fast mover"
+    },
+    "56783f24cbfa8f0432dd89a9": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 7.0,
+      "entryLow": 5.0,
+      "exitHigh": 10.0,
+      "exitLow": 8.0,
+      "liquidityScore": 67.0648694050835,
+      "recommendedEntryPrice": 6.0,
+      "recommendedExitPrice": 9.0,
+      "saleState": "Healthy"
+    },
+    "56783f24cbfa8f0432dd89ad": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 50.0,
+      "entryLow": 48.0,
+      "exitHigh": 58.0,
+      "exitLow": 54.0,
+      "liquidityScore": 65.69212652488567,
+      "recommendedEntryPrice": 49.0,
+      "recommendedExitPrice": 56.0,
+      "saleState": "Healthy"
+    },
+    "57bc9c99e506eb45ea25145c": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 5.0,
+      "entryLow": 3.0,
+      "exitHigh": 8.0,
+      "exitLow": 6.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 4.0,
+      "recommendedExitPrice": 7.0,
+      "saleState": "Moderate"
+    },
+    "583580fb2c2ada003badef88": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 7.0,
+      "entryLow": 5.0,
+      "exitHigh": 10.0,
+      "exitLow": 8.0,
+      "liquidityScore": 42.98504496499732,
+      "recommendedEntryPrice": 6.0,
+      "recommendedExitPrice": 9.0,
+      "saleState": "Moderate"
+    },
+    "58b57068eb26db5c31192116": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 5.0,
+      "entryLow": 3.0,
+      "exitHigh": 7.0,
+      "exitLow": 6.0,
+      "liquidityScore": 52.0,
+      "recommendedEntryPrice": 4.0,
+      "recommendedExitPrice": 5.0,
+      "saleState": "Moderate"
+    },
+    "58b57068eb26db5c31192117": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 9.0,
+      "entryLow": 7.0,
+      "exitHigh": 12.0,
+      "exitLow": 10.0,
+      "liquidityScore": 55.709580972803046,
+      "recommendedEntryPrice": 8.0,
+      "recommendedExitPrice": 11.0,
+      "saleState": "Moderate"
+    },
+    "592dd262011e88f094afec80": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 15.0,
+      "entryLow": 13.0,
+      "exitHigh": 19.0,
+      "exitLow": 16.0,
+      "liquidityScore": 56.310479498127066,
+      "recommendedEntryPrice": 14.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Moderate"
+    },
+    "59a48b625cd9938cfede703b": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 17.0,
+      "entryLow": 15.0,
+      "exitHigh": 24.0,
+      "exitLow": 20.0,
+      "liquidityScore": 81.4381131344486,
+      "recommendedEntryPrice": 16.0,
+      "recommendedExitPrice": 22.0,
+      "saleState": "Fast mover"
+    },
+    "5ab167b7b2b6a80475780fab": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 5.0,
+      "entryLow": 3.0,
+      "exitHigh": 9.0,
+      "exitLow": 6.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 4.0,
+      "recommendedExitPrice": 7.0,
+      "saleState": "Moderate"
+    },
+    "5ab167b7b2b6a80475780fad": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 4.0,
+      "entryLow": 2.0,
+      "exitHigh": 6.0,
+      "exitLow": 5.0,
+      "liquidityScore": 42.0,
+      "recommendedEntryPrice": 3.0,
+      "recommendedExitPrice": 5.0,
+      "saleState": "Moderate"
+    },
+    "64c2aa1466456704eba6ba2d": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 15.0,
+      "entryLow": 13.0,
+      "exitHigh": 19.0,
+      "exitLow": 16.0,
+      "liquidityScore": 72.45108001537078,
+      "recommendedEntryPrice": 14.0,
+      "recommendedExitPrice": 17.0,
+      "saleState": "Healthy"
+    },
+    "64c2aa1466456704eba6ba35": null,
+    "64c2aa1566456704eba6ba38": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 4.0,
+      "entryLow": 2.0,
+      "exitHigh": 9.0,
+      "exitLow": 5.0,
+      "liquidityScore": 70.32360330178508,
+      "recommendedEntryPrice": 3.0,
+      "recommendedExitPrice": 7.0,
+      "saleState": "Healthy"
+    },
+    "64c2aa1666456704eba6ba44": null,
+    "64c2aa1666456704eba6ba4a": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "currentStatsPrice": null,
+      "entryHigh": 27.0,
+      "entryLow": 24.0,
+      "exitHigh": 34.0,
+      "exitLow": 30.0,
+      "liquidityScore": 86.85104032695723,
+      "recommendedEntryPrice": 26.0,
+      "recommendedExitPrice": 32.0,
+      "saleState": "Fast mover"
+    }
+  },
+  "relicEntries": [
+    {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "dropCount": 6,
+      "drops": [
+        {
+          "chanceProfile": {
+            "exceptional": 23.33,
+            "flawless": 20.0,
+            "intact": 25.33,
+            "radiant": 16.67
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/fang_prime_blade.13b0c690a76382d0fbdebe84e4c509db.128x128.png",
+          "itemKey": "54a73e65e779893a797fff40",
+          "liquidityScore": 52.0,
+          "name": "Fang Prime Blade",
+          "rarity": "Common",
+          "recommendedExitHigh": 5.0,
+          "recommendedExitLow": 4.0,
+          "recommendedExitPrice": 4.0,
+          "slug": "fang_prime_blade"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 23.33,
+            "flawless": 20.0,
+            "intact": 25.33,
+            "radiant": 16.67
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/galatine_prime_blade.066b855eb73def09ca5f21f677010098.128x128.png",
+          "itemKey": "57bc9c99e506eb45ea25145c",
+          "liquidityScore": 42.0,
+          "name": "Galatine Prime Blade",
+          "rarity": "Common",
+          "recommendedExitHigh": 8.0,
+          "recommendedExitLow": 6.0,
+          "recommendedExitPrice": 7.0,
+          "slug": "galatine_prime_blade"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 23.33,
+            "flawless": 20.0,
+            "intact": 25.33,
+            "radiant": 16.67
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/paris_prime_string.971f957f8304ce10617836343d47b238.128x128.png",
+          "itemKey": "54a73e65e779893a797fff56",
+          "liquidityScore": 42.0,
+          "name": "Paris Prime String",
+          "rarity": "Common",
+          "recommendedExitHigh": 5.0,
+          "recommendedExitLow": 4.0,
+          "recommendedExitPrice": 4.0,
+          "slug": "paris_prime_string"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 13.0,
+            "flawless": 17.0,
+            "intact": 11.0,
+            "radiant": 20.0
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/helios_prime_systems.625b7c74ea5dd61b1840f8094df7648a.128x128.png",
+          "itemKey": "58b57068eb26db5c31192117",
+          "liquidityScore": 55.709580972803046,
+          "name": "Helios Prime Systems",
+          "rarity": "Uncommon",
+          "recommendedExitHigh": 12.0,
+          "recommendedExitLow": 10.0,
+          "recommendedExitPrice": 11.0,
+          "slug": "helios_prime_systems"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 13.0,
+            "flawless": 17.0,
+            "intact": 11.0,
+            "radiant": 20.0
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/tiberon_prime_blueprint.53f3cf1c68314c0555fbb7020d01f001.128x128.png",
+          "itemKey": "5ab167b7b2b6a80475780fab",
+          "liquidityScore": 42.0,
+          "name": "Tiberon Prime Blueprint",
+          "rarity": "Uncommon",
+          "recommendedExitHigh": 9.0,
+          "recommendedExitLow": 6.0,
+          "recommendedExitPrice": 7.0,
+          "slug": "tiberon_prime_blueprint"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 4.0,
+            "flawless": 6.0,
+            "intact": 2.0,
+            "radiant": 10.0
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/oberon_prime_systems.d7f1623552bce11f166b715679e27022.128x128.png",
+          "itemKey": "592dd262011e88f094afec80",
+          "liquidityScore": 56.310479498127066,
+          "name": "Oberon Prime Systems Blueprint",
+          "rarity": "Rare",
+          "recommendedExitHigh": 19.0,
+          "recommendedExitLow": 16.0,
+          "recommendedExitPrice": 17.0,
+          "slug": "oberon_prime_systems_blueprint"
+        }
+      ],
+      "imagePath": "items/images/en/thumbs/axi_o2_relic.a74c06f0cae21bdb8933685c867385f8.128x128.png",
+      "isUnvaulted": true,
+      "name": "Axi O2 Relic",
+      "note": "Aging stats",
+      "refinements": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "liquidityScore": 47.0,
+          "note": "Aging stats",
+          "refinementKey": "intact",
+          "refinementLabel": "Intact",
+          "relicRoiScore": 31.79023632352437,
+          "runValue": 6.0
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "liquidityScore": 48.0,
+          "note": "Aging stats",
+          "refinementKey": "exceptional",
+          "refinementLabel": "Exceptional",
+          "relicRoiScore": 32.94320887613372,
+          "runValue": 7.0
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "liquidityScore": 49.0,
+          "note": "Aging stats",
+          "refinementKey": "flawless",
+          "refinementLabel": "Flawless",
+          "relicRoiScore": 33.19004372062497,
+          "runValue": 7.0
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "liquidityScore": 50.0,
+          "note": "Aging stats",
+          "refinementKey": "radiant",
+          "refinementLabel": "Radiant",
+          "relicRoiScore": 34.41523493626757,
+          "runValue": 8.0
+        }
+      ],
+      "relicItemId": "6054dd0f5221e30057500f1a",
+      "slug": "axi_o2_relic"
+    },
+    {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "dropCount": 5,
+      "drops": [
+        {
+          "chanceProfile": {
+            "exceptional": 23.33,
+            "flawless": 20.0,
+            "intact": 25.33,
+            "radiant": 16.67
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/cernos_prime_grip.b3ac02e80ee17cc0756348f1d04b69cc.128x128.png",
+          "itemKey": "583580fb2c2ada003badef88",
+          "liquidityScore": 42.98504496499732,
+          "name": "Cernos Prime Grip",
+          "rarity": "Common",
+          "recommendedExitHigh": 10.0,
+          "recommendedExitLow": 8.0,
+          "recommendedExitPrice": 9.0,
+          "slug": "cernos_prime_grip"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 23.33,
+            "flawless": 20.0,
+            "intact": 25.33,
+            "radiant": 16.67
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/helios_prime_carapace.625b7c74ea5dd61b1840f8094df7648a.128x128.png",
+          "itemKey": "58b57068eb26db5c31192116",
+          "liquidityScore": 52.0,
+          "name": "Helios Prime Carapace",
+          "rarity": "Common",
+          "recommendedExitHigh": 7.0,
+          "recommendedExitLow": 6.0,
+          "recommendedExitPrice": 5.0,
+          "slug": "helios_prime_carapace"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 23.33,
+            "flawless": 20.0,
+            "intact": 25.33,
+            "radiant": 16.67
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/kronen_prime_blueprint.09023145e06199878b94a9c664e95ce7.128x128.png",
+          "itemKey": "5ab167b7b2b6a80475780fad",
+          "liquidityScore": 42.0,
+          "name": "Kronen Prime Blueprint",
+          "rarity": "Common",
+          "recommendedExitHigh": 6.0,
+          "recommendedExitLow": 5.0,
+          "recommendedExitPrice": 5.0,
+          "slug": "kronen_prime_blueprint"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 13.0,
+            "flawless": 17.0,
+            "intact": 11.0,
+            "radiant": 20.0
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/burston_prime_barrel.9fc6c6a6dca24113027828df669cd89e.128x128.png",
+          "itemKey": "54a73e65e779893a797fff39",
+          "liquidityScore": 72.208055531172,
+          "name": "Burston Prime Barrel",
+          "rarity": "Uncommon",
+          "recommendedExitHigh": 6.0,
+          "recommendedExitLow": 5.0,
+          "recommendedExitPrice": 5.0,
+          "slug": "burston_prime_barrel"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 4.0,
+            "flawless": 6.0,
+            "intact": 2.0,
+            "radiant": 10.0
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/hydroid_prime_systems.5f1abb4ef137bf0dd41565a913f5232a.128x128.png",
+          "itemKey": "59a48b625cd9938cfede703b",
+          "liquidityScore": 81.4381131344486,
+          "name": "Hydroid Prime Systems Blueprint",
+          "rarity": "Rare",
+          "recommendedExitHigh": 24.0,
+          "recommendedExitLow": 20.0,
+          "recommendedExitPrice": 22.0,
+          "slug": "hydroid_prime_systems_blueprint"
+        }
+      ],
+      "imagePath": "items/images/en/thumbs/axi_h3_relic.a74c06f0cae21bdb8933685c867385f8.128x128.png",
+      "isUnvaulted": false,
+      "name": "Axi H3 Relic",
+      "note": "Aging stats",
+      "refinements": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "liquidityScore": 50.0,
+          "note": "Aging stats",
+          "refinementKey": "intact",
+          "refinementLabel": "Intact",
+          "relicRoiScore": 32.70352035291189,
+          "runValue": 6.0
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "liquidityScore": 53.0,
+          "note": "Aging stats",
+          "refinementKey": "exceptional",
+          "refinementLabel": "Exceptional",
+          "relicRoiScore": 33.541662733097894,
+          "runValue": 6.0
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "liquidityScore": 57.0,
+          "note": "Aging stats",
+          "refinementKey": "flawless",
+          "refinementLabel": "Flawless",
+          "relicRoiScore": 34.543041288654905,
+          "runValue": 6.0
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "liquidityScore": 62.0,
+          "note": "Aging stats",
+          "refinementKey": "radiant",
+          "refinementLabel": "Radiant",
+          "relicRoiScore": 35.92031997371326,
+          "runValue": 6.0
+        }
+      ],
+      "relicItemId": "6054dd0e5221e30057500f19",
+      "slug": "axi_h3_relic"
+    },
+    {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Low confidence",
+        "level": "low",
+        "reasons": [
+          "Aging stats",
+          "Missing stats",
+          "Missing exit for Rhino Prime Blueprint"
+        ]
+      },
+      "dropCount": 6,
+      "drops": [
+        {
+          "chanceProfile": {
+            "exceptional": 23.33,
+            "flawless": 20.0,
+            "intact": 25.33,
+            "radiant": 16.67
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/boar_prime_receiver.5e8a5ba1520169c7a99c738624328d26.128x128.png",
+          "itemKey": "54a73e65e779893a797fff2c",
+          "liquidityScore": 65.97967941999774,
+          "name": "Boar Prime Receiver",
+          "rarity": "Common",
+          "recommendedExitHigh": 23.0,
+          "recommendedExitLow": 19.0,
+          "recommendedExitPrice": 21.0,
+          "slug": "boar_prime_receiver"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 23.33,
+            "flawless": 20.0,
+            "intact": 25.33,
+            "radiant": 16.67
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/boltor_prime_stock.a26157003dea5b1e1fe6660f46f3ea11.128x128.png",
+          "itemKey": "54a73e65e779893a797fff31",
+          "liquidityScore": 58.96643957305113,
+          "name": "Boltor Prime Stock",
+          "rarity": "Common",
+          "recommendedExitHigh": 12.0,
+          "recommendedExitLow": 10.0,
+          "recommendedExitPrice": 11.0,
+          "slug": "boltor_prime_stock"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 23.33,
+            "flawless": 20.0,
+            "intact": 25.33,
+            "radiant": 16.67
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/mag_prime_systems.2afb45373319b966737bd91cf05a813c.128x128.png",
+          "itemKey": "54a73e65e779893a797fff7b",
+          "liquidityScore": 61.576912808898925,
+          "name": "Mag Prime Systems Blueprint",
+          "rarity": "Common",
+          "recommendedExitHigh": 15.0,
+          "recommendedExitLow": 11.0,
+          "recommendedExitPrice": 13.0,
+          "slug": "mag_prime_systems_blueprint"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 13.0,
+            "flawless": 17.0,
+            "intact": 11.0,
+            "radiant": 20.0
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/ankyros_prime_blade.81b3e5876c214047d10a0d90f92ebdfe.128x128.png",
+          "itemKey": "54a73e65e779893a797fff24",
+          "liquidityScore": 42.0,
+          "name": "Ankyros Prime Blade",
+          "rarity": "Uncommon",
+          "recommendedExitHigh": 10.0,
+          "recommendedExitLow": 9.0,
+          "recommendedExitPrice": 9.0,
+          "slug": "ankyros_prime_blade"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 13.0,
+            "flawless": 17.0,
+            "intact": 11.0,
+            "radiant": 20.0
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/dakra_prime_blueprint.785a613039ec892abc579c176f0b33da.128x128.png",
+          "itemKey": "54a73e65e779893a797fff3e",
+          "liquidityScore": 42.0,
+          "name": "Dakra Prime Blueprint",
+          "rarity": "Uncommon",
+          "recommendedExitHigh": 10.0,
+          "recommendedExitLow": 9.0,
+          "recommendedExitPrice": 9.0,
+          "slug": "dakra_prime_blueprint"
+        },
+        {
+          "chanceProfile": {
+            "exceptional": 4.0,
+            "flawless": 6.0,
+            "intact": 2.0,
+            "radiant": 10.0
+          },
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Low confidence",
+            "level": "low",
+            "reasons": [
+              "Missing stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "imagePath": "items/images/en/thumbs/rhino_prime_blueprint.22301207f9463fe9ab215e40eb23a326.128x128.png",
+          "itemKey": "54a73e65e779893a797fff77",
+          "liquidityScore": 20.0,
+          "name": "Rhino Prime Blueprint",
+          "rarity": "Rare",
+          "recommendedExitHigh": null,
+          "recommendedExitLow": null,
+          "recommendedExitPrice": null,
+          "slug": "rhino_prime_blueprint"
+        }
+      ],
+      "imagePath": "items/images/en/thumbs/axi_r1_relic.a74c06f0cae21bdb8933685c867385f8.128x128.png",
+      "isUnvaulted": true,
+      "name": "Axi R1 Relic",
+      "note": "Aging stats, Missing stats, Missing exit for Rhino Prime Blueprint",
+      "refinements": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Low confidence",
+            "level": "low",
+            "reasons": [
+              "Aging stats",
+              "Missing stats",
+              "Missing exit for Rhino Prime Blueprint"
+            ]
+          },
+          "liquidityScore": 60.0,
+          "note": "Aging stats, Missing stats, Missing exit for Rhino Prime Blueprint",
+          "refinementKey": "intact",
+          "refinementLabel": "Intact",
+          "relicRoiScore": 36.87569855310316,
+          "runValue": 13.0
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Low confidence",
+            "level": "low",
+            "reasons": [
+              "Aging stats",
+              "Missing stats",
+              "Missing exit for Rhino Prime Blueprint"
+            ]
+          },
+          "liquidityScore": 59.0,
+          "note": "Aging stats, Missing stats, Missing exit for Rhino Prime Blueprint",
+          "refinementKey": "exceptional",
+          "refinementLabel": "Exceptional",
+          "relicRoiScore": 36.67427977277028,
+          "runValue": 13.0
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Low confidence",
+            "level": "low",
+            "reasons": [
+              "Aging stats",
+              "Missing stats",
+              "Missing exit for Rhino Prime Blueprint"
+            ]
+          },
+          "liquidityScore": 58.0,
+          "note": "Aging stats, Missing stats, Missing exit for Rhino Prime Blueprint",
+          "refinementKey": "flawless",
+          "refinementLabel": "Flawless",
+          "relicRoiScore": 35.31668509948551,
+          "runValue": 12.0
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Low confidence",
+            "level": "low",
+            "reasons": [
+              "Aging stats",
+              "Missing stats",
+              "Missing exit for Rhino Prime Blueprint"
+            ]
+          },
+          "liquidityScore": 56.0,
+          "note": "Aging stats, Missing stats, Missing exit for Rhino Prime Blueprint",
+          "refinementKey": "radiant",
+          "refinementLabel": "Radiant",
+          "relicRoiScore": 33.96448599170196,
+          "runValue": 11.0
+        }
+      ],
+      "relicItemId": "6054dd125221e30057500f1c",
+      "slug": "axi_r1_relic"
+    }
+  ],
+  "setEntries": [
+    {
+      "arbitrageScore": 86.69298966419366,
+      "basketEntryCost": 34.0,
+      "componentCount": 4,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/ash_prime_blueprint.9f3f82bee82a9741531857cf76eb6594.128x128.png",
+          "itemKey": "559daa9fe779897b3263c2c7",
+          "liquidityScore": 60.163312944599056,
+          "name": "Ash Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 8.0,
+          "recommendedEntryLow": 6.0,
+          "recommendedEntryPrice": 7.0,
+          "slug": "ash_prime_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/ash_prime_chassis.9f3f82bee82a9741531857cf76eb6594.128x128.png",
+          "itemKey": "559daaa7e779897b35d626c6",
+          "liquidityScore": 55.0112581588359,
+          "name": "Ash Prime Chassis Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 8.0,
+          "recommendedEntryLow": 6.0,
+          "recommendedEntryPrice": 7.0,
+          "slug": "ash_prime_chassis_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/ash_prime_systems.9f3f82bee82a9741531857cf76eb6594.128x128.png",
+          "itemKey": "559daaafe779897b399db0fd",
+          "liquidityScore": 73.54261176849784,
+          "name": "Ash Prime Systems Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 14.0,
+          "recommendedEntryLow": 12.0,
+          "recommendedEntryPrice": 13.0,
+          "slug": "ash_prime_systems_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/ash_prime_neuroptics.9f3f82bee82a9741531857cf76eb6594.128x128.png",
+          "itemKey": "559daab7e779897b3d86cb8f",
+          "liquidityScore": 57.232726391894474,
+          "name": "Ash Prime Neuroptics Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 8.0,
+          "recommendedEntryLow": 6.0,
+          "recommendedEntryPrice": 7.0,
+          "slug": "ash_prime_neuroptics_blueprint"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "grossMargin": 22.0,
+      "imagePath": "items/images/en/thumbs/ash_prime_set.9f3f82bee82a9741531857cf76eb6594.128x128.png",
+      "liquidityScore": 83.89069754948429,
+      "name": "Ash Prime Set",
+      "note": "Set sale state: Fast mover · Aging stats",
+      "recommendedSetExitPrice": 56.0,
+      "roiPct": 65.0,
+      "saleState": "Fast mover",
+      "setExitHigh": 58.0,
+      "setExitLow": 54.0,
+      "setItemKey": "56783f24cbfa8f0432dd898f",
+      "slug": "ash_prime_set"
+    },
+    {
+      "arbitrageScore": 35.91446082152505,
+      "basketEntryCost": 10.0,
+      "componentCount": 5,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/paris_prime_grip.971f957f8304ce10617836343d47b238.128x128.png",
+          "itemKey": "54a73e65e779893a797fff53",
+          "liquidityScore": 42.0,
+          "name": "Paris Prime Grip",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "paris_prime_grip"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/paris_prime_lower_limb.971f957f8304ce10617836343d47b238.128x128.png",
+          "itemKey": "54a73e65e779893a797fff54",
+          "liquidityScore": 42.0,
+          "name": "Paris Prime Lower Limb",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "paris_prime_lower_limb"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/paris_prime_blueprint.971f957f8304ce10617836343d47b238.128x128.png",
+          "itemKey": "54a73e65e779893a797fff55",
+          "liquidityScore": 42.0,
+          "name": "Paris Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "paris_prime_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/paris_prime_string.971f957f8304ce10617836343d47b238.128x128.png",
+          "itemKey": "54a73e65e779893a797fff56",
+          "liquidityScore": 42.0,
+          "name": "Paris Prime String",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "paris_prime_string"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/paris_prime_upper_limb.971f957f8304ce10617836343d47b238.128x128.png",
+          "itemKey": "54a73e65e779893a797fff57",
+          "liquidityScore": 42.0,
+          "name": "Paris Prime Upper Limb",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "paris_prime_upper_limb"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "grossMargin": -1.0,
+      "imagePath": "items/images/en/thumbs/paris_prime_set.971f957f8304ce10617836343d47b238.128x128.png",
+      "liquidityScore": 67.0648694050835,
+      "name": "Paris Prime Set",
+      "note": "Set sale state: Healthy · Aging stats",
+      "recommendedSetExitPrice": 9.0,
+      "roiPct": -10.0,
+      "saleState": "Healthy",
+      "setExitHigh": 10.0,
+      "setExitLow": 8.0,
+      "setItemKey": "56783f24cbfa8f0432dd89a9",
+      "slug": "paris_prime_set"
+    },
+    {
+      "arbitrageScore": 19.07774115916356,
+      "basketEntryCost": null,
+      "componentCount": 4,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/wisp_prime_chassis_blueprint.609bc4e8676a77247cc126ca150cb132.128x128.png",
+          "itemKey": "64c2aa1466456704eba6ba2d",
+          "liquidityScore": 72.45108001537078,
+          "name": "Wisp Prime Chassis Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 15.0,
+          "recommendedEntryLow": 13.0,
+          "recommendedEntryPrice": 14.0,
+          "slug": "wisp_prime_chassis_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/wisp_prime_neuroptics_blueprint.609bc4e8676a77247cc126ca150cb132.128x128.png",
+          "itemKey": "64c2aa1566456704eba6ba38",
+          "liquidityScore": 70.32360330178508,
+          "name": "Wisp Prime Neuroptics Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 4.0,
+          "recommendedEntryLow": 2.0,
+          "recommendedEntryPrice": 3.0,
+          "slug": "wisp_prime_neuroptics_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Low confidence",
+            "level": "low",
+            "reasons": [
+              "Missing stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/wisp_prime_systems_blueprint.609bc4e8676a77247cc126ca150cb132.128x128.png",
+          "itemKey": "64c2aa1666456704eba6ba44",
+          "liquidityScore": 20.0,
+          "name": "Wisp Prime Systems Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": null,
+          "recommendedEntryLow": null,
+          "recommendedEntryPrice": null,
+          "slug": "wisp_prime_systems_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/wisp_prime_blueprint.609bc4e8676a77247cc126ca150cb132.128x128.png",
+          "itemKey": "64c2aa1666456704eba6ba4a",
+          "liquidityScore": 86.85104032695723,
+          "name": "Wisp Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 27.0,
+          "recommendedEntryLow": 24.0,
+          "recommendedEntryPrice": 26.0,
+          "slug": "wisp_prime_blueprint"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Low confidence",
+        "level": "low",
+        "reasons": [
+          "Aging stats",
+          "Missing set stats",
+          "Missing component stats"
+        ]
+      },
+      "grossMargin": null,
+      "imagePath": "items/images/en/thumbs/wisp_prime_set.609bc4e8676a77247cc126ca150cb132.128x128.png",
+      "liquidityScore": 20.0,
+      "name": "Wisp Prime Set",
+      "note": "Incomplete component stats (3/4) · Set sale state: Thin · Aging stats, Missing set stats, Missing component stats",
+      "recommendedSetExitPrice": null,
+      "roiPct": null,
+      "saleState": "Thin",
+      "setExitHigh": null,
+      "setExitLow": null,
+      "setItemKey": "64c2aa1466456704eba6ba35",
+      "slug": "wisp_prime_set"
+    },
+    {
+      "arbitrageScore": 42.16934302467809,
+      "basketEntryCost": null,
+      "componentCount": 4,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/nova_prime_neuroptics.639a9222e1cb351cd6dd09ef28155ef0.128x128.png",
+          "itemKey": "54a73e65e779893a797fff68",
+          "liquidityScore": 62.0,
+          "name": "Nova Prime Neuroptics Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 10.0,
+          "recommendedEntryLow": 8.0,
+          "recommendedEntryPrice": 9.0,
+          "slug": "nova_prime_neuroptics_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/nova_prime_chassis.639a9222e1cb351cd6dd09ef28155ef0.128x128.png",
+          "itemKey": "54a73e65e779893a797fff69",
+          "liquidityScore": 74.08370310642563,
+          "name": "Nova Prime Chassis Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 25.0,
+          "recommendedEntryLow": 23.0,
+          "recommendedEntryPrice": 24.0,
+          "slug": "nova_prime_chassis_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Low confidence",
+            "level": "low",
+            "reasons": [
+              "Missing stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/nova_prime_systems.639a9222e1cb351cd6dd09ef28155ef0.128x128.png",
+          "itemKey": "54a73e65e779893a797fff6a",
+          "liquidityScore": 20.0,
+          "name": "Nova Prime Systems Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": null,
+          "recommendedEntryLow": null,
+          "recommendedEntryPrice": null,
+          "slug": "nova_prime_systems_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/nova_prime_blueprint.639a9222e1cb351cd6dd09ef28155ef0.128x128.png",
+          "itemKey": "54a73e65e779893a797fff6b",
+          "liquidityScore": 69.70564591003543,
+          "name": "Nova Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 8.0,
+          "recommendedEntryLow": 6.0,
+          "recommendedEntryPrice": 7.0,
+          "slug": "nova_prime_blueprint"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats",
+          "Missing component stats",
+          "Partial set basket"
+        ]
+      },
+      "grossMargin": null,
+      "imagePath": "items/images/en/thumbs/nova_prime_set.639a9222e1cb351cd6dd09ef28155ef0.128x128.png",
+      "liquidityScore": 88.38355959216256,
+      "name": "Nova Prime Set",
+      "note": "Incomplete component stats (3/4) · Set sale state: Fast mover · Aging stats, Missing component stats, Partial set basket",
+      "recommendedSetExitPrice": 67.0,
+      "roiPct": null,
+      "saleState": "Fast mover",
+      "setExitHigh": 69.0,
+      "setExitLow": 65.0,
+      "setItemKey": "56783f24cbfa8f0432dd89a5",
+      "slug": "nova_prime_set"
+    },
+    {
+      "arbitrageScore": 76.77000000000001,
+      "basketEntryCost": 4.0,
+      "componentCount": 2,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/akbronco_prime_blueprint.34b5a7f99e5f8c15cc2039a76c725069.128x128.png",
+          "itemKey": "54a73e65e779893a797fff22",
+          "liquidityScore": 42.0,
+          "name": "Akbronco Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "akbronco_prime_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/akbronco_prime_link.34b5a7f99e5f8c15cc2039a76c725069.128x128.png",
+          "itemKey": "54a73e65e779893a797fff23",
+          "liquidityScore": 62.0,
+          "name": "Akbronco Prime Link",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "akbronco_prime_link"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "grossMargin": 5.0,
+      "imagePath": "items/images/en/thumbs/akbronco_prime_set.34b5a7f99e5f8c15cc2039a76c725069.128x128.png",
+      "liquidityScore": 52.0,
+      "name": "Akbronco Prime Set",
+      "note": "Set sale state: Moderate · Aging stats",
+      "recommendedSetExitPrice": 9.0,
+      "roiPct": 125.0,
+      "saleState": "Moderate",
+      "setExitHigh": 10.0,
+      "setExitLow": 9.0,
+      "setItemKey": "56783f24cbfa8f0432dd898d",
+      "slug": "akbronco_prime_set"
+    },
+    {
+      "arbitrageScore": 81.37146461396419,
+      "basketEntryCost": 62.0,
+      "componentCount": 4,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/carrier_prime_blueprint.1f39e6e9ecef0225b0755dd5c89f3cc8.128x128.png",
+          "itemKey": "559daac1e779897b4253a85e",
+          "liquidityScore": 44.948309004404415,
+          "name": "Carrier Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 8.0,
+          "recommendedEntryLow": 6.0,
+          "recommendedEntryPrice": 7.0,
+          "slug": "carrier_prime_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/carrier_prime_cerebrum.1f39e6e9ecef0225b0755dd5c89f3cc8.128x128.png",
+          "itemKey": "559daacae779897b47b74c13",
+          "liquidityScore": 67.03346038240218,
+          "name": "Carrier Prime Cerebrum",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 40.0,
+          "recommendedEntryLow": 37.0,
+          "recommendedEntryPrice": 39.0,
+          "slug": "carrier_prime_cerebrum"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/carrier_prime_carapace.1f39e6e9ecef0225b0755dd5c89f3cc8.128x128.png",
+          "itemKey": "559daad1e779897b4be73862",
+          "liquidityScore": 44.41392197763122,
+          "name": "Carrier Prime Carapace",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 11.0,
+          "recommendedEntryLow": 9.0,
+          "recommendedEntryPrice": 10.0,
+          "slug": "carrier_prime_carapace"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/carrier_prime_systems.1f39e6e9ecef0225b0755dd5c89f3cc8.128x128.png",
+          "itemKey": "559daad8e779897b4f59525f",
+          "liquidityScore": 43.3082405530441,
+          "name": "Carrier Prime Systems",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 7.0,
+          "recommendedEntryLow": 5.0,
+          "recommendedEntryPrice": 6.0,
+          "slug": "carrier_prime_systems"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "grossMargin": 27.0,
+      "imagePath": "items/images/en/thumbs/carrier_prime_set.1f39e6e9ecef0225b0755dd5c89f3cc8.128x128.png",
+      "liquidityScore": 67.59746750745936,
+      "name": "Carrier Prime Set",
+      "note": "Set sale state: Healthy · Aging stats",
+      "recommendedSetExitPrice": 89.0,
+      "roiPct": 44.0,
+      "saleState": "Healthy",
+      "setExitHigh": 91.0,
+      "setExitLow": 88.0,
+      "setItemKey": "56783f24cbfa8f0432dd8996",
+      "slug": "carrier_prime_set"
+    },
+    {
+      "arbitrageScore": 80.3210214963011,
+      "basketEntryCost": 39.0,
+      "componentCount": 3,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/glaive_prime_blade.17767ab370f143a315df90177995ef92.128x128.png",
+          "itemKey": "54a73e65e779893a797fff43",
+          "liquidityScore": 47.14542377212983,
+          "name": "Glaive Prime Blade",
+          "quantityInSet": 2,
+          "recommendedEntryHigh": 11.0,
+          "recommendedEntryLow": 9.0,
+          "recommendedEntryPrice": 10.0,
+          "slug": "glaive_prime_blade"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/glaive_prime_blueprint.17767ab370f143a315df90177995ef92.128x128.png",
+          "itemKey": "54a73e65e779893a797fff44",
+          "liquidityScore": 42.0,
+          "name": "Glaive Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 14.0,
+          "recommendedEntryLow": 12.0,
+          "recommendedEntryPrice": 13.0,
+          "slug": "glaive_prime_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/glaive_prime_disc.17767ab370f143a315df90177995ef92.128x128.png",
+          "itemKey": "54a73e65e779893a797fff45",
+          "liquidityScore": 43.121414797705796,
+          "name": "Glaive Prime Disc",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 7.0,
+          "recommendedEntryLow": 5.0,
+          "recommendedEntryPrice": 6.0,
+          "slug": "glaive_prime_disc"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "grossMargin": 27.0,
+      "imagePath": "items/images/en/thumbs/glaive_prime_set.17767ab370f143a315df90177995ef92.128x128.png",
+      "liquidityScore": 64.8256200472605,
+      "name": "Glaive Prime Set",
+      "note": "Set sale state: Healthy · Aging stats",
+      "recommendedSetExitPrice": 66.0,
+      "roiPct": 69.0,
+      "saleState": "Healthy",
+      "setExitHigh": 68.0,
+      "setExitLow": 64.0,
+      "setItemKey": "56783f24cbfa8f0432dd899d",
+      "slug": "glaive_prime_set"
+    },
+    {
+      "arbitrageScore": 81.20608887304681,
+      "basketEntryCost": 51.0,
+      "componentCount": 4,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/latron_prime_barrel.5c8b8009acbdb97fd49177ba155ecfbe.128x128.png",
+          "itemKey": "54a73e65e779893a797fff49",
+          "liquidityScore": 44.93563091692517,
+          "name": "Latron Prime Barrel",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 12.0,
+          "recommendedEntryLow": 10.0,
+          "recommendedEntryPrice": 11.0,
+          "slug": "latron_prime_barrel"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/latron_prime_blueprint.5c8b8009acbdb97fd49177ba155ecfbe.128x128.png",
+          "itemKey": "54a73e65e779893a797fff4a",
+          "liquidityScore": 47.39468711186568,
+          "name": "Latron Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 17.0,
+          "recommendedEntryLow": 15.0,
+          "recommendedEntryPrice": 16.0,
+          "slug": "latron_prime_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/latron_prime_receiver.5c8b8009acbdb97fd49177ba155ecfbe.128x128.png",
+          "itemKey": "54a73e65e779893a797fff4b",
+          "liquidityScore": 55.07366045337808,
+          "name": "Latron Prime Receiver",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 12.0,
+          "recommendedEntryLow": 10.0,
+          "recommendedEntryPrice": 11.0,
+          "slug": "latron_prime_receiver"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/latron_prime_stock.5c8b8009acbdb97fd49177ba155ecfbe.128x128.png",
+          "itemKey": "54a73e65e779893a797fff4c",
+          "liquidityScore": 60.254018510737644,
+          "name": "Latron Prime Stock",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 14.0,
+          "recommendedEntryLow": 12.0,
+          "recommendedEntryPrice": 13.0,
+          "slug": "latron_prime_stock"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "grossMargin": 21.0,
+      "imagePath": "items/images/en/thumbs/latron_prime_set.5c8b8009acbdb97fd49177ba155ecfbe.128x128.png",
+      "liquidityScore": 66.79765050412769,
+      "name": "Latron Prime Set",
+      "note": "Set sale state: Healthy · Aging stats",
+      "recommendedSetExitPrice": 72.0,
+      "roiPct": 41.0,
+      "saleState": "Healthy",
+      "setExitHigh": 74.0,
+      "setExitLow": 70.0,
+      "setItemKey": "56783f24cbfa8f0432dd89a1",
+      "slug": "latron_prime_set"
+    },
+    {
+      "arbitrageScore": 75.44805286508692,
+      "basketEntryCost": 55.0,
+      "componentCount": 4,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/karak_wraith_blueprint.b26c71305a536b33e469bc4a8866adea.128x128.png",
+          "itemKey": "5667568bf9001cd2824a6828",
+          "liquidityScore": 44.71544932327983,
+          "name": "Karak Wraith Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 14.0,
+          "recommendedEntryLow": 12.0,
+          "recommendedEntryPrice": 13.0,
+          "slug": "karak_wraith_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/karak_wraith_barrel.b26c71305a536b33e469bc4a8866adea.128x128.png",
+          "itemKey": "5667568bf9001cd2824a6829",
+          "liquidityScore": 42.0,
+          "name": "Karak Wraith Barrel",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 13.0,
+          "recommendedEntryLow": 11.0,
+          "recommendedEntryPrice": 12.0,
+          "slug": "karak_wraith_barrel"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/karak_wraith_receiver.b26c71305a536b33e469bc4a8866adea.128x128.png",
+          "itemKey": "5667568bf9001cd2824a682a",
+          "liquidityScore": 42.0,
+          "name": "Karak Wraith Receiver",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 15.0,
+          "recommendedEntryLow": 13.0,
+          "recommendedEntryPrice": 14.0,
+          "slug": "karak_wraith_receiver"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/karak_wraith_stock.b26c71305a536b33e469bc4a8866adea.128x128.png",
+          "itemKey": "5667568ff9001cd2824a682b",
+          "liquidityScore": 42.0,
+          "name": "Karak Wraith Stock",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 17.0,
+          "recommendedEntryLow": 15.0,
+          "recommendedEntryPrice": 16.0,
+          "slug": "karak_wraith_stock"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "grossMargin": 20.0,
+      "imagePath": "items/images/en/thumbs/karak_wraith_set.b26c71305a536b33e469bc4a8866adea.128x128.png",
+      "liquidityScore": 48.75865175893725,
+      "name": "Karak Wraith Set",
+      "note": "Set sale state: Moderate · Aging stats",
+      "recommendedSetExitPrice": 75.0,
+      "roiPct": 36.0,
+      "saleState": "Moderate",
+      "setExitHigh": 78.0,
+      "setExitLow": 72.0,
+      "setItemKey": "56783f24cbfa8f0432dd899f",
+      "slug": "karak_wraith_set"
+    },
+    {
+      "arbitrageScore": 61.820773709878985,
+      "basketEntryCost": 50.0,
+      "componentCount": 3,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/sicarus_prime_barrel.e7c07172e6d63d49ae349d508c56fc85.128x128.png",
+          "itemKey": "54a73e65e779893a797fff5e",
+          "liquidityScore": 51.44127926146249,
+          "name": "Sicarus Prime Barrel",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 10.0,
+          "recommendedEntryLow": 8.0,
+          "recommendedEntryPrice": 9.0,
+          "slug": "sicarus_prime_barrel"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/sicarus_prime_blueprint.e7c07172e6d63d49ae349d508c56fc85.128x128.png",
+          "itemKey": "54a73e65e779893a797fff5f",
+          "liquidityScore": 42.0,
+          "name": "Sicarus Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 9.0,
+          "recommendedEntryLow": 7.0,
+          "recommendedEntryPrice": 8.0,
+          "slug": "sicarus_prime_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/sicarus_prime_receiver.e7c07172e6d63d49ae349d508c56fc85.128x128.png",
+          "itemKey": "54a73e65e779893a797fff60",
+          "liquidityScore": 50.00958093160012,
+          "name": "Sicarus Prime Receiver",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 34.0,
+          "recommendedEntryLow": 32.0,
+          "recommendedEntryPrice": 33.0,
+          "slug": "sicarus_prime_receiver"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "grossMargin": 6.0,
+      "imagePath": "items/images/en/thumbs/sicarus_prime_set.e7c07172e6d63d49ae349d508c56fc85.128x128.png",
+      "liquidityScore": 65.69212652488567,
+      "name": "Sicarus Prime Set",
+      "note": "Set sale state: Healthy · Aging stats",
+      "recommendedSetExitPrice": 56.0,
+      "roiPct": 12.0,
+      "saleState": "Healthy",
+      "setExitHigh": 58.0,
+      "setExitLow": 54.0,
+      "setItemKey": "56783f24cbfa8f0432dd89ad",
+      "slug": "sicarus_prime_set"
+    },
+    {
+      "arbitrageScore": 31.76735299090657,
+      "basketEntryCost": 10.0,
+      "componentCount": 3,
+      "components": [
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/fang_prime_blade.13b0c690a76382d0fbdebe84e4c509db.128x128.png",
+          "itemKey": "54a73e65e779893a797fff40",
+          "liquidityScore": 52.0,
+          "name": "Fang Prime Blade",
+          "quantityInSet": 2,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "fang_prime_blade"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/fang_prime_blueprint.13b0c690a76382d0fbdebe84e4c509db.128x128.png",
+          "itemKey": "54a73e65e779893a797fff41",
+          "liquidityScore": 42.0,
+          "name": "Fang Prime Blueprint",
+          "quantityInSet": 1,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "fang_prime_blueprint"
+        },
+        {
+          "confidenceSummary": {
+            "isDegraded": true,
+            "label": "Medium confidence",
+            "level": "medium",
+            "reasons": [
+              "Aging stats"
+            ]
+          },
+          "currentStatsPrice": null,
+          "entryAtOrBelowPrice": false,
+          "imagePath": "items/images/en/thumbs/fang_prime_handle.13b0c690a76382d0fbdebe84e4c509db.128x128.png",
+          "itemKey": "54a73e65e779893a797fff42",
+          "liquidityScore": 52.0,
+          "name": "Fang Prime Handle",
+          "quantityInSet": 2,
+          "recommendedEntryHigh": 3.0,
+          "recommendedEntryLow": 1.0,
+          "recommendedEntryPrice": 2.0,
+          "slug": "fang_prime_handle"
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Aging stats"
+        ]
+      },
+      "grossMargin": -1.0,
+      "imagePath": "items/images/en/thumbs/fang_prime_set.13b0c690a76382d0fbdebe84e4c509db.128x128.png",
+      "liquidityScore": 52.407843303021906,
+      "name": "Fang Prime Set",
+      "note": "Set sale state: Moderate · Aging stats",
+      "recommendedSetExitPrice": 9.0,
+      "roiPct": -10.0,
+      "saleState": "Moderate",
+      "setExitHigh": 10.0,
+      "setExitLow": 8.0,
+      "setItemKey": "56783f24cbfa8f0432dd899b",
+      "slug": "fang_prime_set"
+    }
+  ]
+}

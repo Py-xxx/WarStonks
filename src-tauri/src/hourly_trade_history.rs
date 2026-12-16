@@ -35,12 +35,8 @@ pub(crate) fn ensure_schema(connection: &Connection) -> Result<()> {
         .context("failed to create the hourly trade history schema")
 }
 
-/// One hour of closed trades, as Warframe.Market reports it.
-pub(crate) struct HourlyTrade {
-    pub bucket_at: OffsetDateTime,
-    pub volume: f64,
-    pub median: Option<f64>,
-}
+/// One hour of closed trades, as Warframe.Market reports it (defined in `warstonks-core`).
+pub(crate) use warstonks_core::HourlyTrade;
 
 #[cfg_attr(not(test), allow(dead_code))]
 /// Upserts `rows` for one item and drops that item's rows older than the retention window.

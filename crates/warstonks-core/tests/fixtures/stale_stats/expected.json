@@ -1,0 +1,4015 @@
+{
+  "analysis": {
+    "actionCard": {
+      "alignedSignals": [],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Low confidence",
+        "level": "low",
+        "reasons": [
+          "Thin history",
+          "Stale stats",
+          "Stale hourly data"
+        ]
+      },
+      "pressureLabel": "Exit Pressure",
+      "rationale": "Live book pressure is leaning toward exits or the spread is too hostile for a clean entry. Confidence is reduced because thin history, stale stats, stale hourly data.",
+      "spread": 1.0,
+      "spreadPct": 14.285714285714285,
+      "suggestedAction": "Caution",
+      "tone": "red",
+      "zoneAdjustedEdge": null,
+      "zoneQuality": "Thin data"
+    },
+    "computedAt": "2026-12-11T21:00:00Z",
+    "flipAnalysis": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Low confidence",
+        "level": "low",
+        "reasons": [
+          "Thin history",
+          "Stale stats",
+          "Stale hourly data"
+        ]
+      },
+      "efficiencyLabel": "Plat Machine",
+      "efficiencyScore": 79.76665833333334,
+      "entryPrice": 7.0,
+      "exitPrice": 11.0,
+      "grossMargin": null,
+      "netMargin": 4.0
+    },
+    "headline": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Low confidence",
+        "level": "low",
+        "reasons": [
+          "Thin history",
+          "Stale stats",
+          "Shallow tape"
+        ]
+      },
+      "entryPrice": 7.0,
+      "exitPercentileLabel": "Adaptive",
+      "exitPrice": 11.0,
+      "liquidityLabel": "Thin",
+      "liquidityScore": 42.19045238095239,
+      "netMargin": 4.0,
+      "sold48h": null,
+      "topBid": 6.0
+    },
+    "itemDetails": {
+      "abilityNames": [],
+      "armor": null,
+      "attackNames": [],
+      "baseDrain": null,
+      "blockingAngle": null,
+      "buildPrice": null,
+      "buildQuantity": null,
+      "buildTime": null,
+      "category": null,
+      "comboDuration": null,
+      "compatName": null,
+      "criticalChance": null,
+      "criticalMultiplier": null,
+      "description": null,
+      "disposition": null,
+      "ducats": null,
+      "estimatedVaultDate": null,
+      "fireRate": null,
+      "followThrough": null,
+      "fusionLimit": null,
+      "health": null,
+      "heavyAttackDamage": null,
+      "heavySlamAttack": null,
+      "imagePath": null,
+      "itemCount": null,
+      "itemFamily": null,
+      "itemKey": "56675652f9001cd2824a6826",
+      "itemType": null,
+      "magazineSize": null,
+      "marketCost": null,
+      "masteryReq": null,
+      "maxRank": null,
+      "modSet": null,
+      "multishot": null,
+      "name": "Dera Vandal Receiver",
+      "noise": null,
+      "parentNames": [],
+      "polarities": [],
+      "polarity": null,
+      "power": null,
+      "prime": null,
+      "productCategory": null,
+      "range": null,
+      "rankScaleLabel": null,
+      "rarity": null,
+      "releaseDate": null,
+      "relicCode": null,
+      "relicTier": null,
+      "reloadTime": null,
+      "shield": null,
+      "skipBuildTimePrice": null,
+      "slamAttack": null,
+      "slug": "dera_vandal_receiver",
+      "sprintSpeed": null,
+      "stamina": null,
+      "stancePolarity": null,
+      "statHighlights": [],
+      "statusChance": null,
+      "tags": [
+        "component"
+      ],
+      "totalDamage": null,
+      "tradable": null,
+      "trigger": null,
+      "vaultDate": null,
+      "vaulted": null,
+      "wikiLink": null,
+      "windUp": null
+    },
+    "itemKey": "56675652f9001cd2824a6826",
+    "liquidityDetail": {
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Shallow tape"
+        ]
+      },
+      "demandRatio": 0.3998316498316498,
+      "liquidityScore": 42.19045238095239,
+      "quantityWeightedDemand": 27.027027027027028,
+      "sellersWithinTwoPt": 5,
+      "state": "Supply Heavy",
+      "undercutVelocity": 0.008333333333333333
+    },
+    "manipulationRisk": {
+      "activeSignals": 1,
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Medium confidence",
+        "level": "medium",
+        "reasons": [
+          "Limited tape"
+        ]
+      },
+      "efficiencyPenaltyPct": 0,
+      "riskLevel": "Low",
+      "signals": [
+        {
+          "active": true,
+          "detail": "A single sell level is carrying an outsized share of visible supply.",
+          "key": "price_wall",
+          "label": "Price Wall"
+        },
+        {
+          "active": false,
+          "detail": "Buy-side liquidity is not showing a sharp withdrawal pattern.",
+          "key": "liquidity_withdrawal",
+          "label": "Liquidity Withdrawal"
+        },
+        {
+          "active": false,
+          "detail": "Recent floor changes are not cycling aggressively.",
+          "key": "volatile_undercut_cycling",
+          "label": "Volatile Undercut Cycling"
+        },
+        {
+          "active": false,
+          "detail": "Buy pressure has been comparatively stable across recent snapshots.",
+          "key": "unstable_buy_pressure",
+          "label": "Unstable Buy Pressure"
+        },
+        {
+          "active": false,
+          "detail": "The live book is deep enough to avoid the thinnest-market warning.",
+          "key": "thin_market",
+          "label": "Thin Market"
+        }
+      ]
+    },
+    "marketAge": {
+      "ageDays": null,
+      "firstTradeAt": "2026-06-22T00:00:00Z",
+      "isNew": false
+    },
+    "priceRange30d": {
+      "cheaperThanPct": null,
+      "days": 0,
+      "high": null,
+      "low": null,
+      "median": null
+    },
+    "slug": "dera_vandal_receiver",
+    "sourceSnapshotAt": "2026-12-11T21:00:00Z",
+    "sourceStatsFetchedAt": "2026-09-19T11:31:48.185699Z",
+    "supplyContext": {
+      "components": [],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Low confidence",
+        "level": "low",
+        "reasons": [
+          "No source data"
+        ]
+      },
+      "dropSources": [],
+      "mode": "none"
+    },
+    "timeOfDayLiquidity": {
+      "buckets": [
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 0,
+          "heatScore": 0.0,
+          "hour": 0,
+          "label": "00–02",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 1,
+          "heatScore": 0.0,
+          "hour": 2,
+          "label": "02–04",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 2,
+          "heatScore": 0.0,
+          "hour": 4,
+          "label": "04–06",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 3,
+          "heatScore": 0.0,
+          "hour": 6,
+          "label": "06–08",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 4,
+          "heatScore": 0.0,
+          "hour": 8,
+          "label": "08–10",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 5,
+          "heatScore": 0.0,
+          "hour": 10,
+          "label": "10–12",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 6,
+          "heatScore": 0.0,
+          "hour": 12,
+          "label": "12–14",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 7,
+          "heatScore": 0.0,
+          "hour": 14,
+          "label": "14–16",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 8,
+          "heatScore": 0.0,
+          "hour": 16,
+          "label": "16–18",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 9,
+          "heatScore": 0.0,
+          "hour": 18,
+          "label": "18–20",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 10,
+          "heatScore": 0.0,
+          "hour": 20,
+          "label": "20–22",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 11,
+          "heatScore": 0.0,
+          "hour": 22,
+          "label": "22–00",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 0,
+          "heatScore": 0.0,
+          "hour": 0,
+          "label": "00–02",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 43.26866666666666,
+          "avgSellOrders": 15.0,
+          "avgSpreadPct": 25.0,
+          "avgVisibleQuantity": 49.0,
+          "bucketIndex": 1,
+          "heatScore": 0.9620542922515115,
+          "hour": 2,
+          "label": "02–04",
+          "normalizedLiquidity": 0.9620542922515115,
+          "normalizedVolume": 0.0,
+          "sampleCount": 1,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 2,
+          "heatScore": 0.0,
+          "hour": 4,
+          "label": "04–06",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 3,
+          "heatScore": 0.0,
+          "hour": 6,
+          "label": "06–08",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 4,
+          "heatScore": 0.0,
+          "hour": 8,
+          "label": "08–10",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 5,
+          "heatScore": 0.0,
+          "hour": 10,
+          "label": "10–12",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 6,
+          "heatScore": 0.0,
+          "hour": 12,
+          "label": "12–14",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 7,
+          "heatScore": 0.0,
+          "hour": 14,
+          "label": "14–16",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 8,
+          "heatScore": 0.0,
+          "hour": 16,
+          "label": "16–18",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 9,
+          "heatScore": 0.0,
+          "hour": 18,
+          "label": "18–20",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 10,
+          "heatScore": 0.0,
+          "hour": 20,
+          "label": "20–22",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 11,
+          "heatScore": 0.0,
+          "hour": 22,
+          "label": "22–00",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 0,
+          "heatScore": 0.0,
+          "hour": 0,
+          "label": "00–02",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 1,
+          "heatScore": 0.0,
+          "hour": 2,
+          "label": "02–04",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 2,
+          "heatScore": 0.0,
+          "hour": 4,
+          "label": "04–06",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 3,
+          "heatScore": 0.0,
+          "hour": 6,
+          "label": "06–08",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 43.50433333333333,
+          "avgSellOrders": 18.0,
+          "avgSpreadPct": 25.0,
+          "avgVisibleQuantity": 47.0,
+          "bucketIndex": 4,
+          "heatScore": 0.9672942070830433,
+          "hour": 8,
+          "label": "08–10",
+          "normalizedLiquidity": 0.9672942070830433,
+          "normalizedVolume": 0.0,
+          "sampleCount": 1,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 5,
+          "heatScore": 0.0,
+          "hour": 10,
+          "label": "10–12",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 6,
+          "heatScore": 0.0,
+          "hour": 12,
+          "label": "12–14",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 7,
+          "heatScore": 0.0,
+          "hour": 14,
+          "label": "14–16",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 8,
+          "heatScore": 0.0,
+          "hour": 16,
+          "label": "16–18",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 9,
+          "heatScore": 0.0,
+          "hour": 18,
+          "label": "18–20",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 10,
+          "heatScore": 0.0,
+          "hour": 20,
+          "label": "20–22",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 11,
+          "heatScore": 0.0,
+          "hour": 22,
+          "label": "22–00",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 0,
+          "heatScore": 0.0,
+          "hour": 0,
+          "label": "00–02",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 1,
+          "heatScore": 0.0,
+          "hour": 2,
+          "label": "02–04",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 2,
+          "heatScore": 0.0,
+          "hour": 4,
+          "label": "04–06",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 3,
+          "heatScore": 0.0,
+          "hour": 6,
+          "label": "06–08",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 4,
+          "heatScore": 0.0,
+          "hour": 8,
+          "label": "08–10",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 5,
+          "heatScore": 0.0,
+          "hour": 10,
+          "label": "10–12",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 6,
+          "heatScore": 0.0,
+          "hour": 12,
+          "label": "12–14",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 44.97528571428572,
+          "avgSellOrders": 15.0,
+          "avgSpreadPct": 14.285714285714285,
+          "avgVisibleQuantity": 46.0,
+          "bucketIndex": 7,
+          "heatScore": 1.0,
+          "hour": 14,
+          "label": "14–16",
+          "normalizedLiquidity": 1.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 1,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 8,
+          "heatScore": 0.0,
+          "hour": 16,
+          "label": "16–18",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 9,
+          "heatScore": 0.0,
+          "hour": 18,
+          "label": "18–20",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 10,
+          "heatScore": 0.0,
+          "hour": 20,
+          "label": "20–22",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 11,
+          "heatScore": 0.0,
+          "hour": 22,
+          "label": "22–00",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 0,
+          "heatScore": 0.0,
+          "hour": 0,
+          "label": "00–02",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 1,
+          "heatScore": 0.0,
+          "hour": 2,
+          "label": "02–04",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 2,
+          "heatScore": 0.0,
+          "hour": 4,
+          "label": "04–06",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 3,
+          "heatScore": 0.0,
+          "hour": 6,
+          "label": "06–08",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 4,
+          "heatScore": 0.0,
+          "hour": 8,
+          "label": "08–10",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 5,
+          "heatScore": 0.0,
+          "hour": 10,
+          "label": "10–12",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 6,
+          "heatScore": 0.0,
+          "hour": 12,
+          "label": "12–14",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 7,
+          "heatScore": 0.0,
+          "hour": 14,
+          "label": "14–16",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 8,
+          "heatScore": 0.0,
+          "hour": 16,
+          "label": "16–18",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 9,
+          "heatScore": 0.0,
+          "hour": 18,
+          "label": "18–20",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 42.19045238095239,
+          "avgSellOrders": 11.0,
+          "avgSpreadPct": 14.285714285714285,
+          "avgVisibleQuantity": 37.0,
+          "bucketIndex": 10,
+          "heatScore": 0.9380808084016513,
+          "hour": 20,
+          "label": "20–22",
+          "normalizedLiquidity": 0.9380808084016513,
+          "normalizedVolume": 0.0,
+          "sampleCount": 1,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 11,
+          "heatScore": 0.0,
+          "hour": 22,
+          "label": "22–00",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 0,
+          "heatScore": 0.0,
+          "hour": 0,
+          "label": "00–02",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 1,
+          "heatScore": 0.0,
+          "hour": 2,
+          "label": "02–04",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 2,
+          "heatScore": 0.0,
+          "hour": 4,
+          "label": "04–06",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 3,
+          "heatScore": 0.0,
+          "hour": 6,
+          "label": "06–08",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 4,
+          "heatScore": 0.0,
+          "hour": 8,
+          "label": "08–10",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 5,
+          "heatScore": 0.0,
+          "hour": 10,
+          "label": "10–12",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 6,
+          "heatScore": 0.0,
+          "hour": 12,
+          "label": "12–14",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 7,
+          "heatScore": 0.0,
+          "hour": 14,
+          "label": "14–16",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 8,
+          "heatScore": 0.0,
+          "hour": 16,
+          "label": "16–18",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 9,
+          "heatScore": 0.0,
+          "hour": 18,
+          "label": "18–20",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 10,
+          "heatScore": 0.0,
+          "hour": 20,
+          "label": "20–22",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 11,
+          "heatScore": 0.0,
+          "hour": 22,
+          "label": "22–00",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 0,
+          "heatScore": 0.0,
+          "hour": 0,
+          "label": "00–02",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 1,
+          "heatScore": 0.0,
+          "hour": 2,
+          "label": "02–04",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 2,
+          "heatScore": 0.0,
+          "hour": 4,
+          "label": "04–06",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 3,
+          "heatScore": 0.0,
+          "hour": 6,
+          "label": "06–08",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 4,
+          "heatScore": 0.0,
+          "hour": 8,
+          "label": "08–10",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 5,
+          "heatScore": 0.0,
+          "hour": 10,
+          "label": "10–12",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 6,
+          "heatScore": 0.0,
+          "hour": 12,
+          "label": "12–14",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 7,
+          "heatScore": 0.0,
+          "hour": 14,
+          "label": "14–16",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 8,
+          "heatScore": 0.0,
+          "hour": 16,
+          "label": "16–18",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 9,
+          "heatScore": 0.0,
+          "hour": 18,
+          "label": "18–20",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 43.1265,
+          "avgSellOrders": 17.0,
+          "avgSpreadPct": 25.0,
+          "avgVisibleQuantity": 45.0,
+          "bucketIndex": 10,
+          "heatScore": 0.9588932969535647,
+          "hour": 20,
+          "label": "20–22",
+          "normalizedLiquidity": 0.9588932969535648,
+          "normalizedVolume": 0.0,
+          "sampleCount": 1,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "avgSellOrders": 0.0,
+          "avgSpreadPct": null,
+          "avgVisibleQuantity": 0.0,
+          "bucketIndex": 11,
+          "heatScore": 0.0,
+          "hour": 22,
+          "label": "22–00",
+          "normalizedLiquidity": 0.0,
+          "normalizedVolume": 0.0,
+          "sampleCount": 0,
+          "weekday": 6
+        }
+      ],
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Low confidence",
+        "level": "low",
+        "reasons": [
+          "Sparse tape"
+        ]
+      },
+      "currentHourLabel": "21:00",
+      "hourOfWeek": [
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 0,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 1,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 2,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 3,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 4,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 5,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 6,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 7,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 8,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 9,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 10,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 11,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 12,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 13,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 14,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 15,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 16,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 17,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 18,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 19,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 20,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 21,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 22,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 23,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 0
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 0,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 1,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 2,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 43.26866666666666,
+          "hour": 3,
+          "liquiditySamples": 1,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 4,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 5,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 6,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 7,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 8,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 9,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 10,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 11,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 12,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 13,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 14,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 15,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 16,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 17,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 18,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 19,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 20,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 21,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 22,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 23,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 1
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 0,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 1,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 2,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 3,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 4,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 5,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 6,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 7,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 8,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 43.50433333333333,
+          "hour": 9,
+          "liquiditySamples": 1,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 10,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 11,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 12,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 13,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 14,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 15,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 16,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 17,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 18,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 19,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 20,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 21,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 22,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 23,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 2
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 0,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 1,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 2,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 3,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 4,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 5,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 6,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 7,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 8,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 9,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 10,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 11,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 12,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 13,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 14,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 44.97528571428572,
+          "hour": 15,
+          "liquiditySamples": 1,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 16,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 17,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 18,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 19,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 20,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 21,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 22,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 23,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 3
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 0,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 1,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 2,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 3,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 4,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 5,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 6,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 7,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 8,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 9,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 10,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 11,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 12,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 13,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 14,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 15,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 16,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 17,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 18,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 19,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 20,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 42.19045238095239,
+          "hour": 21,
+          "liquiditySamples": 1,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 22,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 23,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 4
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 0,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 1,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 2,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 3,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 4,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 5,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 6,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 7,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 8,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 9,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 10,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 11,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 12,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 13,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 14,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 15,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 16,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 17,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 18,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 19,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 20,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 21,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 22,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 23,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 5
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 0,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 1,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 2,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 3,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 4,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 5,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 6,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 7,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 8,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 9,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 10,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 11,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 12,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 13,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 14,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 15,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 16,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 17,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 18,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 19,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 20,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 43.1265,
+          "hour": 21,
+          "liquiditySamples": 1,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 22,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        },
+        {
+          "avgHourlyVolume": 0.0,
+          "avgLiquidityScore": 0.0,
+          "hour": 23,
+          "liquiditySamples": 0,
+          "volumeSamples": 0,
+          "weekday": 6
+        }
+      ],
+      "strongestWindowLabel": "14–16",
+      "todayBestLabels": [
+        "20–22"
+      ],
+      "todayWeekday": 4,
+      "weakestWindowLabel": "00–02"
+    },
+    "trend": {
+      "confidence": 25.0,
+      "confidenceSummary": {
+        "isDegraded": true,
+        "label": "Low confidence",
+        "level": "low",
+        "reasons": [
+          "Thin history",
+          "Stale hourly data"
+        ]
+      },
+      "direction": "Flat",
+      "slope1h": null,
+      "slope3h": null,
+      "slope6h": null,
+      "summary": "Recent price structure is mixed, with neither buyers nor sellers holding a clean short-term trend. Confidence is reduced because thin history, stale hourly data."
+    },
+    "variantKey": "base",
+    "variantLabel": "Base Market"
+  },
+  "analytics": {
+    "30d/24h": {
+      "actionCard": {
+        "alignedSignals": [],
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale stats",
+            "Stale hourly data"
+          ]
+        },
+        "pressureLabel": "Exit Pressure",
+        "rationale": "Live book pressure is leaning toward exits or the spread is too hostile for a clean entry. Confidence is reduced because thin history, stale stats, stale hourly data.",
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285,
+        "suggestedAction": "Caution",
+        "tone": "red",
+        "zoneAdjustedEdge": null,
+        "zoneQuality": "Thin data"
+      },
+      "chartBucketSizeKey": "24h",
+      "chartDomainKey": "30d",
+      "chartPoints": [
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-06T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 8.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-08T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 8.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-09T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 8.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-10T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 7.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-11T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 7.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        }
+      ],
+      "computedAt": "2026-12-11T21:00:00Z",
+      "currentSnapshot": {
+        "buyOrderCount": 5,
+        "buyQuantity": 10,
+        "capturedAt": "2026-12-11T21:00:00Z",
+        "depthLevels": [
+          {
+            "bandKind": "top",
+            "orderCount": 1,
+            "price": 7.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 8.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 9.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 1,
+            "price": 10.0,
+            "quantity": 2,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 11.0,
+            "quantity": 5,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 3,
+            "price": 12.0,
+            "quantity": 11,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 5,
+            "price": 6.0,
+            "quantity": 10,
+            "side": "buy"
+          }
+        ],
+        "entryDepth": 10.0,
+        "exitDepth": 9.0,
+        "highestBuy": 6.0,
+        "lowestSell": 7.0,
+        "medianSell": 10.0,
+        "nearFloorQuantity": 9,
+        "nearFloorSellerCount": 5,
+        "pressureRatio": 0.3998316498316498,
+        "sellOrderCount": 11,
+        "sellQuantity": 27,
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285,
+        "uniqueBuyUsers": 5,
+        "uniqueSellUsers": 11
+      },
+      "entryExitZoneOverview": {
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale stats"
+          ]
+        },
+        "currentLowestPrice": 7.0,
+        "currentMedianLowestPrice": 10.0,
+        "entryRationale": "Current floor is still above the calculated entry band, so patience is likely better than forcing an entry. Confidence is reduced because thin history, stale stats.",
+        "entryZoneHigh": null,
+        "entryZoneLow": null,
+        "exitRationale": "Recent median market price is still below the calculated exit band, so there is more room before a preferred take-profit area. Confidence is reduced because thin history, stale stats.",
+        "exitZoneHigh": null,
+        "exitZoneLow": null,
+        "fairValueHigh": null,
+        "fairValueLow": null,
+        "zoneQuality": "Thin data"
+      },
+      "itemKey": "56675652f9001cd2824a6826",
+      "orderbookPressure": {
+        "cheapestSell": 7.0,
+        "confidenceSummary": {
+          "isDegraded": false,
+          "label": "High confidence",
+          "level": "high",
+          "reasons": []
+        },
+        "entryDepth": 10.0,
+        "exitDepth": 9.0,
+        "highestBuy": 6.0,
+        "pressureLabel": "Exit Pressure",
+        "pressureRatio": 0.3998316498316498,
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285
+      },
+      "slug": "dera_vandal_receiver",
+      "sourceSnapshotAt": "2026-12-11T21:00:00Z",
+      "sourceStatsFetchedAt": "2026-09-19T11:31:48.185699Z",
+      "trendQualityBreakdown": {
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale hourly data"
+          ]
+        },
+        "noise": 50.0,
+        "selectedTab": "lowestSell",
+        "stability": 50.0,
+        "tabs": {
+          "lowestSell": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          },
+          "medianSell": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          },
+          "weightedAvg": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          }
+        },
+        "volatility": 0.0
+      },
+      "variantKey": "base",
+      "variantLabel": "Base Market",
+      "warmupPoints": []
+    },
+    "48h/1h": {
+      "actionCard": {
+        "alignedSignals": [],
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale stats",
+            "Stale hourly data"
+          ]
+        },
+        "pressureLabel": "Exit Pressure",
+        "rationale": "Live book pressure is leaning toward exits or the spread is too hostile for a clean entry. Confidence is reduced because thin history, stale stats, stale hourly data.",
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285,
+        "suggestedAction": "Caution",
+        "tone": "red",
+        "zoneAdjustedEdge": null,
+        "zoneQuality": "Thin data"
+      },
+      "chartBucketSizeKey": "1h",
+      "chartDomainKey": "48h",
+      "chartPoints": [
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-10T15:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 7.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-11T21:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 7.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        }
+      ],
+      "computedAt": "2026-12-11T21:00:00Z",
+      "currentSnapshot": {
+        "buyOrderCount": 5,
+        "buyQuantity": 10,
+        "capturedAt": "2026-12-11T21:00:00Z",
+        "depthLevels": [
+          {
+            "bandKind": "top",
+            "orderCount": 1,
+            "price": 7.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 8.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 9.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 1,
+            "price": 10.0,
+            "quantity": 2,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 11.0,
+            "quantity": 5,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 3,
+            "price": 12.0,
+            "quantity": 11,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 5,
+            "price": 6.0,
+            "quantity": 10,
+            "side": "buy"
+          }
+        ],
+        "entryDepth": 10.0,
+        "exitDepth": 9.0,
+        "highestBuy": 6.0,
+        "lowestSell": 7.0,
+        "medianSell": 10.0,
+        "nearFloorQuantity": 9,
+        "nearFloorSellerCount": 5,
+        "pressureRatio": 0.3998316498316498,
+        "sellOrderCount": 11,
+        "sellQuantity": 27,
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285,
+        "uniqueBuyUsers": 5,
+        "uniqueSellUsers": 11
+      },
+      "entryExitZoneOverview": {
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale stats"
+          ]
+        },
+        "currentLowestPrice": 7.0,
+        "currentMedianLowestPrice": 10.0,
+        "entryRationale": "Current floor is still above the calculated entry band, so patience is likely better than forcing an entry. Confidence is reduced because thin history, stale stats.",
+        "entryZoneHigh": null,
+        "entryZoneLow": null,
+        "exitRationale": "Recent median market price is still below the calculated exit band, so there is more room before a preferred take-profit area. Confidence is reduced because thin history, stale stats.",
+        "exitZoneHigh": null,
+        "exitZoneLow": null,
+        "fairValueHigh": null,
+        "fairValueLow": null,
+        "zoneQuality": "Thin data"
+      },
+      "itemKey": "56675652f9001cd2824a6826",
+      "orderbookPressure": {
+        "cheapestSell": 7.0,
+        "confidenceSummary": {
+          "isDegraded": false,
+          "label": "High confidence",
+          "level": "high",
+          "reasons": []
+        },
+        "entryDepth": 10.0,
+        "exitDepth": 9.0,
+        "highestBuy": 6.0,
+        "pressureLabel": "Exit Pressure",
+        "pressureRatio": 0.3998316498316498,
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285
+      },
+      "slug": "dera_vandal_receiver",
+      "sourceSnapshotAt": "2026-12-11T21:00:00Z",
+      "sourceStatsFetchedAt": "2026-09-19T11:31:48.185699Z",
+      "trendQualityBreakdown": {
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale hourly data"
+          ]
+        },
+        "noise": 50.0,
+        "selectedTab": "lowestSell",
+        "stability": 50.0,
+        "tabs": {
+          "lowestSell": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          },
+          "medianSell": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          },
+          "weightedAvg": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          }
+        },
+        "volatility": 0.0
+      },
+      "variantKey": "base",
+      "variantLabel": "Base Market",
+      "warmupPoints": []
+    },
+    "7d/3h": {
+      "actionCard": {
+        "alignedSignals": [],
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale stats",
+            "Stale hourly data"
+          ]
+        },
+        "pressureLabel": "Exit Pressure",
+        "rationale": "Live book pressure is leaning toward exits or the spread is too hostile for a clean entry. Confidence is reduced because thin history, stale stats, stale hourly data.",
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285,
+        "suggestedAction": "Caution",
+        "tone": "red",
+        "zoneAdjustedEdge": null,
+        "zoneQuality": "Thin data"
+      },
+      "chartBucketSizeKey": "3h",
+      "chartDomainKey": "7d",
+      "chartPoints": [
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-06T21:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 8.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-08T03:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 8.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-09T09:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 8.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-10T15:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 7.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-11T21:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 7.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        }
+      ],
+      "computedAt": "2026-12-11T21:00:00Z",
+      "currentSnapshot": {
+        "buyOrderCount": 5,
+        "buyQuantity": 10,
+        "capturedAt": "2026-12-11T21:00:00Z",
+        "depthLevels": [
+          {
+            "bandKind": "top",
+            "orderCount": 1,
+            "price": 7.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 8.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 9.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 1,
+            "price": 10.0,
+            "quantity": 2,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 11.0,
+            "quantity": 5,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 3,
+            "price": 12.0,
+            "quantity": 11,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 5,
+            "price": 6.0,
+            "quantity": 10,
+            "side": "buy"
+          }
+        ],
+        "entryDepth": 10.0,
+        "exitDepth": 9.0,
+        "highestBuy": 6.0,
+        "lowestSell": 7.0,
+        "medianSell": 10.0,
+        "nearFloorQuantity": 9,
+        "nearFloorSellerCount": 5,
+        "pressureRatio": 0.3998316498316498,
+        "sellOrderCount": 11,
+        "sellQuantity": 27,
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285,
+        "uniqueBuyUsers": 5,
+        "uniqueSellUsers": 11
+      },
+      "entryExitZoneOverview": {
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale stats"
+          ]
+        },
+        "currentLowestPrice": 7.0,
+        "currentMedianLowestPrice": 10.0,
+        "entryRationale": "Current floor is still above the calculated entry band, so patience is likely better than forcing an entry. Confidence is reduced because thin history, stale stats.",
+        "entryZoneHigh": null,
+        "entryZoneLow": null,
+        "exitRationale": "Recent median market price is still below the calculated exit band, so there is more room before a preferred take-profit area. Confidence is reduced because thin history, stale stats.",
+        "exitZoneHigh": null,
+        "exitZoneLow": null,
+        "fairValueHigh": null,
+        "fairValueLow": null,
+        "zoneQuality": "Thin data"
+      },
+      "itemKey": "56675652f9001cd2824a6826",
+      "orderbookPressure": {
+        "cheapestSell": 7.0,
+        "confidenceSummary": {
+          "isDegraded": false,
+          "label": "High confidence",
+          "level": "high",
+          "reasons": []
+        },
+        "entryDepth": 10.0,
+        "exitDepth": 9.0,
+        "highestBuy": 6.0,
+        "pressureLabel": "Exit Pressure",
+        "pressureRatio": 0.3998316498316498,
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285
+      },
+      "slug": "dera_vandal_receiver",
+      "sourceSnapshotAt": "2026-12-11T21:00:00Z",
+      "sourceStatsFetchedAt": "2026-09-19T11:31:48.185699Z",
+      "trendQualityBreakdown": {
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale hourly data"
+          ]
+        },
+        "noise": 50.0,
+        "selectedTab": "lowestSell",
+        "stability": 50.0,
+        "tabs": {
+          "lowestSell": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          },
+          "medianSell": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          },
+          "weightedAvg": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          }
+        },
+        "volatility": 0.0
+      },
+      "variantKey": "base",
+      "variantLabel": "Base Market",
+      "warmupPoints": []
+    },
+    "90d/24h": {
+      "actionCard": {
+        "alignedSignals": [],
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale stats",
+            "Stale hourly data"
+          ]
+        },
+        "pressureLabel": "Exit Pressure",
+        "rationale": "Live book pressure is leaning toward exits or the spread is too hostile for a clean entry. Confidence is reduced because thin history, stale stats, stale hourly data.",
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285,
+        "suggestedAction": "Caution",
+        "tone": "red",
+        "zoneAdjustedEdge": null,
+        "zoneQuality": "Thin data"
+      },
+      "chartBucketSizeKey": "24h",
+      "chartDomainKey": "90d",
+      "chartPoints": [
+        {
+          "averagePrice": 8.5,
+          "bucketAt": "2026-09-13T00:00:00Z",
+          "closedPrice": 9.0,
+          "entryZone": 9.0,
+          "exitZone": 11.0,
+          "fairValueHigh": 10.0,
+          "fairValueLow": 7.0,
+          "highPrice": 10.0,
+          "highestBuy": 7.0,
+          "lowPrice": 8.0,
+          "lowestSell": 8.0,
+          "medianSell": 8.5,
+          "movingAvg": 9.0,
+          "openPrice": 8.0,
+          "volume": 2.0,
+          "weightedAvg": 8.5
+        },
+        {
+          "averagePrice": 9.0,
+          "bucketAt": "2026-09-15T00:00:00Z",
+          "closedPrice": 9.0,
+          "entryZone": 10.0,
+          "exitZone": 13.0,
+          "fairValueHigh": 10.0,
+          "fairValueLow": 7.0,
+          "highPrice": 10.0,
+          "highestBuy": 5.0,
+          "lowPrice": 8.9,
+          "lowestSell": 8.9,
+          "medianSell": 9.0,
+          "movingAvg": 8.9,
+          "openPrice": 9.0,
+          "volume": 1.0,
+          "weightedAvg": 9.0
+        },
+        {
+          "averagePrice": 8.5,
+          "bucketAt": "2026-09-16T00:00:00Z",
+          "closedPrice": 7.0,
+          "entryZone": 8.0,
+          "exitZone": 11.0,
+          "fairValueHigh": 10.0,
+          "fairValueLow": 7.0,
+          "highPrice": 10.0,
+          "highestBuy": 7.0,
+          "lowPrice": 7.0,
+          "lowestSell": 7.0,
+          "medianSell": 7.0,
+          "movingAvg": 8.7,
+          "openPrice": 10.0,
+          "volume": 3.0,
+          "weightedAvg": 8.0
+        },
+        {
+          "averagePrice": 7.0,
+          "bucketAt": "2026-09-18T00:00:00Z",
+          "closedPrice": 7.0,
+          "entryZone": 8.0,
+          "exitZone": 11.0,
+          "fairValueHigh": 7.0,
+          "fairValueLow": 7.0,
+          "highPrice": 7.0,
+          "highestBuy": 7.0,
+          "lowPrice": 7.0,
+          "lowestSell": 7.0,
+          "medianSell": 7.0,
+          "movingAvg": 7.0,
+          "openPrice": 7.0,
+          "volume": 3.0,
+          "weightedAvg": 7.0
+        },
+        {
+          "averagePrice": 8.0,
+          "bucketAt": "2026-09-19T00:00:00Z",
+          "closedPrice": 8.0,
+          "entryZone": 9.0,
+          "exitZone": 12.0,
+          "fairValueHigh": 8.0,
+          "fairValueLow": 7.0,
+          "highPrice": 8.0,
+          "highestBuy": 5.0,
+          "lowPrice": 8.0,
+          "lowestSell": 8.0,
+          "medianSell": 8.0,
+          "movingAvg": 8.0,
+          "openPrice": 8.0,
+          "volume": 1.0,
+          "weightedAvg": 8.0
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-06T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 8.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-08T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 8.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-09T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 8.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-10T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 7.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        },
+        {
+          "averagePrice": null,
+          "bucketAt": "2026-12-11T00:00:00Z",
+          "closedPrice": null,
+          "entryZone": null,
+          "exitZone": null,
+          "fairValueHigh": null,
+          "fairValueLow": null,
+          "highPrice": null,
+          "highestBuy": 6.0,
+          "lowPrice": null,
+          "lowestSell": 7.0,
+          "medianSell": null,
+          "movingAvg": null,
+          "openPrice": null,
+          "volume": 0.0,
+          "weightedAvg": null
+        }
+      ],
+      "computedAt": "2026-12-11T21:00:00Z",
+      "currentSnapshot": {
+        "buyOrderCount": 5,
+        "buyQuantity": 10,
+        "capturedAt": "2026-12-11T21:00:00Z",
+        "depthLevels": [
+          {
+            "bandKind": "top",
+            "orderCount": 1,
+            "price": 7.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 8.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 9.0,
+            "quantity": 3,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 1,
+            "price": 10.0,
+            "quantity": 2,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 2,
+            "price": 11.0,
+            "quantity": 5,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 3,
+            "price": 12.0,
+            "quantity": 11,
+            "side": "sell"
+          },
+          {
+            "bandKind": "top",
+            "orderCount": 5,
+            "price": 6.0,
+            "quantity": 10,
+            "side": "buy"
+          }
+        ],
+        "entryDepth": 10.0,
+        "exitDepth": 9.0,
+        "highestBuy": 6.0,
+        "lowestSell": 7.0,
+        "medianSell": 10.0,
+        "nearFloorQuantity": 9,
+        "nearFloorSellerCount": 5,
+        "pressureRatio": 0.3998316498316498,
+        "sellOrderCount": 11,
+        "sellQuantity": 27,
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285,
+        "uniqueBuyUsers": 5,
+        "uniqueSellUsers": 11
+      },
+      "entryExitZoneOverview": {
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale stats"
+          ]
+        },
+        "currentLowestPrice": 7.0,
+        "currentMedianLowestPrice": 10.0,
+        "entryRationale": "Current floor is still above the calculated entry band, so patience is likely better than forcing an entry. Confidence is reduced because thin history, stale stats.",
+        "entryZoneHigh": null,
+        "entryZoneLow": null,
+        "exitRationale": "Recent median market price is still below the calculated exit band, so there is more room before a preferred take-profit area. Confidence is reduced because thin history, stale stats.",
+        "exitZoneHigh": null,
+        "exitZoneLow": null,
+        "fairValueHigh": null,
+        "fairValueLow": null,
+        "zoneQuality": "Thin data"
+      },
+      "itemKey": "56675652f9001cd2824a6826",
+      "orderbookPressure": {
+        "cheapestSell": 7.0,
+        "confidenceSummary": {
+          "isDegraded": false,
+          "label": "High confidence",
+          "level": "high",
+          "reasons": []
+        },
+        "entryDepth": 10.0,
+        "exitDepth": 9.0,
+        "highestBuy": 6.0,
+        "pressureLabel": "Exit Pressure",
+        "pressureRatio": 0.3998316498316498,
+        "spread": 1.0,
+        "spreadPct": 14.285714285714285
+      },
+      "slug": "dera_vandal_receiver",
+      "sourceSnapshotAt": "2026-12-11T21:00:00Z",
+      "sourceStatsFetchedAt": "2026-09-19T11:31:48Z",
+      "trendQualityBreakdown": {
+        "confidenceSummary": {
+          "isDegraded": true,
+          "label": "Low confidence",
+          "level": "low",
+          "reasons": [
+            "Thin history",
+            "Stale hourly data"
+          ]
+        },
+        "noise": 50.0,
+        "selectedTab": "lowestSell",
+        "stability": 50.0,
+        "tabs": {
+          "lowestSell": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          },
+          "medianSell": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          },
+          "weightedAvg": {
+            "confidence": 25.0,
+            "confirmingSignals": [],
+            "crossSignal": "Near fair value",
+            "reversal": "No active reversal",
+            "slope1h": null,
+            "slope3h": null,
+            "slope6h": null
+          }
+        },
+        "volatility": 0.0
+      },
+      "variantKey": "base",
+      "variantLabel": "Base Market",
+      "warmupPoints": []
+    }
+  },
+  "priceModel": null
+}
