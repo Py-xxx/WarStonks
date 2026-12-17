@@ -316,6 +316,24 @@ pub fn parse_orders(body: &str, variant_key: &str, seller_mode: &str, captured_a
     }))
 }
 
+/// A WFM `/v1/items/{slug}/statistics` body → the rows for `variant_key` per source domain,
+/// `{ "48hours": [row], "90days": [row] }` (a domain the body lacks is absent). These are the rows
+/// the app records into its kept history on every statistics fetch (`stats_history::record`:
+/// `48hours` as 1-hour buckets, `90days` as 24-hour buckets, origin `wfm`). Unsorted and not
+/// deduplicated, exactly as the app hands them over; the store's upsert settles duplicates.
+#[wasm_bindgen(js_name = statisticsRows)]
+pub fn statistics_rows_json(body: &str, variant_key: &str) -> JsResult {
+    let by_domain = statistics_rows_by_domain(body.as_bytes(), variant_key).map_err(fail)?;
+    let mut out = serde_json::Map::new();
+    for domain in ["48hours", "90days"] {
+        if let Some(domain_rows) = by_domain.get(domain) {
+            let wire = domain_rows.iter().map(WireRow::from_row).collect::<Result<Vec<_>, JsError>>()?;
+            out.insert(domain.to_string(), serde_json::to_value(wire).map_err(fail)?);
+        }
+    }
+    to_json(&out)
+}
+
 /// The Overview: `{ analytics, analysis }`, as the app's Market › Overview shows them.
 #[wasm_bindgen(js_name = analyzeItem)]
 pub fn analyze_item_json(request: &str) -> JsResult {

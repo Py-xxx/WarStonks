@@ -99,6 +99,35 @@ test('parseOrders captures the snapshot the app analysed', () => {
   assert.ok(checked >= 5);
 });
 
+test('statisticsRows hands over the rows the app records into its history', () => {
+  const raw = readJson(path.join(cases('market-fixtures')[0], 'input.json'));
+  const statistics = Object.values(raw.statistics)[0];
+  const payload = statistics.body.payload;
+  const rows = kit.statisticsRows(statistics.body, 'base');
+  assert.deepEqual(Object.keys(rows).sort(), ['48hours', '90days']);
+  for (const domain of ['48hours', '90days']) {
+    // `base` takes rows with no rank or rank 0, closed and live alike.
+    const base = (list) => (list[domain] || []).filter((row) => (row.mod_rank ?? 0) === 0);
+    const live = base(payload.statistics_live);
+    assert.equal(rows[domain].filter((row) => row.sourceKind === 'closed').length, base(payload.statistics_closed).length);
+    assert.equal(
+      rows[domain].filter((row) => row.sourceKind.startsWith('live_')).length,
+      live.filter((row) => row.order_type === 'buy' || row.order_type === 'sell').length,
+    );
+  }
+  const first = payload.statistics_closed['48hours'][0];
+  const match = rows['48hours'].find(
+    (row) => row.sourceKind === 'closed' && Date.parse(row.bucketAt) === Date.parse(first.datetime),
+  );
+  assert.equal(match.median, first.median);
+  assert.equal(match.volume, first.volume);
+  assert.equal(match.donchBot, first.donch_bot);
+  // A rank the item never trades at has no rows.
+  const ranked = kit.statisticsRows(statistics.body, 'rank:5');
+  assert.equal(Object.values(ranked).flat().length, 0);
+  assert.throws(() => kit.statisticsRows('not json', 'base'));
+});
+
 test('versions and errors', () => {
   const pkg = readJson(path.join(kitDir, 'dist', 'package', 'package.json'));
   assert.equal(kit.CORE_VERSION, pkg.version);

@@ -12,6 +12,10 @@ export declare function parseOrders(
   sellerMode: 'ingame' | 'ingame-online',
   capturedAt: string,
 ): { snapshot: Json; sellOrders: Json[]; buyOrders: Json[] };
+export declare function statisticsRows(
+  body: string | Json,
+  variantKey: string,
+): { '48hours'?: Json[]; '90days'?: Json[] };
 export declare function analyzeItem(request: Json): { analytics: Json; analysis: Json };
 export declare function itemAnalytics(request: Json): Json;
 export declare function priceModel(request: Json): Json | null;

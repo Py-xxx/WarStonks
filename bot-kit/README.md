@@ -19,6 +19,10 @@ const { analysis } = kit.analyzeItem({ now, itemKey, slug, variantKey: 'base', s
   statistics: { body: statisticsBody, fetchedAt }, snapshot, liveSellOrders: sellOrders, /* … */ });
 ```
 
+History: `statisticsRows(body, variantKey)` gives the rows the app records into its kept history
+on every statistics fetch (`48hours` as 1-hour buckets, `90days` as 24-hour ones);
+`tierHistoryRows` folds kept rows as they age and `pickFinest` picks what to read.
+
 Requests: `crates/warstonks-core-wasm/src/lib.rs` documents every field. The inputs are what the
 app reads from its SQLite; the bot's store must hand over the same (see `ItemInput` in
 `crates/warstonks-core/src/analysis.rs`).

@@ -21,6 +21,9 @@ module.exports = {
   /** A WFM `/v2/orders/item/{slug}` body → `{ snapshot, sellOrders, buyOrders }`. */
   parseOrders: (body, variantKey, sellerMode, capturedAt) =>
     JSON.parse(core.parseOrders(text(body), variantKey, sellerMode, capturedAt)),
+  /** A WFM `/v1/items/{slug}/statistics` body → `{ '48hours': rows, '90days': rows }` for one
+   *  variant: what the app records into its kept history on every statistics fetch. */
+  statisticsRows: (body, variantKey) => JSON.parse(core.statisticsRows(text(body), variantKey)),
   /** The Overview: `{ analytics, analysis }`. */
   analyzeItem: (request) => call(core.analyzeItem, request),
   /** One chart range: `domain` 48h/7d/30d/90d, `bucket`, `detail` full or signals. */
