@@ -1,12 +1,14 @@
 # Golden fixtures
 
-Each case is an `input.json` and the `expected.json` the app produced from it. Two runners check
+Each case is an `input.json` and the `expected.json` the app produced from it. These runners check
 every case and must match the expected text exactly:
 
 | Runner | Path | What it proves |
 | --- | --- | --- |
 | `src-tauri/src/market_observatory_fixtures.rs` | the app: inputs written to an in-memory SQLite by the app's own writes, then the builders' database halves | the app still behaves as it did |
-| `tests/fixtures.rs`, `tests/market_fixtures.rs` | this crate alone: no database | the bot gets the app's numbers |
+| `tests/fixtures.rs`, `tests/market_fixtures.rs` | this crate alone: no database (the runners are in `tests/support/golden.rs`) | the core needs no app |
+| `bot-kit/test.mjs` | the same runners compiled to WebAssembly (`warstonks-core-wasm`, feature `golden`) | the bot gets the app's numbers |
+| `crates/warstonks-core-wasm/tests/wire.rs` | the JSON exports, from requests in the bot's format | the wire layer loses nothing |
 
 `fixtures/` (14 cases): the per-item analysis (`/price`, `/analyze`): the Overview analysis, the
 analytics at 48h/1h, 7d/3h, 30d/24h and 90d/24h, and the 30-day price model.

@@ -119,3 +119,55 @@ jobs:
           files: |
             ${{ env.INSTALLER_PATH }}
             latest.json
+
+  # The bot kit (plan-v2 §3.6): warstonks-core as WebAssembly + the shared TS libs, one npm
+  # tarball per release for the Pulse bot. Runs after the Windows job so a kit only ships with a
+  # published app release, and adds itself to that release. The Windows job is unchanged.
+  bot-kit:
+    needs: release-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      # The CLI must be the exact wasm-bindgen version the wrapper crate pins.
+      - name: Install wasm-bindgen CLI
+        run: |
+          version=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' crates/warstonks-core-wasm/Cargo.toml)
+          cargo install wasm-bindgen-cli --version "$version" --locked
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Sync version across manifests
+        run: node scripts/sync-version.mjs
+
+      - name: Test the core and its JSON layer
+        run: |
+          (cd crates/warstonks-core && cargo test)
+          (cd crates/warstonks-core-wasm && cargo test)
+
+      # Builds the kit and proves every golden fixture matches the app through WebAssembly.
+      - name: Build and test the kit
+        run: |
+          node bot-kit/build.mjs --pack
+          node --test bot-kit/test.mjs
+
+      - name: Add the kit to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: bot-kit/dist/warstonks-bot-kit-*.tgz
