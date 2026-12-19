@@ -1146,6 +1146,7 @@ export const zhHans: Record<string, string> = {
   'mkt.strip.watching': '关注价 {price}',
   'mkt.strip.watchAt': '以 {price} 关注',
   'mkt.strip.trackRecord': '过往{action}信号：{n} 笔交易中 {hit}% 正确，中位数 {ret}',
+  'mkt.strip.earlyRead': '初步判断：部分操纵检查尚未运行',
   // Market › Overview redesign (2026-12).
   'mkt.changeToday': '今日 {n}',
   'mkt.cheapest': '最低价',
@@ -1162,6 +1163,8 @@ export const zhHans: Record<string, string> = {
   'mkt.health.signals': '{total} 个信号中 {n} 个活跃',
   'mkt.health.events': '事件：{n}',
   'mkt.health.clear': '正常：{list}',
+  'mkt.health.notChecked': '{n} 个尚未检查',
+  'mkt.health.notCheckedList': '尚未检查：{list}',
   'mkt.health.manipulation': '操纵风险',
   'mkt.health.showLiquidity': '查看流动性详情',
   'mkt.health.showTrend': '查看趋势详情',

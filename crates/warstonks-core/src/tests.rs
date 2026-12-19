@@ -745,7 +745,7 @@ fn liquidity_confidence_respects_tape_depth() {
     let snapshot = sample_snapshot(
         &super::format_timestamp(base_time + time::Duration::hours(7)).expect("timestamp"),
     );
-    let sparse_confidence = build_liquidity_confidence(&snapshot, &[snapshot.clone()], now_utc());
+    let sparse_confidence = build_liquidity_confidence(&snapshot, &[snapshot.clone()], 0, now_utc());
     let dense_history = vec![
         sample_snapshot(&super::format_timestamp(base_time).expect("timestamp")),
         sample_snapshot(
@@ -770,10 +770,77 @@ fn liquidity_confidence_respects_tape_depth() {
             &super::format_timestamp(base_time + time::Duration::hours(7)).expect("timestamp"),
         ),
     ];
-    let dense_confidence = build_liquidity_confidence(&snapshot, &dense_history, now_utc());
+    let dense_confidence = build_liquidity_confidence(&snapshot, &dense_history, 0, now_utc());
 
     assert_eq!(sparse_confidence.level, "low");
     assert_eq!(dense_confidence.level, "high");
+}
+
+/// One statistics row of `hour`, `volume` units.
+fn tape_row(hour: OffsetDateTime, volume: f64) -> InternalStatsRow {
+    InternalStatsRow {
+        bucket_at: hour,
+        source_kind: String::new(),
+        volume,
+        min_price: None,
+        max_price: None,
+        open_price: None,
+        closed_price: None,
+        avg_price: None,
+        wa_price: None,
+        median: None,
+        moving_avg: None,
+        donch_top: None,
+        donch_bot: None,
+    }
+}
+
+#[test]
+fn tape_hours_need_a_trade_and_both_sides_in_the_last_48_hours() {
+    let now = super::parse_timestamp("2026-12-19T12:30:00Z").unwrap();
+    let hour = |back: i64| super::parse_timestamp("2026-12-19T12:00:00Z").unwrap() - time::Duration::hours(back);
+    let rows = |hours: &[i64]| hours.iter().map(|back| tape_row(hour(*back), 1.0)).collect::<Vec<_>>();
+    let mut domain = StatisticsDomain {
+        closed: rows(&[60, 48, 4, 3, 2, 1]),
+        live_buy: rows(&[60, 48, 4, 3, 1]),
+        live_sell: rows(&[60, 48, 4, 2, 1]),
+        fetched_at: None,
+    };
+    // 4 and 1. Hour 3 has no seller, 2 no buyer, 48 and 60 are too old.
+    assert_eq!(tape_hours(&domain, now), 2);
+    // Listings without a trade are no tape, however many hours they cover.
+    domain.closed.clear();
+    assert_eq!(tape_hours(&domain, now), 0);
+}
+
+#[test]
+fn hourly_tape_raises_confidence_and_never_lowers_it() {
+    let rank = |level: &str| ["low", "medium", "high"].iter().position(|l| *l == level).unwrap();
+    for snapshots in 0..=12 {
+        let alone = rank(tape_level(snapshots, 0));
+        for hours in 0..=48 {
+            assert!(rank(tape_level(snapshots, hours)) >= alone, "{snapshots} snapshots, {hours} hours");
+        }
+    }
+    assert_eq!(tape_level(1, 7), "low");
+    assert_eq!(tape_level(1, 8), "medium");
+    assert_eq!(tape_level(1, 15), "medium");
+    assert_eq!(tape_level(1, 16), "high");
+}
+
+#[test]
+fn a_first_look_raises_the_verdicts_confidence_but_not_the_risk_readings() {
+    let now = super::parse_timestamp("2026-03-11T00:05:00Z").unwrap();
+    let snapshot = sample_snapshot("2026-03-11T00:00:00Z");
+    let first_look = [snapshot.clone()];
+
+    assert_eq!(build_manipulation_confidence(&first_look, 16, now).level, "high");
+    let risk = build_manipulation_risk(&snapshot, &first_look, now);
+    assert_eq!(risk.confidence_summary.level, "low");
+    assert!(!risk.pattern_checks_ran);
+
+    let six: Vec<_> = (0..6).map(|i| sample_snapshot(&format!("2026-03-10T23:{:02}:00Z", 30 + 4 * i))).collect();
+    assert!(build_manipulation_risk(six.last().unwrap(), &six, now).pattern_checks_ran);
 }
 
 #[test]
@@ -797,33 +864,76 @@ fn manipulation_risk_degrades_when_tape_is_sparse() {
     );
 }
 
-#[test]
-fn persistent_thin_market_escalates_manipulation_risk() {
-    let mut snapshot = sample_snapshot("2026-03-11T06:00:00Z");
-    snapshot.sell_order_count = 3;
-    snapshot.unique_sell_users = 2;
-    snapshot.buy_order_count = 1;
-
-    let recent = (0..6)
-        .map(|hour| {
-            let mut entry = sample_snapshot(
-                &super::format_timestamp(
-                    super::parse_timestamp("2026-03-11T00:00:00Z").unwrap()
-                        + time::Duration::hours(hour),
-                )
-                .unwrap(),
-            );
-            entry.sell_order_count = 3;
-            entry.unique_sell_users = 2;
-            entry.buy_order_count = 1;
-            entry
+/// Twelve ordinary snapshots, `seconds` apart.
+fn steady_looks(seconds: i64) -> Vec<MarketSnapshot> {
+    let start = super::parse_timestamp("2026-03-11T00:00:00Z").unwrap();
+    (0..12)
+        .map(|look| {
+            sample_snapshot(&super::format_timestamp(start + time::Duration::seconds(look * seconds)).unwrap())
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
 
-    let risk = build_manipulation_risk(&snapshot, &recent, now_utc());
+/// The floor jumps up and back down at each of these looks.
+fn with_wobbles(mut looks: Vec<MarketSnapshot>, at: &[usize]) -> Vec<MarketSnapshot> {
+    for &index in at {
+        looks[index].lowest_sell = Some(64.0);
+    }
+    looks
+}
 
+fn risk_of(looks: &[MarketSnapshot]) -> ManipulationRiskSummary {
+    let now = super::parse_timestamp(&looks.last().unwrap().captured_at).unwrap();
+    build_manipulation_risk(looks.last().unwrap(), looks, now)
+}
+
+#[test]
+fn one_wobble_is_not_a_lasting_signal() {
+    let risk = risk_of(&with_wobbles(steady_looks(240), &[2]));
+    assert_eq!(risk.active_signals, 1);
+    assert_eq!(risk.risk_level, "Low");
+    assert!(risk.signals.iter().all(|signal| !signal.detail.contains("latest")));
+}
+
+#[test]
+fn a_signal_seen_in_two_separate_windows_lasts_and_is_high_risk() {
+    let risk = risk_of(&with_wobbles(steady_looks(240), &[2, 8]));
+    assert_eq!(risk.active_signals, 1);
     assert_eq!(risk.risk_level, "High");
-    assert_eq!(risk.efficiency_penalty_pct, 45);
+    assert!(risk.signals.iter().any(|signal| signal.detail.ends_with("stayed active across the latest 12 snapshots.")));
+}
+
+#[test]
+fn a_burst_of_refreshes_is_not_lasting() {
+    let risk = risk_of(&with_wobbles(steady_looks(3), &[2, 8]));
+    assert_eq!(risk.active_signals, 1);
+    assert_eq!(risk.risk_level, "Low");
+}
+
+#[test]
+fn three_signals_at_once_are_high_risk_without_lasting() {
+    let mut looks = with_wobbles(steady_looks(240)[..6].to_vec(), &[1]);
+    for (index, look) in looks.iter_mut().enumerate() {
+        look.buy_quantity = if index < 3 { 40 } else { 10 };
+        look.pressure_ratio = Some(if index < 3 { 2.0 } else { 0.5 });
+    }
+    let risk = risk_of(&looks);
+    assert_eq!(risk.active_signals, 3);
+    assert_eq!(risk.risk_level, "High");
+}
+
+#[test]
+fn a_standing_thin_market_is_moderate_risk_never_high_on_its_own() {
+    let mut looks = steady_looks(240);
+    for look in &mut looks {
+        look.sell_order_count = 3;
+        look.unique_sell_users = 2;
+        look.buy_order_count = 1;
+    }
+    assert_eq!(risk_of(&looks[..11]).risk_level, "Low");
+    let risk = risk_of(&looks);
+    assert_eq!(risk.risk_level, "Moderate");
+    assert_eq!(risk.efficiency_penalty_pct, 20);
 }
 
 #[test]

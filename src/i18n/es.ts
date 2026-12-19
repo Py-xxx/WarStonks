@@ -1143,6 +1143,7 @@ export const es: Record<string, string> = {
   'mkt.strip.watching': 'vigilando a {price}',
   'mkt.strip.watchAt': 'Vigilar a {price}',
   'mkt.strip.trackRecord': 'Señales {action} anteriores: {hit}% acertadas en {n} operaciones, mediana {ret}',
+  'mkt.strip.earlyRead': 'Lectura inicial: aún faltan comprobaciones de manipulación',
   // Market › Overview redesign (2026-12).
   'mkt.changeToday': '{n} hoy',
   'mkt.cheapest': 'Más barato',
@@ -1159,6 +1160,8 @@ export const es: Record<string, string> = {
   'mkt.health.signals': '{n} de {total} señales activas',
   'mkt.health.events': 'Eventos: {n}',
   'mkt.health.clear': 'Sin señales: {list}',
+  'mkt.health.notChecked': '{n} sin comprobar aún',
+  'mkt.health.notCheckedList': 'Sin comprobar aún: {list}',
   'mkt.health.manipulation': 'Riesgo de manipulación',
   'mkt.health.showLiquidity': 'Ver detalles de liquidez',
   'mkt.health.showTrend': 'Ver detalles de tendencia',

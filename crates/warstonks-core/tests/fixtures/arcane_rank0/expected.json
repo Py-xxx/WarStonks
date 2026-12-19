@@ -32,7 +32,7 @@
         ]
       },
       "efficiencyLabel": "Balanced",
-      "efficiencyScore": 51.631499999999996,
+      "efficiencyScore": 64.53937499999999,
       "entryPrice": 16.0,
       "exitPrice": 19.0,
       "grossMargin": 3.0,
@@ -150,8 +150,9 @@
         "level": "high",
         "reasons": []
       },
-      "efficiencyPenaltyPct": 20,
-      "riskLevel": "Moderate",
+      "efficiencyPenaltyPct": 0,
+      "patternChecksRan": true,
+      "riskLevel": "Low",
       "signals": [
         {
           "active": false,
@@ -167,7 +168,7 @@
         },
         {
           "active": true,
-          "detail": "Recent floor changes are cycling fast enough to suggest unstable queue behavior. This has persisted across the latest 5 snapshots.",
+          "detail": "Recent floor changes are cycling fast enough to suggest unstable queue behavior.",
           "key": "volatile_undercut_cycling",
           "label": "Volatile Undercut Cycling"
         },

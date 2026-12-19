@@ -4,6 +4,8 @@
  *
  * - **One verdict**: the action card built in Rust, vetoes included, with its reason line and, once
  *   enough suggestions have been graded under the current rules, its track record.
+ *   Until enough snapshots exist for every manipulation check, an amber line says so: the core can
+ *   say Buy on a first look.
  * - **Buy at / Sell at / Net margin** in a well.
  * - **You**: owned (planner inventory), listed (the cached trade overview, signed in only) and the
  *   watch target with how far the cheapest listing is from it. A row that is not known is left
@@ -168,6 +170,9 @@ export function DecisionCard({
               <p className="text-sm leading-snug text-ink-soft">
                 {tActionRationale(t, card.rationale, card.confidenceSummary)}
               </p>
+            ) : null}
+            {card && analysis && !analysis.manipulationRisk.patternChecksRan ? (
+              <p className="text-xs text-accent-amber">{t('mkt.strip.earlyRead')}</p>
             ) : null}
             {recordLine ? <p className="text-xs text-ink-dim tabular-nums">{recordLine}</p> : null}
           </>

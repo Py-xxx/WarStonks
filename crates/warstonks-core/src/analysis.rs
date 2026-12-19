@@ -734,8 +734,9 @@ pub fn item_analytics(
     };
 
     let recent_snapshots = &input.recent_snapshots;
-    let liquidity_confidence = build_liquidity_confidence(snapshot, recent_snapshots, now);
-    let manipulation_confidence = build_manipulation_confidence(recent_snapshots, now);
+    let tape_hours = tape_hours(hours_48, now);
+    let liquidity_confidence = build_liquidity_confidence(snapshot, recent_snapshots, tape_hours, now);
+    let manipulation_confidence = build_manipulation_confidence(recent_snapshots, tape_hours, now);
     let zone_overview = build_entry_exit_zone_overview(
         Some(snapshot),
         &trend_points,
@@ -791,7 +792,10 @@ pub fn item_analysis(input: &ItemInput, analytics: &ItemAnalyticsResponse) -> Re
 
     let manipulation_risk = build_manipulation_risk(current_snapshot, recent_snapshots, now);
     let liquidity_score = liquidity_score_percent(current_snapshot);
-    let liquidity_confidence = build_liquidity_confidence(current_snapshot, recent_snapshots, now);
+    let tape_hours = tape_hours(&statistics.hours_48, now);
+    let liquidity_confidence = build_liquidity_confidence(current_snapshot, recent_snapshots, tape_hours, now);
+    // The verdict's, not `manipulation_risk`'s own: that one answers for its pattern checks.
+    let manipulation_confidence = build_manipulation_confidence(recent_snapshots, tape_hours, now);
     let shared_price_model = price_model(statistics, now);
     let current_floor_price = round_price_option(current_snapshot.lowest_sell);
     let entry_price = resolved_recommended_entry_price(
@@ -855,7 +859,7 @@ pub fn item_analysis(input: &ItemInput, analytics: &ItemAnalyticsResponse) -> Re
             &analytics.entry_exit_zone_overview.confidence_summary,
             &liquidity_confidence,
             &trend.confidence_summary,
-            &manipulation_risk.confidence_summary,
+            &manipulation_confidence,
             &supply_context.confidence_summary,
         ],
         &[],
@@ -864,7 +868,7 @@ pub fn item_analysis(input: &ItemInput, analytics: &ItemAnalyticsResponse) -> Re
         &[
             &analytics.action_card.confidence_summary,
             &liquidity_confidence,
-            &manipulation_risk.confidence_summary,
+            &manipulation_confidence,
         ],
         &[],
     );

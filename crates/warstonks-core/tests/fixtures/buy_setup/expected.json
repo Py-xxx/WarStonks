@@ -150,6 +150,7 @@
         "reasons": []
       },
       "efficiencyPenaltyPct": 20,
+      "patternChecksRan": true,
       "riskLevel": "Moderate",
       "signals": [
         {

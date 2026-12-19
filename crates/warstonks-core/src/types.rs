@@ -369,6 +369,9 @@ pub struct ManipulationRiskSummary {
     pub active_signals: usize,
     pub efficiency_penalty_pct: i64,
     pub signals: Vec<ManipulationSignalState>,
+    /// Whether the checks that compare snapshots over time ran (withdrawal, undercut cycling,
+    /// unstable buy pressure). False on a first look: a "Low" risk then rests on the current book.
+    pub pattern_checks_ran: bool,
     pub confidence_summary: MarketConfidenceSummary,
 }
 

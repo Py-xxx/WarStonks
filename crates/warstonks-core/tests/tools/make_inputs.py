@@ -322,4 +322,33 @@ case("buy_setup", "wisp_prime_set", "base", SEP,
      item=details(item_key("wisp_prime_set"), "Wisp Prime Set", "wisp_prime_set", ["prime", "set", "warframe"],
                   prime=True, vaulted=False, releaseDate="2023-08-01"),
      set_components=[])
+
+# First looks: no snapshot but the one just taken, so the tape is the hourly rows alone.
+# 48 tape hours and buy_setup's book: Buy.
+p = latest_price("wisp_prime_set")
+case("first_look_buy", "wisp_prime_set", "base", SEP,
+     orders=orders_body(14, p, sellers=10, buyers=14, sell_start=0.94, buy_start=0.9, buy_qty=8, status_mix=False),
+     item=details(item_key("wisp_prime_set"), "Wisp Prime Set", "wisp_prime_set", ["prime", "set", "warframe"],
+                  prime=True, vaulted=False, releaseDate="2023-08-01"),
+     set_components=[])
+
+# arcane_rank5_online's book without its snapshots: Hold.
+p5 = latest_price("arcane_hot_shot", "rank:5")
+case("first_look_hold", "arcane_hot_shot", "rank:5", SEP, seller_mode="ingame-online",
+     variants=[("rank:0", 0), ("rank:5", 5)], orders=orders_body(4, p5, rank=5),
+     item=details(item_key("arcane_hot_shot"), "Arcane Hot Shot", "arcane_hot_shot",
+                  ["arcane_enhancement"], maxRank=5, releaseDate="2025-03-19"))
+
+# 10 tape hours (24 with trades): Hold, at medium confidence.
+p = latest_price("crash_course")
+case("first_look_medium", "crash_course", "base", DEC,
+     orders=orders_body(15, p, sellers=10, buyers=14, sell_start=0.5, buy_start=0.8, buy_qty=8, status_mix=False),
+     item=details(item_key("crash_course"), "Crash Course", "crash_course", ["mod"]))
+
+# Sellers listed in all 48 hours and buyers in 47, but only 7 tape hours: still low.
+p = latest_price("opticor_vandal")
+case("first_look_quiet", "opticor_vandal", "base", DEC,
+     orders=orders_body(16, p, sellers=10, buyers=14, sell_start=0.7, buy_start=0.66, buy_qty=8, status_mix=False),
+     item=details(item_key("opticor_vandal"), "Opticor Vandal", "opticor_vandal", ["weapon"],
+                  releaseDate="2018-01-01"))
 print("ok")

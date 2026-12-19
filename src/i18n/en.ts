@@ -531,6 +531,7 @@ export const en = {
   'mkt.strip.watching': 'watching at {price}',
   'mkt.strip.watchAt': 'Watch at {price}',
   'mkt.strip.trackRecord': 'Past {action} calls: {hit}% right over {n} trades, median {ret}',
+  'mkt.strip.earlyRead': 'Early read: not all manipulation checks have run yet',
   // Market › Overview redesign (2026-12).
   'mkt.changeToday': '{n} today',
   'mkt.cheapest': 'Cheapest',
@@ -547,6 +548,8 @@ export const en = {
   'mkt.health.signals': '{n} of {total} signals active',
   'mkt.health.events': 'Events: {n}',
   'mkt.health.clear': 'Clear: {list}',
+  'mkt.health.notChecked': '{n} not checked yet',
+  'mkt.health.notCheckedList': 'Not checked yet: {list}',
   'mkt.health.manipulation': 'Manipulation risk',
   'mkt.health.showLiquidity': 'Show liquidity details',
   'mkt.health.showTrend': 'Show trend details',

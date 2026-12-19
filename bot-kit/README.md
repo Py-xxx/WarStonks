@@ -31,3 +31,11 @@ app reads from its SQLite; the bot's store must hand over the same (see `ItemInp
 
 Build: `node bot-kit/build.mjs [--pack]`, then `node bot-kit/test.mjs`. The test runs every golden
 fixture through the WebAssembly build and compares it with what the app recorded, byte for byte.
+
+`analysis.manipulationRisk.patternChecksRan` is false until 6 snapshots are stored. Since verdict
+rule 3 a first look can already say Buy or Hold (16+ of the last 48 hours with a trade, a buy
+listing and a sell listing), so show `mkt.strip.earlyRead` beside the verdict while it is false.
+
+`node bot-kit/first-look-replay.mjs <market_observatory.sqlite> [--stats <folder>]…` replays an app
+database offline: how many first-look Buys and Holds had become Caution after 6, 8 and 12 snapshots,
+the share of Caution overall, and what prices did in the day after a High risk reading.

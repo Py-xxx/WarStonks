@@ -146,6 +146,7 @@
         "reasons": []
       },
       "efficiencyPenaltyPct": 45,
+      "patternChecksRan": true,
       "riskLevel": "High",
       "signals": [
         {
@@ -162,7 +163,7 @@
         },
         {
           "active": true,
-          "detail": "Recent floor changes are cycling fast enough to suggest unstable queue behavior. This has stayed active across the latest 7 snapshots.",
+          "detail": "Recent floor changes are cycling fast enough to suggest unstable queue behavior. This has stayed active across the latest 12 snapshots.",
           "key": "volatile_undercut_cycling",
           "label": "Volatile Undercut Cycling"
         },

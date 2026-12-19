@@ -14,11 +14,11 @@
         ]
       },
       "pressureLabel": "Exit Pressure",
-      "rationale": "Manipulation risk is high, so the floor may not hold. Confidence is reduced because compressed range.",
+      "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup. Confidence is reduced because compressed range.",
       "spread": 1.0,
       "spreadPct": 14.285714285714285,
-      "suggestedAction": "Caution",
-      "tone": "red",
+      "suggestedAction": "Hold",
+      "tone": "blue",
       "zoneAdjustedEdge": 2.0,
       "zoneQuality": "Good"
     },
@@ -32,8 +32,8 @@
           "Compressed range"
         ]
       },
-      "efficiencyLabel": "Slow Burn",
-      "efficiencyScore": 43.85780208333334,
+      "efficiencyLabel": "Plat Machine",
+      "efficiencyScore": 79.74145833333334,
       "entryPrice": 7.0,
       "exitPrice": 9.0,
       "grossMargin": 2.0,
@@ -151,8 +151,9 @@
         "level": "high",
         "reasons": []
       },
-      "efficiencyPenaltyPct": 45,
-      "riskLevel": "High",
+      "efficiencyPenaltyPct": 0,
+      "patternChecksRan": true,
+      "riskLevel": "Low",
       "signals": [
         {
           "active": false,
@@ -168,7 +169,7 @@
         },
         {
           "active": true,
-          "detail": "Recent floor changes are cycling fast enough to suggest unstable queue behavior. This has stayed active across the latest 6 snapshots.",
+          "detail": "Recent floor changes are cycling fast enough to suggest unstable queue behavior.",
           "key": "volatile_undercut_cycling",
           "label": "Volatile Undercut Cycling"
         },
@@ -2872,11 +2873,11 @@
           ]
         },
         "pressureLabel": "Exit Pressure",
-        "rationale": "Manipulation risk is high, so the floor may not hold. Confidence is reduced because compressed range.",
+        "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup. Confidence is reduced because compressed range.",
         "spread": 1.0,
         "spreadPct": 14.285714285714285,
-        "suggestedAction": "Caution",
-        "tone": "red",
+        "suggestedAction": "Hold",
+        "tone": "blue",
         "zoneAdjustedEdge": 2.0,
         "zoneQuality": "Good"
       },
@@ -3627,11 +3628,11 @@
           ]
         },
         "pressureLabel": "Exit Pressure",
-        "rationale": "Manipulation risk is high, so the floor may not hold. Confidence is reduced because compressed range.",
+        "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup. Confidence is reduced because compressed range.",
         "spread": 1.0,
         "spreadPct": 14.285714285714285,
-        "suggestedAction": "Caution",
-        "tone": "red",
+        "suggestedAction": "Hold",
+        "tone": "blue",
         "zoneAdjustedEdge": 2.0,
         "zoneQuality": "Good"
       },
@@ -4418,11 +4419,11 @@
           ]
         },
         "pressureLabel": "Exit Pressure",
-        "rationale": "Manipulation risk is high, so the floor may not hold. Confidence is reduced because compressed range.",
+        "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup. Confidence is reduced because compressed range.",
         "spread": 1.0,
         "spreadPct": 14.285714285714285,
-        "suggestedAction": "Caution",
-        "tone": "red",
+        "suggestedAction": "Hold",
+        "tone": "blue",
         "zoneAdjustedEdge": 2.0,
         "zoneQuality": "Good"
       },
@@ -5641,11 +5642,11 @@
           ]
         },
         "pressureLabel": "Exit Pressure",
-        "rationale": "Manipulation risk is high, so the floor may not hold. Confidence is reduced because compressed range.",
+        "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup. Confidence is reduced because compressed range.",
         "spread": 1.0,
         "spreadPct": 14.285714285714285,
-        "suggestedAction": "Caution",
-        "tone": "red",
+        "suggestedAction": "Hold",
+        "tone": "blue",
         "zoneAdjustedEdge": 2.0,
         "zoneQuality": "Good"
       },

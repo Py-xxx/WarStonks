@@ -153,6 +153,7 @@
         "reasons": []
       },
       "efficiencyPenaltyPct": 0,
+      "patternChecksRan": true,
       "riskLevel": "Low",
       "signals": [
         {

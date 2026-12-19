@@ -159,6 +159,7 @@
         ]
       },
       "efficiencyPenaltyPct": 0,
+      "patternChecksRan": false,
       "riskLevel": "Low",
       "signals": [
         {

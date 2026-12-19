@@ -13,7 +13,7 @@
     "release:manifest": "node ./scripts/create-windows-updater-manifest.mjs",
     "test": "node --test --experimental-strip-types \"src/**/*.test.ts\"",
     "test:rust": "cd src-tauri && cargo test && cd ../crates/warstonks-core && cargo test && cd ../warstonks-core-wasm && cargo test",
-    "bot-kit": "node bot-kit/build.mjs --pack && node --test bot-kit/test.mjs",
+    "bot-kit": "node bot-kit/build.mjs --pack && node --test bot-kit/test.mjs bot-kit/first-look-replay.test.mjs",
     "test:all": "npm run test && npm run test:rust",
     "test:wfm-presence": "node ./scripts/test-wfm-presence.mjs",
     "seed:wfstat": "node scripts/refresh-wfstat-seed.mjs"

@@ -1214,6 +1214,8 @@ export interface ManipulationRiskSummary {
   activeSignals: number;
   efficiencyPenaltyPct: number;
   signals: ManipulationSignalState[];
+  /** False on a first look: the checks that compare snapshots over time have not run. */
+  patternChecksRan: boolean;
   confidenceSummary: MarketConfidenceSummary;
 }
 

@@ -10,7 +10,7 @@ every case and must match the expected text exactly:
 | `bot-kit/test.mjs` | the same runners compiled to WebAssembly (`warstonks-core-wasm`, feature `golden`) | the bot gets the app's numbers |
 | `crates/warstonks-core-wasm/tests/wire.rs` | the JSON exports, from requests in the bot's format | the wire layer loses nothing |
 
-`fixtures/` (14 cases): the per-item analysis (`/price`, `/analyze`): the Overview analysis, the
+`fixtures/` (18 cases): the per-item analysis (`/price`, `/analyze`): the Overview analysis, the
 analytics at 48h/1h, 7d/3h, 30d/24h and 90d/24h, and the 30-day price model.
 `market-fixtures/market`: set flips, relic ROI and the opportunities board (`/set`,
 `/opportunities`).
@@ -27,7 +27,8 @@ No live Warframe.Market call was made to build them.
   relic JSON as stored).
 - **Order books, snapshot histories, hourly history, catalog facts, extra board cards**:
   hand-built and deterministic, shaped to reach each verdict (Buy, Hold, Caution, Wait), each
-  veto, a new item, stale statistics and a cached build.
+  veto, a new item, stale statistics and a cached build. The four `first_look_*` cases have no
+  snapshot but the one just taken, so their confidence rests on the hourly rows (`tape_hours`).
 
 Times are fixed in each input (`now`), so the outputs never depend on the clock.
 
@@ -49,3 +50,13 @@ Regenerating against a newer database gives different inputs, so re-record after
 `expected.json` from the app. Only do that when a calculation is meant to change, say why in the
 commit, and bump `ANALYTICS_CACHE_VERSION` (and `ACTION_RULE_VERSION` if a verdict can change).
 The expected files here were recorded from the app before any code moved into this crate.
+
+Re-recorded for `ACTION_RULE_VERSION` 3 (3.1.2), two changes in one version:
+
+- Hourly tape: no verdict, confidence or figure in the first 14 cases changed; each gained
+  `manipulationRisk.patternChecksRan`. The `first_look_*` cases were added with it.
+- A signal lasts only when two separate windows of 6 snapshots show it (`pattern_lasted`). One
+  wobble used to count up to 7 times over. `arcane_rank5_online` and `time_of_day`: High → Low
+  risk, Caution → Hold. `arcane_rank0` and `history_merge`: Moderate → Low risk, same verdict.
+  `deep_mod`, `prime_set`, `manipulated_book`: still High and Caution, only the sentence that says
+  how long a signal lasted changed.

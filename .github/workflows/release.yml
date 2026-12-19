@@ -165,7 +165,7 @@ jobs:
       - name: Build and test the kit
         run: |
           node bot-kit/build.mjs --pack
-          node --test bot-kit/test.mjs
+          node --test bot-kit/test.mjs bot-kit/first-look-replay.test.mjs
 
       - name: Add the kit to the release
         uses: softprops/action-gh-release@v2

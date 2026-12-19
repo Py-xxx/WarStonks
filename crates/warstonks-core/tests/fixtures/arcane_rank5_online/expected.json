@@ -11,11 +11,11 @@
         "reasons": []
       },
       "pressureLabel": "Exit Pressure",
-      "rationale": "Manipulation risk is high, so the floor may not hold.",
+      "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup.",
       "spread": 49.0,
       "spreadPct": 13.573407202216067,
-      "suggestedAction": "Caution",
-      "tone": "red",
+      "suggestedAction": "Hold",
+      "tone": "blue",
       "zoneAdjustedEdge": 59.0,
       "zoneQuality": "Good"
     },
@@ -27,8 +27,8 @@
         "level": "high",
         "reasons": []
       },
-      "efficiencyLabel": "Slow Burn",
-      "efficiencyScore": 32.48028686980609,
+      "efficiencyLabel": "Balanced",
+      "efficiencyScore": 59.055067036011074,
       "entryPrice": 361.0,
       "exitPrice": 420.0,
       "grossMargin": 62.0,
@@ -145,8 +145,9 @@
         "level": "high",
         "reasons": []
       },
-      "efficiencyPenaltyPct": 45,
-      "riskLevel": "High",
+      "efficiencyPenaltyPct": 0,
+      "patternChecksRan": true,
+      "riskLevel": "Low",
       "signals": [
         {
           "active": false,
@@ -162,7 +163,7 @@
         },
         {
           "active": true,
-          "detail": "Recent floor changes are cycling fast enough to suggest unstable queue behavior. This has stayed active across the latest 6 snapshots.",
+          "detail": "Recent floor changes are cycling fast enough to suggest unstable queue behavior.",
           "key": "volatile_undercut_cycling",
           "label": "Volatile Undercut Cycling"
         },
@@ -2865,11 +2866,11 @@
           "reasons": []
         },
         "pressureLabel": "Exit Pressure",
-        "rationale": "Manipulation risk is high, so the floor may not hold.",
+        "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup.",
         "spread": 49.0,
         "spreadPct": 13.573407202216067,
-        "suggestedAction": "Caution",
-        "tone": "red",
+        "suggestedAction": "Hold",
+        "tone": "blue",
         "zoneAdjustedEdge": 59.0,
         "zoneQuality": "Good"
       },
@@ -3623,11 +3624,11 @@
           "reasons": []
         },
         "pressureLabel": "Exit Pressure",
-        "rationale": "Manipulation risk is high, so the floor may not hold.",
+        "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup.",
         "spread": 49.0,
         "spreadPct": 13.573407202216067,
-        "suggestedAction": "Caution",
-        "tone": "red",
+        "suggestedAction": "Hold",
+        "tone": "blue",
         "zoneAdjustedEdge": 59.0,
         "zoneQuality": "Good"
       },
@@ -4705,11 +4706,11 @@
           "reasons": []
         },
         "pressureLabel": "Exit Pressure",
-        "rationale": "Manipulation risk is high, so the floor may not hold.",
+        "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup.",
         "spread": 49.0,
         "spreadPct": 13.573407202216067,
-        "suggestedAction": "Caution",
-        "tone": "red",
+        "suggestedAction": "Hold",
+        "tone": "blue",
         "zoneAdjustedEdge": 59.0,
         "zoneQuality": "Good"
       },
@@ -5319,11 +5320,11 @@
           "reasons": []
         },
         "pressureLabel": "Exit Pressure",
-        "rationale": "Manipulation risk is high, so the floor may not hold.",
+        "rationale": "History and live depth are broadly supportive, but the edge is narrower than a clean entry setup.",
         "spread": 49.0,
         "spreadPct": 13.573407202216067,
-        "suggestedAction": "Caution",
-        "tone": "red",
+        "suggestedAction": "Hold",
+        "tone": "blue",
         "zoneAdjustedEdge": 59.0,
         "zoneQuality": "Good"
       },

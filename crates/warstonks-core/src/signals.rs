@@ -560,20 +560,66 @@ pub fn build_pressure_confidence(snapshot: Option<&MarketSnapshot>) -> MarketCon
     }
 }
 
+/// Enough tape for medium and high confidence, counted in our own order book snapshots…
+pub const TAPE_MEDIUM_SNAPSHOTS: usize = 4;
+pub const TAPE_FULL_SNAPSHOTS: usize = 8;
+/// …or in tape hours (`tape_hours`). The counts trend confidence asks of its hourly points.
+pub const TAPE_MEDIUM_HOURS: usize = 8;
+pub const TAPE_FULL_HOURS: usize = 16;
+
+/// The snapshots the manipulation pattern checks (liquidity withdrawal, undercut cycling, unstable
+/// buy pressure) compare. They read order counts and floors, which the hourly rows don't carry.
+pub const PATTERN_CHECK_SNAPSHOTS: usize = 6;
+/// A pattern has lasted only when its two separate windows cover this long: at the app's 4-minute
+/// tracking twelve snapshots cover 44 minutes, a burst of manual refreshes a few seconds.
+pub const LASTING_MINUTES: i64 = 30;
+
+/// The hours of the last 48 in which the item traded while Warframe.Market listed it on both
+/// sides: the tape an item has before we ever looked at it.
+///
+/// Only the presence of the rows counts, never their prices or quantities. They are not the
+/// in-game book at one moment: they take in listings a buyer could not reach then. And a listing
+/// alone proves nothing: three in four item variants have a sell row in 40 or more of the 48
+/// hours, traded or not (measured over the whole game, 2026-12-19). Hence the trade.
+pub fn tape_hours(hours_48: &StatisticsDomain, now: OffsetDateTime) -> usize {
+    let from = now - TimeDuration::hours(48);
+    let hours = |rows: &[InternalStatsRow]| -> HashSet<i64> {
+        rows.iter()
+            .filter(|row| row.bucket_at >= from && row.bucket_at <= now && row.volume > 0.0)
+            .map(|row| row.bucket_at.unix_timestamp())
+            .collect()
+    };
+    let (buys, sells) = (hours(&hours_48.live_buy), hours(&hours_48.live_sell));
+    hours(&hours_48.closed)
+        .iter()
+        .filter(|hour| buys.contains(hour) && sells.contains(hour))
+        .count()
+}
+
+/// How far the tape supports a verdict: the better of the two counts, so hourly rows can raise
+/// the confidence our snapshots give and never lower it.
+pub fn tape_level(snapshot_count: usize, tape_hours: usize) -> &'static str {
+    if snapshot_count >= TAPE_FULL_SNAPSHOTS || tape_hours >= TAPE_FULL_HOURS {
+        "high"
+    } else if snapshot_count >= TAPE_MEDIUM_SNAPSHOTS || tape_hours >= TAPE_MEDIUM_HOURS {
+        "medium"
+    } else {
+        "low"
+    }
+}
+
 pub fn build_liquidity_confidence(
     snapshot: &MarketSnapshot,
     recent_snapshots: &[MarketSnapshot],
+    tape_hours: usize,
     now: OffsetDateTime,
 ) -> MarketConfidenceSummary {
     let mut reasons = Vec::new();
-    let mut level = "high";
-
-    if recent_snapshots.len() < 4 {
-        reasons.push("Sparse tape".to_string());
-        level = "low";
-    } else if recent_snapshots.len() < 8 {
-        reasons.push("Shallow tape".to_string());
-        level = "medium";
+    let mut level = tape_level(recent_snapshots.len(), tape_hours);
+    match level {
+        "low" => reasons.push("Sparse tape".to_string()),
+        "medium" => reasons.push("Shallow tape".to_string()),
+        _ => {}
     }
 
     let latest_snapshot_age = recent_snapshots
@@ -645,16 +691,19 @@ pub fn build_trend_confidence(
     build_confidence_summary(level, reasons)
 }
 
-pub fn build_manipulation_confidence(recent_snapshots: &[MarketSnapshot], now: OffsetDateTime) -> MarketConfidenceSummary {
+/// The verdict's confidence in the manipulation reading. `build_manipulation_risk` reports its own
+/// confidence from the snapshots alone (`tape_hours` 0), because its pattern checks need them.
+pub fn build_manipulation_confidence(
+    recent_snapshots: &[MarketSnapshot],
+    tape_hours: usize,
+    now: OffsetDateTime,
+) -> MarketConfidenceSummary {
     let mut reasons = Vec::new();
-    let mut level = "high";
-
-    if recent_snapshots.len() < 4 {
-        reasons.push("Sparse tape".to_string());
-        level = "low";
-    } else if recent_snapshots.len() < 8 {
-        reasons.push("Limited tape".to_string());
-        level = "medium";
+    let mut level = tape_level(recent_snapshots.len(), tape_hours);
+    match level {
+        "low" => reasons.push("Sparse tape".to_string()),
+        "medium" => reasons.push("Limited tape".to_string()),
+        _ => {}
     }
 
     let latest_snapshot_age = recent_snapshots
@@ -755,6 +804,29 @@ pub fn unstable_buy_pressure_active(snapshots: &[MarketSnapshot]) -> bool {
     )
     .unwrap_or(0.0)
         >= 0.35
+}
+
+/// Whether a pattern check has lasted: it fires on the latest snapshots as a whole, and on each of
+/// two separate windows of them, `LASTING_MINUTES` or more from first to last. The windows share no
+/// snapshot, so one wobble cannot count twice, and a burst of refreshes does not count as lasting.
+pub fn pattern_lasted<F>(snapshots: &[MarketSnapshot], is_active: F) -> bool
+where
+    F: Fn(&[MarketSnapshot]) -> bool,
+{
+    let Some(start) = snapshots.len().checked_sub(2 * PATTERN_CHECK_SNAPSHOTS) else {
+        return false;
+    };
+    let latest = &snapshots[start..];
+    let (earlier, later) = latest.split_at(PATTERN_CHECK_SNAPSHOTS);
+    spans_lasting_minutes(latest) && is_active(snapshots) && is_active(earlier) && is_active(later)
+}
+
+fn spans_lasting_minutes(snapshots: &[MarketSnapshot]) -> bool {
+    let at = |entry: Option<&MarketSnapshot>| entry.and_then(|entry| parse_timestamp(&entry.captured_at));
+    match (at(snapshots.first()), at(snapshots.last())) {
+        (Some(first), Some(last)) => (last - first).whole_minutes() >= LASTING_MINUTES,
+        _ => false,
+    }
 }
 
 pub fn append_persistence_detail(base: &str, streak: usize) -> String {
@@ -1009,7 +1081,7 @@ pub fn build_manipulation_risk(
     recent_snapshots: &[MarketSnapshot],
     now: OffsetDateTime,
 ) -> ManipulationRiskSummary {
-    let confidence_summary = build_manipulation_confidence(recent_snapshots, now);
+    let confidence_summary = build_manipulation_confidence(recent_snapshots, 0, now);
     let mut snapshots = recent_snapshots.to_vec();
     match snapshots.last() {
         Some(last) if last.captured_at == snapshot.captured_at => {
@@ -1020,7 +1092,8 @@ pub fn build_manipulation_risk(
         _ => snapshots.push(snapshot.clone()),
     }
 
-    let allow_pattern_signals = confidence_summary.level != "low" && snapshots.len() >= 6;
+    let allow_pattern_signals =
+        confidence_summary.level != "low" && snapshots.len() >= PATTERN_CHECK_SNAPSHOTS;
     // Require at least 8 sell orders before firing the price-wall signal.
     // On thin books (3–4 sellers) a single concentrated listing is normal,
     // not a manipulation pattern, so gating avoids systematic false positives.
@@ -1044,11 +1117,13 @@ pub fn build_manipulation_risk(
     let thin_market_streak = latest_signal_streak(&snapshots, 1, |window| {
         window.last().map(thin_market_active).unwrap_or(false)
     });
-    let liquidity_withdrawal_streak =
-        latest_signal_streak(&snapshots, 6, liquidity_withdrawal_active);
-    let volatile_undercut_streak = latest_signal_streak(&snapshots, 6, volatile_undercut_active);
-    let unstable_buy_pressure_streak =
-        latest_signal_streak(&snapshots, 6, unstable_buy_pressure_active);
+    let withdrawal_lasted =
+        allow_pattern_signals && pattern_lasted(&snapshots, liquidity_withdrawal_active);
+    let undercut_lasted = allow_pattern_signals && pattern_lasted(&snapshots, volatile_undercut_active);
+    let unstable_buy_lasted =
+        allow_pattern_signals && pattern_lasted(&snapshots, unstable_buy_pressure_active);
+    // The snapshots a lasting pattern was seen in; 1 adds no "stayed active" sentence.
+    let pattern_streak = |lasted: bool| if lasted { 2 * PATTERN_CHECK_SNAPSHOTS } else { 1 };
 
     let signals = vec![
         ManipulationSignalState {
@@ -1071,7 +1146,7 @@ pub fn build_manipulation_risk(
             detail: if liquidity_withdrawal_signal {
                 append_persistence_detail(
                     "Buy-side quantity has fallen materially without the floor repricing down.",
-                    liquidity_withdrawal_streak,
+                    pattern_streak(withdrawal_lasted),
                 )
             } else {
                 "Buy-side liquidity is not showing a sharp withdrawal pattern.".to_string()
@@ -1084,7 +1159,7 @@ pub fn build_manipulation_risk(
             detail: if volatile_undercut_signal {
                 append_persistence_detail(
                     "Recent floor changes are cycling fast enough to suggest unstable queue behavior.",
-                    volatile_undercut_streak,
+                    pattern_streak(undercut_lasted),
                 )
             } else {
                 "Recent floor changes are not cycling aggressively.".to_string()
@@ -1097,7 +1172,7 @@ pub fn build_manipulation_risk(
             detail: if unstable_buy_pressure_signal {
                 append_persistence_detail(
                     "Pressure ratio is moving around too aggressively across recent snapshots.",
-                    unstable_buy_pressure_streak,
+                    pattern_streak(unstable_buy_lasted),
                 )
             } else {
                 "Buy pressure has been comparatively stable across recent snapshots.".to_string()
@@ -1119,19 +1194,13 @@ pub fn build_manipulation_risk(
     ];
 
     let active_signals = signals.iter().filter(|signal| signal.active).count();
-    let max_signal_streak = [
-        price_wall_streak,
-        liquidity_withdrawal_streak,
-        volatile_undercut_streak,
-        unstable_buy_pressure_streak,
-        thin_market_streak,
-    ]
-    .into_iter()
-    .max()
-    .unwrap_or(0);
-    let risk_level = if active_signals >= 3 || max_signal_streak >= 6 {
+    let pattern_lasts = withdrawal_lasted || undercut_lasted || unstable_buy_lasted;
+    // A thin book is a standing state: looking again sees the same few listings, so it never makes
+    // High on its own, however long it lasts.
+    let thin_market_lasts = thin_market_streak >= 2 * PATTERN_CHECK_SNAPSHOTS && spans_lasting_minutes(&snapshots);
+    let risk_level = if active_signals >= 3 || pattern_lasts {
         "High"
-    } else if active_signals >= 2 || max_signal_streak >= 3 {
+    } else if active_signals >= 2 || thin_market_lasts {
         "Moderate"
     } else {
         "Low"
@@ -1147,6 +1216,7 @@ pub fn build_manipulation_risk(
         active_signals,
         efficiency_penalty_pct,
         signals,
+        pattern_checks_ran: allow_pattern_signals,
         confidence_summary,
     }
 }

@@ -9,6 +9,9 @@
  * launch price falls for weeks, so trends and margins overstate). Events and a new item are also
  * badges in the heading; here is where their detail lives.
  *
+ * Three of the signals compare several looks at the order book. Until those have run
+ * (`patternChecksRan`) they are "Not checked yet", never "Clear", and Low is not green.
+ *
  * The rows share the panel's height, so it fills its row beside Price 24h without a gap.
  */
 import { useState } from 'react';
@@ -31,6 +34,9 @@ const TONE_TEXT: Record<string, string> = {
   neutral: 'text-ink',
   muted: 'text-ink',
 };
+
+/** The signals that need several snapshots (`PATTERN_CHECK_SNAPSHOTS` in `signals.rs`). */
+const PATTERN_SIGNALS = new Set(['liquidity_withdrawal', 'volatile_undercut_cycling', 'unstable_buy_pressure']);
 
 function formatNumber(value: number | null | undefined, digits = 1): string {
   return value === null || value === undefined || Number.isNaN(value) ? '—' : value.toFixed(digits);
@@ -116,7 +122,10 @@ export function MarketHealthPanel({ events }: { events: MarketEventEntry[] }) {
   const sold = analysis?.headline.sold48h ?? null;
   const signals = risk?.signals ?? [];
   const activeSignals = signals.filter((signal) => signal.active);
-  const clearSignals = signals.filter((signal) => !signal.active);
+  const uncheckedSignals = risk?.patternChecksRan
+    ? []
+    : signals.filter((signal) => !signal.active && PATTERN_SIGNALS.has(signal.key));
+  const clearSignals = signals.filter((signal) => !signal.active && !uncheckedSignals.includes(signal));
 
   const liquidityDetail = [
     sold !== null ? t('mkt.health.sold48h', { n: Math.round(sold) }) : null,
@@ -127,7 +136,8 @@ export function MarketHealthPanel({ events }: { events: MarketEventEntry[] }) {
 
   const riskExtras = events.length + (age?.isNew ? 1 : 0);
   const riskDetail = [
-    risk ? t('mkt.health.signals', { n: risk.activeSignals, total: signals.length }) : null,
+    risk ? t('mkt.health.signals', { n: risk.activeSignals, total: signals.length - uncheckedSignals.length }) : null,
+    uncheckedSignals.length > 0 ? t('mkt.health.notChecked', { n: uncheckedSignals.length }) : null,
     age?.isNew ? newItemLabel(t, age) : null,
     events.length > 0 ? t('mkt.health.events', { n: events.length }) : null,
   ]
@@ -135,7 +145,14 @@ export function MarketHealthPanel({ events }: { events: MarketEventEntry[] }) {
     .join(' · ');
   // A new item, or an event that touches it, moves the price from outside the order book: at
   // least amber, whatever the order book signals say.
-  const riskTone = risk?.riskLevel === 'High' ? 'red' : riskExtras > 0 ? 'amber' : getRiskTone(risk?.riskLevel);
+  const riskTone =
+    risk?.riskLevel === 'High'
+      ? 'red'
+      : riskExtras > 0
+        ? 'amber'
+        : risk?.riskLevel === 'Low' && uncheckedSignals.length > 0
+          ? 'neutral'
+          : getRiskTone(risk?.riskLevel);
 
   return (
     <Panel className="h-full gap-0">
@@ -209,6 +226,13 @@ export function MarketHealthPanel({ events }: { events: MarketEventEntry[] }) {
               {clearSignals.length > 0 ? (
                 <p className="text-xs text-ink-dim">
                   {t('mkt.health.clear', { list: clearSignals.map((signal) => tHealth(t, signal.label)).join(', ') })}
+                </p>
+              ) : null}
+              {uncheckedSignals.length > 0 ? (
+                <p className="text-xs text-ink-dim">
+                  {t('mkt.health.notCheckedList', {
+                    list: uncheckedSignals.map((signal) => tHealth(t, signal.label)).join(', '),
+                  })}
                 </p>
               ) : null}
             </HealthRow>
