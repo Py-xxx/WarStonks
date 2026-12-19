@@ -4,8 +4,10 @@ The WarStonks app's market maths for the Pulse Discord bot, so the bot's numbers
 
 - `core/`: `warstonks-core` (the Rust the app runs) compiled to WebAssembly. One file for every
   host: x64, Windows, the ARM Pi.
-- `shared.cjs`: the app's TypeScript libs (`src/lib`): chart model and indicators, farming odds,
+- `shared.cjs`: the app's TypeScript libs (`src/lib`): chart model, settings, labels and indicators, farming odds,
   set and ducat sorting, item search, health labels, the English strings.
+- `theme.json`: the app's colour tokens (`src/index.css`), as `kit.theme` and `kit.color('var(--color-…)')`.
+- `selfcheck.json`: one golden fixture; `kit.selfCheck()` runs it and compares with the app's answer.
 - `version.json`: `CORE_VERSION`, the WarStonks release it was built from.
 
 One kit per WarStonks release, attached to the GitHub release as

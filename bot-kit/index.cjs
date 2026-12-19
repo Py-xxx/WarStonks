@@ -9,11 +9,42 @@
 const core = require('./core/core.js');
 const shared = require('./shared.cjs');
 const { CORE_VERSION } = require('./version.json');
+const theme = require('./theme.json');
 
 const call = (fn, request) => JSON.parse(fn(JSON.stringify(request)));
 const text = (body) => (typeof body === 'string' ? body : JSON.stringify(body));
 
+/** Paths where `actual` is not `expected`; numbers may differ by a rounding error. */
+function differences(expected, actual, at = '', out = []) {
+  if (typeof expected === 'number' && typeof actual === 'number') {
+    if (Math.abs(expected - actual) > 1e-9 * Math.max(1, Math.abs(expected))) out.push(at);
+  } else if (expected && actual && typeof expected === 'object' && typeof actual === 'object') {
+    for (const key of Object.keys(expected)) differences(expected[key], actual[key], at ? `${at}.${key}` : key, out);
+  } else if (expected !== actual) {
+    out.push(at);
+  }
+  return out;
+}
+
+/**
+ * Runs the packaged fixture through this install and compares it with what the app recorded:
+ * `{ ok, differences }`. Run it once at start-up and refuse market answers when it is not ok.
+ */
+function selfCheck() {
+  const { orders, request, snapshotHistory, expected } = require('./selfcheck.json');
+  const kit = module.exports;
+  const { snapshot, sellOrders } = kit.parseOrders(orders.body, request.variantKey, request.sellerMode, orders.capturedAt);
+  const stored = [...snapshotHistory, snapshot].map((entry) => ({ ...entry, depthLevels: [] }));
+  const full = { ...request, snapshot, liveSellOrders: sellOrders, recentSnapshots: stored.slice(-12), snapshotHistory: stored };
+  const found = [
+    ...differences(expected.analysis, kit.analyzeItem(full).analysis, 'analysis'),
+    ...differences(expected.chart, kit.itemAnalytics({ ...full, domain: '48h', bucket: '1h', detail: 'full' }), 'chart'),
+  ];
+  return { ok: found.length === 0, differences: found };
+}
+
 module.exports = {
+  selfCheck,
   /** The WarStonks release this kit was built from. */
   CORE_VERSION,
   /** `{ core, analyticsCacheVersion, actionRuleVersion }`. */
@@ -43,4 +74,11 @@ module.exports = {
   /** The app's TypeScript libs (chart model and indicators, farming odds, set and ducat sorting,
    *  item search, health labels, the English strings). */
   shared,
+  /** The app's colour tokens (`--color-*` in src/index.css) by name: `theme['chart-lowest']`. */
+  theme,
+  /** A token reference as the libs write it (`var(--color-chart-lowest)`) → its colour. */
+  color: (value) => {
+    const ref = /^var\(--color-([\w-]+)\)$/.exec(value);
+    return ref && theme[ref[1]] ? theme[ref[1]] : value;
+  },
 };

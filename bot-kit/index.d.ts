@@ -25,3 +25,6 @@ export declare function opportunitiesBoard(request: Json): Json[];
 export declare function tierHistoryRows(request: Json): Json[];
 export declare function pickFinest(request: Json): Json[];
 export declare const shared: typeof import('./shared');
+export declare const theme: Record<string, string>;
+export declare function color(value: string): string;
+export declare function selfCheck(): { ok: boolean; differences: string[] };

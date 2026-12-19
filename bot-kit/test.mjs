@@ -152,3 +152,24 @@ test('shared.cjs runs the libs as the app does', () => {
   const t = (key, vars) => shared.translate('en', key, vars);
   assert.equal(shared.tHealth(t, 'Thin market'), shared.en['health.thinMarket']);
 });
+
+test('the chart names and colours are the app\'s', () => {
+  const { shared } = kit;
+  assert.equal(shared.DEFAULT_BUCKET_BY_DOMAIN['7d'], '6h');
+  const css = fs.readFileSync(path.resolve(kitDir, '..', 'src', 'index.css'), 'utf8');
+  const metas = [...Object.values(shared.LINE_META), ...Object.values(shared.OVERLAY_META), ...Object.values(shared.PANE_META), ...Object.values(shared.LEVEL_META)];
+  for (const meta of metas) {
+    assert.ok(shared.en[meta.label], `${meta.label} has English text`);
+    assert.match(kit.color(meta.color), /^(#|rgb)/, `${meta.color} resolves to a colour`);
+  }
+  assert.ok(css.includes(`--color-chart-lowest: ${kit.theme['chart-lowest']};`));
+});
+
+test('selfCheck passes on this build and notices a wrong number', () => {
+  assert.deepEqual(kit.selfCheck(), { ok: true, differences: [] });
+  const fixture = require('./dist/package/selfcheck.json');
+  const right = fixture.expected.analysis.headline.entryPrice;
+  fixture.expected.analysis.headline.entryPrice = right + 1;
+  assert.deepEqual(kit.selfCheck(), { ok: false, differences: ['analysis.headline.entryPrice'] });
+  fixture.expected.analysis.headline.entryPrice = right;
+});
