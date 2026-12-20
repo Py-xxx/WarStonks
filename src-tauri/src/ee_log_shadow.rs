@@ -96,7 +96,7 @@ fn resolve_items(
             // this is where a naming gap would surface — recorded as `None` rather than
             // guessed at.
             slug: catalog.and_then(|connection| {
-                crate::item_catalog_v2::lookup_item_v2_inner(connection, &item.name)
+                crate::item_catalog_v2::lookup_traded_item(connection, &item.name)
                     .ok()
                     .flatten()
                     .map(|entry| entry.slug)
@@ -525,7 +525,7 @@ pub fn record_ee_log_trades_to_log(
     let catalog = crate::item_catalog_v2::open_catalog_v2_from_remembered_path();
     let resolve = |name: &str| {
         catalog.as_ref().and_then(|connection| {
-            crate::item_catalog_v2::lookup_item_v2_inner(connection, name)
+            crate::item_catalog_v2::lookup_traded_item(connection, name)
                 .ok()
                 .flatten()
                 .map(|entry| (entry.slug, entry.name_en))

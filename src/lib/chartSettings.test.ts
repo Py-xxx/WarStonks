@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BUCKET_OPTIONS_BY_DOMAIN,
   BUILT_IN_PRESETS,
+  DEFAULT_BUCKET_BY_DOMAIN,
+  DOMAIN_KEYS,
   MAX_PANES,
   activePreset,
   applyPreset,
@@ -54,10 +57,18 @@ test('parse never throws and repairs field by field', () => {
   assert.deepEqual(repaired.custom.map((preset) => preset.name), ['A']);
 });
 
-test('a range keeps its bucket only when the range allows it', () => {
-  const settings = { ...defaultChartSettings(), domain: '30d' as const, bucket: '7d' as const };
-  assert.equal(setDomain(settings, '90d').bucket, '7d');
+test('switching range starts on its smallest bucket', () => {
+  for (const domain of DOMAIN_KEYS) {
+    assert.equal(DEFAULT_BUCKET_BY_DOMAIN[domain], BUCKET_OPTIONS_BY_DOMAIN[domain][0]);
+  }
+  // 24h is allowed on every range, and still must not carry over.
+  const settings = { ...defaultChartSettings(), domain: '90d' as const, bucket: '24h' as const };
   assert.equal(setDomain(settings, '48h').bucket, '1h');
+  assert.equal(setDomain(settings, '7d').bucket, '3h');
+  assert.equal(setDomain(settings, '30d').bucket, '12h');
+  assert.equal(setDomain({ ...settings, domain: '48h' }, '90d').bucket, '24h');
+  // Re-picking the range you're on keeps your own choice.
+  assert.equal(setDomain({ ...settings, bucket: '7d' }, '90d').bucket, '7d');
 });
 
 test('a fourth pane is refused', () => {

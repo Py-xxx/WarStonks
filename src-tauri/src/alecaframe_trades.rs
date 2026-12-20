@@ -305,14 +305,13 @@ fn import_alecaframe_trade_log_inner(
 
     let catalog = crate::item_catalog_v2::open_catalog_v2_readonly(app)?;
     let lookup = |query: &str| {
-        crate::item_catalog_v2::lookup_item_v2_inner(&catalog, query)
+        crate::item_catalog_v2::lookup_traded_item(&catalog, query)
             .ok()
             .flatten()
     };
     let resolve = |item: &AlecaframeTradeItem| {
         lookup(item_path(item))
             .or_else(|| item.display_name.as_deref().and_then(lookup))
-            .or_else(|| lookup(&prettify_name(item_path(item))))
             .map(|found| (found.slug, found.name_en, found.preferred_image))
     };
     let entries = trade_log_entries_from_payload(username, &payload, &resolve);

@@ -35,11 +35,11 @@ export const BUCKET_OPTIONS_BY_DOMAIN: Record<ChartDomainKey, ChartBucketKey[]> 
   '30d': ['12h', '24h', '7d'],
   '90d': ['24h', '7d', '14d'],
 };
-/** The bucket each range opens on: the finest that still reads as a line, not a scatter. */
+/** The bucket each range opens on: the smallest it offers (user decision, 2026-12-20). */
 export const DEFAULT_BUCKET_BY_DOMAIN: Record<ChartDomainKey, ChartBucketKey> = {
   '48h': '1h',
-  '7d': '6h',
-  '30d': '24h',
+  '7d': '3h',
+  '30d': '12h',
   '90d': '24h',
 };
 
@@ -141,7 +141,7 @@ export const BUILT_IN_PRESETS: ChartPreset[] = [
 export function defaultChartSettings(): ChartSettings {
   return {
     domain: '30d',
-    bucket: '24h',
+    bucket: DEFAULT_BUCKET_BY_DOMAIN['30d'],
     type: 'area',
     readFrom: 'lowestSell',
     markers: record(MARKER_KEYS, MARKER_KEYS),
@@ -304,12 +304,13 @@ export function applyPreset(settings: ChartSettings, id: string): ChartSettings 
   return { ...settings, study: cloneStudy(preset.study), presetId: preset.id };
 }
 
-/** Picks a range and keeps the bucket if the range allows it, else that range's default. */
+/**
+ * Switching range always starts on that range's smallest bucket, so going from 90d to 48h doesn't
+ * leave you on two 24h buckets. Picking the range you're already on keeps the bucket you chose.
+ */
 export function setDomain(settings: ChartSettings, domain: ChartDomainKey): ChartSettings {
-  const bucket = BUCKET_OPTIONS_BY_DOMAIN[domain].includes(settings.bucket)
-    ? settings.bucket
-    : DEFAULT_BUCKET_BY_DOMAIN[domain];
-  return { ...settings, domain, bucket };
+  if (domain === settings.domain) return settings;
+  return { ...settings, domain, bucket: DEFAULT_BUCKET_BY_DOMAIN[domain] };
 }
 
 /**

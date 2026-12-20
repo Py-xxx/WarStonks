@@ -427,6 +427,34 @@ const TRADE_RECEIVE_SUFFIX: &str = " the following:";
 const TRADE_BLOCK_END: &str = ", title=";
 const TRADE_SUCCESS: &str = "Dialog::CreateOk(description=The trade was successful!";
 
+/// Splits the rank the game writes after a mod's name since December 2026:
+/// `Sensate Shot (UNCOMMON RANK 0)` → (`Sensate Shot`, `Some(0)`). It replaced the rank pips.
+///
+/// Only a trailing bracket that says RANK counts, so `Melee Riven Mod (Veiled)` and `Sharrac (L)`
+/// keep their names.
+pub(crate) fn split_rank_suffix(name: &str) -> (&str, Option<i64>) {
+    let trimmed = name.trim();
+    let Some((base, inner)) = trimmed
+        .strip_suffix(')')
+        .and_then(|value| value.rsplit_once('('))
+    else {
+        return (trimmed, None);
+    };
+    let words: Vec<&str> = inner.split_whitespace().collect();
+    let Some(position) = words.iter().position(|word| word.eq_ignore_ascii_case("rank")) else {
+        return (trimmed, None);
+    };
+    let base = base.trim();
+    if base.is_empty() {
+        return (trimmed, None);
+    }
+    let rank = words
+        .get(position + 1)
+        .and_then(|word| word.split('/').next())
+        .and_then(|word| word.parse::<i64>().ok());
+    (base, rank)
+}
+
 /// Parses one item line: `Platinum x 24` or a bare `Alternox Prime Blueprint`.
 ///
 /// Rank pips are stripped before the name is read — they are invisible in a terminal, so
@@ -456,10 +484,11 @@ fn parse_traded_item(line: &str) -> Option<TradedItem> {
     if name.is_empty() {
         return None;
     }
+    let (name, written_rank) = split_rank_suffix(&name);
     Some(TradedItem {
-        name,
+        name: name.to_string(),
         quantity,
-        rank: (total_pips > 0).then_some(filled_pips as i64),
+        rank: (total_pips > 0).then_some(filled_pips as i64).or(written_rank),
         max_rank: (total_pips > 0).then_some(total_pips as i64),
     })
 }
@@ -1100,6 +1129,21 @@ mod tests {
             .unwrap();
         assert_eq!((partial.rank, partial.max_rank), (Some(3), Some(5)));
         assert_eq!(partial.name, "Some Mod");
+    }
+
+    /// The exact text of a real trade on 2026-12-18; it was logged as an unknown item.
+    #[test]
+    fn a_written_rank_is_read_and_removed_from_the_name() {
+        let mod_line = parse_traded_item("Sensate Shot (UNCOMMON RANK 0)").unwrap();
+        assert_eq!((mod_line.name.as_str(), mod_line.rank, mod_line.quantity), ("Sensate Shot", Some(0), 1));
+        let many = parse_traded_item("Primed Flow (LEGENDARY RANK 10) x 2").unwrap();
+        assert_eq!((many.name.as_str(), many.rank, many.quantity), ("Primed Flow", Some(10), 2));
+
+        // Brackets that are part of the name stay.
+        for name in ["Sharrac (L)", "Melee Riven Mod (Veiled)", "Axi A1 Relic (Radiant)"] {
+            let item = parse_traded_item(name).unwrap();
+            assert_eq!((item.name.as_str(), item.rank), (name, None));
+        }
     }
 
     #[test]

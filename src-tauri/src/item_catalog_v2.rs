@@ -3213,6 +3213,82 @@ fn read_item_subtypes(connection: &Connection, item_key: &str) -> Result<Vec<Str
     Ok(rows)
 }
 
+/// [`lookup_item_v2_inner`] for an item **as a trade names it**: the game log's display name or the
+/// game's class path from AlecaFrame. Both describe some goods more finely than Warframe.Market
+/// lists them, and each such spelling leads to the one listing:
+///
+/// * a relic's refinement: `…VoidProjectionEPlatinum`, `Axi A1 Relic [RADIANT]`;
+/// * a veiled riven: `RawMeleeRandomMod`, `Melee Riven Mod` (WFM: "Melee Riven Mod (Veiled)");
+/// * a flawed mod: `…/Rifle/Beginner/WeaponCritDamageModBeginner` is Vital Sense.
+///
+/// Every spelling is tried as an exact key, so an unknown item stays unknown.
+pub(crate) fn lookup_traded_item(connection: &Connection, query: &str) -> Result<Option<ItemV2Lookup>> {
+    for spelling in traded_item_spellings(query) {
+        if let Some(found) = lookup_item_v2_inner(connection, &spelling)? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+/// The queries [`lookup_traded_item`] tries, most exact first.
+fn traded_item_spellings(query: &str) -> Vec<String> {
+    let query = query.trim();
+    let mut spellings = vec![query.to_string()];
+    let leaf = query.rsplit('/').next().unwrap_or(query);
+    let folded_leaf = fold(leaf);
+
+    if query.contains('/') {
+        for tier in ["Beginner", "Intermediate"] {
+            if let Some(regular) = leaf.strip_suffix(tier) {
+                let parent = query[..query.len() - leaf.len()].trim_end_matches('/');
+                if let Some(folder) = parent.strip_suffix(&format!("/{tier}")) {
+                    spellings.push(format!("{folder}/{regular}"));
+                }
+            }
+        }
+        // Never for a mod: the folder is what tells a rifle's fire damage mod from a melee one's,
+        // and Warframe.Market may list only one of the two.
+        if !query.contains("/Upgrades/Mods/") || folded_leaf.ends_with("randommod") {
+            spellings.push(leaf.to_string());
+        }
+    }
+
+    if folded_leaf.contains("voidprojection") {
+        for quality in ["bronze", "silver", "gold", "platinum"] {
+            if let Some(relic) = folded_leaf.strip_suffix(quality) {
+                // WFM's own class name has no quality; WFStat's is the Intact one.
+                spellings.push(relic.to_string());
+                spellings.push(format!("{relic}bronze"));
+            }
+        }
+    }
+
+    let veiled_riven = match folded_leaf.as_str() {
+        "rawriflerandommod" => Some("Rifle Riven Mod"),
+        "rawpistolrandommod" => Some("Pistol Riven Mod"),
+        "rawshotgunrandommod" => Some("Shotgun Riven Mod"),
+        "rawmeleerandommod" => Some("Melee Riven Mod"),
+        "rawarchgunrandommod" => Some("Archgun Riven Mod"),
+        "rawmodularpistolrandommod" => Some("Kitgun Riven Mod"),
+        "rawmodularmeleerandommod" => Some("Zaw Riven Mod"),
+        "rawsentinelweaponrandommod" => Some("Companion Weapon Riven Mod"),
+        _ if folded_leaf.ends_with(" riven mod") => Some(leaf),
+        _ => None,
+    };
+    if let Some(name) = veiled_riven {
+        spellings.push(format!("{name} (Veiled)"));
+    }
+
+    if let Some(index) = query.find(['[', '(']) {
+        let base = query[..index].trim();
+        if !base.is_empty() {
+            spellings.push(base.to_string());
+        }
+    }
+    spellings
+}
+
 /// Resolves one query string against the lookup table, trying kinds most-specific first.
 ///
 /// Each `(lookup_key, kind)` pair is guaranteed unique by construction (see `build_item_lookup`
@@ -3238,12 +3314,25 @@ pub(crate) fn lookup_item_v2_inner(
         LookupKind::GameRefStem,
     ];
 
+    // A stem only means something when both sides are reduced to it: the table holds
+    // `kullervoprimehelmet`, the game says `KullervoPrimeHelmetComponent`. Bare class names only,
+    // so a display name or a full path never falls through to this looser key.
+    let stem = folded
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric())
+        .then(|| game_ref_stem(&folded))
+        .flatten();
+
     let mut resolved: Option<(String, LookupKind)> = None;
     for kind in KIND_PRIORITY {
+        let key = match kind {
+            LookupKind::GameRefStem => stem.as_ref().unwrap_or(&folded),
+            _ => &folded,
+        };
         let item_key: Option<String> = connection
             .query_row(
                 "SELECT item_key FROM item_lookup WHERE lookup_key = ?1 AND kind = ?2",
-                params![folded, lookup_kind_label(*kind)],
+                params![key, lookup_kind_label(*kind)],
                 |row| row.get(0),
             )
             .optional()?;
@@ -3792,6 +3881,23 @@ pub(crate) fn lookup_items_v2_batch(
     Ok(results)
 }
 
+/// A catalog of `(slug, name, gameRef)` items, for tests elsewhere that need real lookups.
+#[cfg(test)]
+pub(crate) fn write_test_catalog(connection: &Connection, items: &[(&str, &str, &str)]) {
+    let entries: Vec<serde_json::Value> = items
+        .iter()
+        .map(|(slug, name, game_ref)| {
+            serde_json::json!({
+                "id": slug, "slug": slug, "gameRef": game_ref, "tags": [],
+                "i18n": { "en": { "name": name } },
+            })
+        })
+        .collect();
+    let bulk = serde_json::json!({ "apiVersion": "0.25.0", "data": entries, "error": null });
+    build_and_write_catalog(connection, &bulk.to_string(), &HashMap::new(), "[]")
+        .expect("test catalog builds");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3967,6 +4073,53 @@ mod tests {
                 .unwrap_or_else(|| panic!("query {query:?} should resolve"));
             assert_eq!(found.item_key, "a");
         }
+    }
+
+    /// WFStat knows neither of these yet, so WFM's own gameRef has to be enough. Both class names
+    /// are from a real import (2026-12-20) that logged every Kullervo part under its class name.
+    #[test]
+    fn a_component_class_name_finds_the_blueprint_wfm_lists() {
+        let connection = open_test_db();
+        write_test_catalog(&connection, &[
+            ("kullervo_prime_neuroptics_blueprint", "Kullervo Prime Neuroptics Blueprint", "/Lotus/Types/Recipes/WarframeRecipes/KullervoPrimeHelmetBlueprint"),
+            ("parallax_engines", "Parallax Engines", "/Lotus/Types/Recipes/ZarimanShipEnginesBlueprint"),
+        ]);
+        for (class_name, slug) in [
+            ("KullervoPrimeHelmetComponent", "kullervo_prime_neuroptics_blueprint"),
+            ("ZarimanShipEnginesComponent", "parallax_engines"),
+        ] {
+            assert_eq!(lookup_item_v2_inner(&connection, class_name).unwrap().expect(class_name).slug, slug);
+        }
+        assert!(lookup_item_v2_inner(&connection, "KullervoPrimeSystemsComponent").unwrap().is_none());
+    }
+
+    #[test]
+    fn traded_spellings_lead_to_the_one_wfm_listing() {
+        let connection = open_test_db();
+        write_test_catalog(&connection, &[
+            ("vital_sense", "Vital Sense", "/Lotus/Upgrades/Mods/Rifle/WeaponCritDamageMod"),
+            ("target_cracker", "Target Cracker", "/Lotus/Upgrades/Mods/Pistol/WeaponCritDamageMod"),
+            ("primed_ravage", "Primed Ravage", "/Lotus/Upgrades/Mods/Shotgun/Expert/WeaponCritDamageModExpert"),
+            ("axi_a1_relic", "Axi A1 Relic", "/Lotus/Types/Game/Projections/T4VoidProjectionE"),
+            ("melee_riven_mod_veiled", "Melee Riven Mod (Veiled)", "/Lotus/Upgrades/Mods/Randomized/PlayerMeleeWeaponRandomModRare"),
+        ]);
+        let slug = |query: &str| lookup_traded_item(&connection, query).unwrap().map(|item| item.slug);
+
+        assert_eq!(slug("/Lotus/Upgrades/Mods/Rifle/Beginner/WeaponCritDamageModBeginner").as_deref(), Some("vital_sense"));
+        assert_eq!(slug("/Lotus/Upgrades/Mods/Pistol/Intermediate/WeaponCritDamageModIntermediate").as_deref(), Some("target_cracker"));
+        // Two weapon types share the class name, so without its folder it stays unknown.
+        assert_eq!(slug("WeaponCritDamageModBeginner"), None);
+        assert_eq!(slug("/Lotus/Upgrades/Mods/Melee/Beginner/WeaponCritDamageModBeginner"), None);
+        assert_eq!(slug("/Lotus/Upgrades/Mods/Melee/Expert/WeaponCritDamageModExpert"), None);
+
+        for query in ["/Lotus/Types/Game/Projections/T4VoidProjectionEPlatinum", "Axi A1 Relic [RADIANT]", "Axi A1 Relic"] {
+            assert_eq!(slug(query).as_deref(), Some("axi_a1_relic"), "{query}");
+        }
+        for query in ["/Lotus/Upgrades/Mods/Randomized/RawMeleeRandomMod", "RawMeleeRandomMod", "Melee Riven Mod"] {
+            assert_eq!(slug(query).as_deref(), Some("melee_riven_mod_veiled"), "{query}");
+        }
+        // An unveiled riven has no listing of its own.
+        assert_eq!(slug("Hexa-toxitin"), None);
     }
 
     #[test]

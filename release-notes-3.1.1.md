@@ -17,5 +17,12 @@
 - **Fewer duplicate trades.** WarStonks is better at spotting the same trade coming from the game
   log, Warframe.Market and AlecaFrame. Both imports now tell you how many trades they added and
   how many they skipped.
+- **Charts open on the finest detail.** Switching between 48h, 7d, 30d and 90d now picks the
+  smallest bucket for that range.
 - **Imports leave your listings alone.** Importing past trades no longer closes or shrinks a
   listing you have up today.
+
+### 🐛 Fixed
+
+- **Mods show up properly in the trade log again.** Warframe changed how it writes mod names, so
+  trades appeared as "Sensate Shot (UNCOMMON RANK 0)". Existing entries repair themselves.

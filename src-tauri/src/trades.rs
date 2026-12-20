@@ -4281,6 +4281,43 @@ fn same_traded_item(left_slug: &str, left_name: &str, right_slug: &str, right_na
     !left_name.is_empty() && left_name == normalize_trade_item_name(right_name)
 }
 
+/// Seconds between a logged row and a trade of `quantity` made at `time`, or `None` when the row
+/// cannot stand for it. `claimed` is how many of the row's units already stand for other trades.
+///
+/// Normally one row is one trade: equal quantity, within the window. The exception is a
+/// Warframe.Market order closed bit by bit: WFM keeps **one** record, dated at the first close,
+/// and raises its quantity and `updated_at` at each later one (seen 2026-12-11: opened 12:45,
+/// 3 sets, updated 19:02). Such a record stands for several trades between those two moments, up
+/// to its quantity.
+fn logged_trade_distance(
+    record: &StoredTradeLogRecord,
+    claimed: i64,
+    quantity: i64,
+    time: &OffsetDateTime,
+) -> Option<i64> {
+    let closed = parse_timestamp(&record.closed_at)?;
+    let seconds = |other: OffsetDateTime| (other - *time).whole_seconds().abs();
+    let last_close = (record.source == "wfm" && record.quantity > 1)
+        .then(|| parse_timestamp(&record.updated_at))
+        .flatten()
+        .filter(|updated| *updated > closed);
+
+    if let Some(last_close) = last_close {
+        if claimed + quantity > record.quantity {
+            return None;
+        }
+        let distance = seconds(closed).min(seconds(last_close));
+        let between = closed <= *time && *time <= last_close;
+        return (between || distance <= TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS)
+            .then_some(distance);
+    }
+    if claimed > 0 || record.quantity != quantity {
+        return None;
+    }
+    let distance = seconds(closed);
+    (distance <= TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS).then_some(distance)
+}
+
 /// How far an incoming row is from a stored row that could be the same physical trade, or `None`
 /// when it cannot be. The distance is (seconds apart, unit-price difference), compared in that
 /// order, so the nearest candidate wins and price only breaks ties.
@@ -4289,19 +4326,17 @@ fn same_traded_item(left_slug: &str, left_name: &str, right_slug: &str, right_na
 /// * **Never between two rows of one source.** Each source gives every trade its own id and
 ///   timestamp, so two look-alike rows from one source are two trades — the same item sold twice
 ///   at the same price on the same day must both survive. Their ids keep re-imports idempotent.
-/// * Across sources: same side, same item, same quantity, the same rank when both know it, and
-///   within [`TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS`].
+/// * Across sources: same side, same item, the same rank when both know it, and the quantity and
+///   time rule of [`logged_trade_distance`].
 /// * **Price is not part of the identity.** Warframe.Market keeps the listing price, the game the
 ///   platinum actually paid; a haggled sale is still one sale.
 fn cross_source_match_distance(
     record: &StoredTradeLogRecord,
+    claimed: i64,
     entry: &PortfolioTradeLogEntry,
     entry_time: &OffsetDateTime,
 ) -> Option<(i64, i64)> {
-    if record.source == entry.source
-        || record.order_type != entry.order_type
-        || record.quantity != entry.quantity
-    {
+    if record.source == entry.source || record.order_type != entry.order_type {
         return None;
     }
     if let (Some(left), Some(right)) = (record.rank, entry.rank) {
@@ -4312,11 +4347,8 @@ fn cross_source_match_distance(
     if !same_traded_item(&record.slug, &record.item_name, &entry.slug, &entry.item_name) {
         return None;
     }
-    let seconds_apart = (parse_timestamp(&record.closed_at)? - *entry_time)
-        .whole_seconds()
-        .abs();
-    (seconds_apart <= TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS)
-        .then(|| (seconds_apart, (record.platinum - entry.platinum).abs()))
+    logged_trade_distance(record, claimed, entry.quantity, entry_time)
+        .map(|seconds_apart| (seconds_apart, (record.platinum - entry.platinum).abs()))
 }
 
 /// The user's own listed unit prices, from the cache the trade overview writes.
@@ -4575,7 +4607,8 @@ fn collapse_grouped_trade_sets(
     let mut changed = false;
     // One-to-one, as in `append_trade_entries_counted`: one logged set sale can stand for one
     // collapsed group, never two. Two set sales minutes apart must not both vanish into one row.
-    let mut claimed_set_rows = HashSet::<String>::new();
+    // Counted in units, because one Warframe.Market order can stand for several trades.
+    let mut claimed_set_units = HashMap::<String, i64>::new();
 
     // A collapsed set is persisted under a deterministic id (`af-set-{group_id}`), so a later
     // load sees BOTH that stored row and the original grouped rows it was built from. Collapsing
@@ -4598,18 +4631,25 @@ fn collapse_grouped_trade_sets(
         }
         seen_group_ids.insert(group_id.clone(), true);
 
-        // This group was already collapsed and persisted on an earlier run; that stored row is
-        // passing through this same loop, so the group itself must not produce a second one.
-        if persisted_collapsed_ids.contains(format!("af-set-{group_id}").as_str()) {
-            changed = true;
-            continue;
-        }
-
         let Some(group) = grouped_records.get(group_id) else {
             continue;
         };
+        let contained = match_grouped_trade_to_contained_set(group, set_definitions);
 
-        let Some(contained) = match_grouped_trade_to_contained_set(group, set_definitions) else {
+        // This group was already collapsed and persisted on an earlier run; that stored row is
+        // passing through this same loop, so the group itself must not produce a second one.
+        // What is left of the group then is either its old parts (dropped) or the extras that
+        // were traded along with the set, which still carry the group id and must stay.
+        if persisted_collapsed_ids.contains(format!("af-set-{group_id}").as_str()) {
+            if contained.is_none() && group.iter().all(|entry| !entry.slug.trim().is_empty()) {
+                collapsed.extend(group.iter().cloned());
+            } else {
+                changed = true;
+            }
+            continue;
+        }
+
+        let Some(contained) = contained else {
             collapsed.extend(group.iter().cloned());
             continue;
         };
@@ -4645,32 +4685,24 @@ fn collapse_grouped_trade_sets(
         // in-game trade time AlecaFrame reports, and a manual mark-sold click can legitimately be
         // minutes apart for one sale. Guarded to a *different* source so two genuine same-source
         // set sales of the same quantity are never merged.
+        let group_time = parse_timestamp(&group[0].closed_at);
         let duplicate_of = records
             .iter()
             .filter(|candidate| candidate.group_id.as_deref() != Some(group_id.as_str()))
             .filter(|candidate| candidate.source != group[0].source)
-            .filter(|candidate| !claimed_set_rows.contains(&candidate.id))
-            .find(|candidate| {
-                candidate.order_type == group[0].order_type
-                    && candidate.quantity == matched_set.quantity
-                    && candidate.slug == matched_set.slug
-                    && parse_timestamp(&candidate.closed_at)
-                        .map(|candidate_time| {
-                            parse_timestamp(&group[0].closed_at)
-                                .map(|group_time| {
-                                    (candidate_time - group_time).whole_seconds().abs()
-                                        <= TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS
-                                })
-                                .unwrap_or(false)
-                        })
-                        .unwrap_or(false)
-            });
+            .filter(|candidate| {
+                candidate.order_type == group[0].order_type && candidate.slug == matched_set.slug
+            })
+            .filter_map(|candidate| {
+                let claimed = claimed_set_units.get(&candidate.id).copied().unwrap_or(0);
+                logged_trade_distance(candidate, claimed, matched_set.quantity, group_time.as_ref()?)
+                    .map(|distance| (distance, candidate))
+            })
+            // The nearest, not the first: the first may belong to another sale minutes away.
+            .min_by_key(|(distance, _)| *distance)
+            .map(|(_, candidate)| candidate);
 
         changed = true;
-        if let Some(candidate) = duplicate_of {
-            claimed_set_rows.insert(candidate.id.clone());
-            continue;
-        }
 
         // Emitted whether or not the set row survives dedup — they are separate goods that were
         // in the same trade, not part of the set.
@@ -4681,6 +4713,11 @@ fn collapse_grouped_trade_sets(
                 platinum: if quantity > 0 { share / quantity } else { share },
                 ..record
             });
+        }
+
+        if let Some(candidate) = duplicate_of {
+            *claimed_set_units.entry(candidate.id.clone()).or_insert(0) += matched_set.quantity;
+            continue;
         }
 
         let keep_item = group.iter().any(|entry| entry.keep_item);
@@ -4853,21 +4890,39 @@ pub(crate) fn load_stored_trade_log_records_inner(
 /// always the answer, and a resolution fix retroactively repairs existing history with no
 /// migration. A row the catalog still can't resolve is left exactly as it was.
 fn reresolve_records_against_catalog(
-    mut records: Vec<StoredTradeLogRecord>,
+    records: Vec<StoredTradeLogRecord>,
 ) -> Vec<StoredTradeLogRecord> {
-    let Some(catalog) = crate::item_catalog_v2::open_catalog_v2_from_remembered_path() else {
-        return records;
-    };
+    match crate::item_catalog_v2::open_catalog_v2_from_remembered_path() {
+        Some(catalog) => reresolve_records(records, &catalog),
+        None => records,
+    }
+}
+
+fn reresolve_records(
+    mut records: Vec<StoredTradeLogRecord>,
+    catalog: &Connection,
+) -> Vec<StoredTradeLogRecord> {
     // One lookup per distinct identifier, not per row — a long trade log repeats items heavily.
-    let mut resolved = HashMap::<String, Option<(String, String, Option<String>)>>::new();
+    // The name is part of it: every unresolved row has the same empty slug, and keyed by slug
+    // alone the first one's answer would rename all the others.
+    let mut resolved =
+        HashMap::<(String, String), Option<(String, String, Option<String>)>>::new();
     for record in &mut records {
-        let key = record.slug.clone();
+        // Logged before the app knew the game's written ranks: "Sensate Shot (UNCOMMON RANK 0)".
+        if record.slug.trim().is_empty() {
+            let (name, rank) = crate::ee_log::split_rank_suffix(&record.item_name);
+            if name.len() != record.item_name.len() {
+                record.rank = record.rank.or(rank);
+                record.item_name = name.to_string();
+            }
+        }
+        let key = (record.slug.clone(), record.item_name.clone());
         let entry = resolved.entry(key).or_insert_with(|| {
-            crate::item_catalog_v2::lookup_item_v2_inner(&catalog, &record.slug)
+            crate::item_catalog_v2::lookup_item_v2_inner(catalog, &record.slug)
                 .ok()
                 .flatten()
                 .or_else(|| {
-                    crate::item_catalog_v2::lookup_item_v2_inner(&catalog, &record.item_name)
+                    crate::item_catalog_v2::lookup_traded_item(catalog, &record.item_name)
                         .ok()
                         .flatten()
                 })
@@ -4992,6 +5047,61 @@ fn append_unique_trade_entries(
     append_trade_entries_counted(existing, incoming).0
 }
 
+/// The unclaimed rows of one trade from another source that moved exactly the same goods as
+/// `unit`, only split into rows differently; the nearest in time if there are several.
+///
+/// AlecaFrame lists one arcane at two ranks as two entries, both without a rank. The game log no
+/// longer writes arcane ranks, so it records them as one row of both. Row by row the quantities
+/// disagree; as a trade, side, time and goods are identical.
+fn same_trade_split_differently(
+    pool: &[(StoredTradeLogRecord, i64)],
+    unit: &[&PortfolioTradeLogEntry],
+) -> Option<Vec<usize>> {
+    let first = unit.first()?;
+    let unit_time = parse_timestamp(&first.closed_at)?;
+    let sells_item_of_unit = |record: &StoredTradeLogRecord| {
+        unit.iter()
+            .any(|entry| same_traded_item(&record.slug, &record.item_name, &entry.slug, &entry.item_name))
+    };
+
+    let mut trades = HashMap::<(&str, &str), Vec<usize>>::new();
+    for (index, (record, _)) in pool.iter().enumerate() {
+        if record.source != first.source && record.order_type == first.order_type {
+            let trade = record.group_id.as_deref().unwrap_or(&record.id);
+            trades.entry((record.source.as_str(), trade)).or_default().push(index);
+        }
+    }
+
+    trades
+        .into_values()
+        .filter(|rows| {
+            // Same row count means the row-by-row rule already had its say.
+            rows.len() != unit.len()
+                && rows.iter().all(|&index| pool[index].1 == 0 && sells_item_of_unit(&pool[index].0))
+                && unit.iter().all(|entry| {
+                    let same = |slug: &str, name: &str| {
+                        same_traded_item(slug, name, &entry.slug, &entry.item_name)
+                    };
+                    let stored = rows.iter().map(|&index| &pool[index].0).filter(|record| same(&record.slug, &record.item_name));
+                    let incoming = unit.iter().filter(|other| same(&other.slug, &other.item_name));
+                    // Two known, different ranks are different goods.
+                    let ranks_agree = stored.clone().all(|record| {
+                        record.rank.is_none()
+                            || incoming.clone().any(|other| other.rank.is_none() || other.rank == record.rank)
+                    });
+                    ranks_agree
+                        && stored.map(|record| record.quantity).sum::<i64>()
+                            == incoming.map(|other| other.quantity).sum::<i64>()
+                })
+        })
+        .filter_map(|rows| {
+            let seconds = (parse_timestamp(&pool[rows[0]].0.closed_at)? - unit_time).whole_seconds().abs();
+            (seconds <= TRADE_CROSS_SOURCE_DUPLICATE_WINDOW_SECONDS).then_some((seconds, rows))
+        })
+        .min()
+        .map(|(_, rows)| rows)
+}
+
 /// Appends the incoming rows that are not already in the log. Only ever appends.
 ///
 /// Works on whole trades: a multi-item trade (rows sharing a `group_id`) is one unit.
@@ -5002,15 +5112,17 @@ fn append_unique_trade_entries(
 ///    **One-to-one**: a stored row absorbs at most one incoming row, so two real sales of the same
 ///    item minutes apart are not both swallowed by one record of the first. Accepted rows join
 ///    the pool at once, so a batch cannot duplicate itself either.
-/// 3. A unit is a duplicate when every row matched, new when none did, and skipped as
-///    "needs a look" when only some did.
+/// 3. A unit is a duplicate when every row matched, or when another source's trade moved the same
+///    goods split into other rows ([`same_trade_split_differently`]); new when no row matched;
+///    and skipped as "needs a look" when only some did.
 fn append_trade_entries_counted(
     existing: &[PortfolioTradeLogEntry],
     incoming: &[PortfolioTradeLogEntry],
 ) -> (Vec<PortfolioTradeLogEntry>, TradeAppendCounts) {
-    let mut pool: Vec<(StoredTradeLogRecord, bool)> = existing
+    // Each logged row with how many of its units already stand for an incoming trade.
+    let mut pool: Vec<(StoredTradeLogRecord, i64)> = existing
         .iter()
-        .map(|entry| (build_stored_trade_record_from_entry(entry), false))
+        .map(|entry| (build_stored_trade_record_from_entry(entry), 0))
         .collect();
     let mut ids: HashSet<String> = existing.iter().map(|entry| entry.id.clone()).collect();
     let mut combined = existing.to_vec();
@@ -5047,7 +5159,7 @@ fn append_trade_entries_counted(
             continue;
         }
 
-        let mut claimed_here: Vec<usize> = Vec::new();
+        let mut claimed_here: Vec<(usize, i64)> = Vec::new();
         for entry in &unit {
             let Some(entry_time) = parse_timestamp(&entry.closed_at) else {
                 continue;
@@ -5055,26 +5167,34 @@ fn append_trade_entries_counted(
             let best = pool
                 .iter()
                 .enumerate()
-                .filter(|(index, (_, claimed))| !claimed && !claimed_here.contains(index))
-                .filter_map(|(index, (record, _))| {
-                    cross_source_match_distance(record, entry, &entry_time)
+                .filter(|(index, _)| !claimed_here.iter().any(|(taken, _)| taken == index))
+                .filter_map(|(index, (record, claimed))| {
+                    cross_source_match_distance(record, *claimed, entry, &entry_time)
                         .map(|distance| (distance, index))
                 })
                 .min();
             if let Some((_, index)) = best {
-                claimed_here.push(index);
+                claimed_here.push((index, entry.quantity));
             }
         }
 
-        if claimed_here.len() == unit.len() {
-            for index in claimed_here {
-                pool[index].1 = true;
+        // Row by row first; then the trade as a whole, for sources that split it differently.
+        let duplicate_of = if claimed_here.len() == unit.len() {
+            Some(std::mem::take(&mut claimed_here))
+        } else {
+            same_trade_split_differently(&pool, &unit)
+                .map(|rows| rows.into_iter().map(|index| (index, pool[index].0.quantity)).collect())
+        };
+
+        if let Some(rows) = duplicate_of {
+            for (index, quantity) in rows {
+                pool[index].1 += quantity;
             }
             counts.already_in_log += 1;
         } else if claimed_here.is_empty() {
             for entry in unit {
                 ids.insert(entry.id.clone());
-                pool.push((build_stored_trade_record_from_entry(entry), false));
+                pool.push((build_stored_trade_record_from_entry(entry), 0));
                 combined.push(entry.clone());
             }
             counts.added += 1;
@@ -12792,6 +12912,123 @@ mod tests {
         let set_rows: Vec<_> = collapsed.iter().filter(|r| r.slug == "bronco_prime_set").map(|r| r.id.as_str()).collect();
         assert_eq!(set_rows.len(), 2, "two sales, two set rows: {set_rows:?}");
         assert!(set_rows.contains(&"wfm-set"));
+    }
+
+    /// Warframe.Market keeps one record for an order closed bit by bit. Real case, 2026-12-11: a
+    /// purchase at 19:02 was added to the 12:45 order, so two AlecaFrame trades competed for the
+    /// one record at 19:03 and the second showed up twice.
+    #[test]
+    fn an_order_closed_bit_by_bit_stands_for_each_of_its_trades() {
+        let mut merged = stored_record("wfm-merged", "bronco_prime_set", "wfm", None, "2026-12-11T12:45:52+00:00");
+        merged.quantity = 3;
+        merged.updated_at = "2026-12-11T19:02:04+00:00".to_string();
+        let parts = |group: &str, at: &str| {
+            vec![
+                stored_record(&format!("{group}-a"), "bronco_prime_barrel", "alecaframe", Some(group), at),
+                stored_record(&format!("{group}-b"), "bronco_prime_blueprint", "alecaframe", Some(group), at),
+            ]
+        };
+        let mut records = vec![
+            merged.clone(),
+            stored_record("wfm-last", "bronco_prime_set", "wfm", None, "2026-12-11T19:03:23+00:00"),
+        ];
+        records.extend(parts("g1", "2026-12-11T19:01:50Z"));
+        records.extend(parts("g2", "2026-12-11T19:03:04Z"));
+        let (collapsed, _) = collapse_grouped_trade_sets(&records, &duo_set_definition(), &no_listings);
+        assert_eq!(collapsed.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["wfm-merged", "wfm-last"]);
+
+        // It stands for three trades at most: a fourth is a trade of its own.
+        let mut records = vec![merged.clone()];
+        for (index, at) in ["12:45:40", "15:00:00", "19:01:50", "19:02:30"].iter().enumerate() {
+            records.extend(parts(&format!("g{index}"), &format!("2026-12-11T{at}Z")));
+        }
+        let (collapsed, _) = collapse_grouped_trade_sets(&records, &duo_set_definition(), &no_listings);
+        assert_eq!(collapsed.len(), 2);
+
+        // Single items follow the same rule on the way in.
+        let order = build_portfolio_entry_from_stored_record(&merged);
+        let mut trades: Vec<_> = ["12:45:40", "15:00:00", "19:01:50", "19:02:30"]
+            .iter()
+            .enumerate()
+            .map(|(index, at)| {
+                let mut entry = log_entry(&format!("ee-{index}"), "bronco_prime_set", "eelog", &format!("2026-12-11T{at}Z"));
+                entry.order_type = order.order_type.clone();
+                entry
+            })
+            .collect();
+        assert_eq!(append_unique_trade_entries(&[order.clone()], &trades).len(), 2);
+        trades.truncate(3);
+        assert_eq!(append_unique_trade_entries(&[order], &trades).len(), 1);
+    }
+
+    /// Items traded along with a set are not part of it: they stay when the set turns out to be
+    /// logged already, and they stay on every later pass over the log.
+    #[test]
+    fn items_traded_along_with_a_set_are_never_lost() {
+        let group = vec![
+            stored_record("af-1", "bronco_prime_barrel", "alecaframe", Some("g1"), "2026-03-10T09:01:00Z"),
+            stored_record("af-2", "bronco_prime_blueprint", "alecaframe", Some("g1"), "2026-03-10T09:01:00Z"),
+            stored_record("af-3", "forma", "alecaframe", Some("g1"), "2026-03-10T09:01:00Z"),
+        ];
+        let ids = |records: &[StoredTradeLogRecord]| records.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+
+        let mut logged = vec![stored_record("wfm-set", "bronco_prime_set", "wfm", None, "2026-03-10T09:00:00Z")];
+        logged.extend(group.clone());
+        let (first, _) = collapse_grouped_trade_sets(&logged, &duo_set_definition(), &no_listings);
+        assert_eq!(ids(&first), ["wfm-set", "af-3"]);
+
+        let (first, _) = collapse_grouped_trade_sets(&group, &duo_set_definition(), &no_listings);
+        let (second, changed) = collapse_grouped_trade_sets(&first, &duo_set_definition(), &no_listings);
+        assert_eq!(ids(&first), ["af-3", "af-set-g1"]);
+        assert_eq!(ids(&second), ids(&first));
+        assert!(!changed, "a settled log is not rewritten on every read");
+    }
+
+    /// AlecaFrame lists two copies at different ranks as two entries; the game log has one row.
+    #[test]
+    fn one_trade_split_into_different_rows_is_one_trade() {
+        let mut game = log_entry("ee-1", "arcane_bellicose", "eelog", "2026-12-19T10:00:00Z");
+        game.quantity = 5;
+        let split = |id: &str, quantity: i64| {
+            let mut entry = log_entry(id, "arcane_bellicose", "alecaframe", "2026-12-19T10:00:04Z");
+            entry.group_id = Some("g1".to_string());
+            entry.quantity = quantity;
+            entry
+        };
+        assert_eq!(append_unique_trade_entries(&[game.clone()], &[split("a", 1), split("b", 4)]).len(), 1);
+        assert_eq!(append_unique_trade_entries(&[game], &[split("a", 1), split("b", 1)]).len(), 3);
+    }
+
+    /// Rows logged before the app could read a name repair themselves, each with its own answer.
+    #[test]
+    fn unresolved_rows_are_repaired_one_by_one() {
+        let connection = Connection::open_in_memory().unwrap();
+        crate::item_catalog_v2::write_test_catalog(
+            &connection,
+            &[
+                ("sensate_shot", "Sensate Shot", "/Lotus/Upgrades/Mods/Sets/SensateShotMod"),
+                ("kullervo_prime_neuroptics_blueprint", "Kullervo Prime Neuroptics Blueprint", "/Lotus/Types/Recipes/WarframeRecipes/KullervoPrimeHelmetBlueprint"),
+            ],
+        );
+        let unresolved = |id: &str, name: &str| {
+            let mut record = stored_record(id, "", "eelog", None, "2026-12-18T21:30:43Z");
+            record.item_name = name.to_string();
+            record
+        };
+        let repaired = super::reresolve_records(
+            vec![
+                unresolved("1", "Sensate Shot (UNCOMMON RANK 0)"),
+                unresolved("2", "KullervoPrimeHelmetComponent"),
+                unresolved("3", "Hexa-toxitin"),
+            ],
+            &connection,
+        );
+        let seen: Vec<_> = repaired.iter().map(|r| (r.item_name.as_str(), r.slug.as_str(), r.rank)).collect();
+        assert_eq!(seen, [
+            ("Sensate Shot", "sensate_shot", Some(0)),
+            ("Kullervo Prime Neuroptics Blueprint", "kullervo_prime_neuroptics_blueprint", None),
+            ("Hexa-toxitin", "", None),
+        ]);
     }
 
     /// A group the set collapse folded away as another source's sale is reported as already
