@@ -423,6 +423,8 @@ export interface DetectedTradeOutcome {
   alreadyInLog: number;
   /** Multi-item trades that partly matched a logged trade and were skipped whole. */
   needsALook: number;
+  /** Purchases the import marked as kept; null when it was not asked to. */
+  markedKept: number | null;
 }
 
 /** One item a detected purchase brought in (`wfm-watchlist-bought`). */

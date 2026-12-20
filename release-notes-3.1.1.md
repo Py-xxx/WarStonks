@@ -19,6 +19,10 @@
   how many they skipped.
 - **Charts open on the finest detail.** Switching between 48h, 7d, 30d and 90d now picks the
   smallest bucket for that range.
+- **Mark what you kept while importing.** Both imports can mark the buys they add as Kept, if you
+  haven't sold them. It's off unless you turn it on.
+- **The trade log holds still while you mark items as kept.** They stay in your filtered list until
+  you change a filter or press Refresh.
 - **Imports leave your listings alone.** Importing past trades no longer closes or shrinks a
   listing you have up today.
 

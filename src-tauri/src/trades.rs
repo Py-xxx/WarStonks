@@ -6874,6 +6874,9 @@ pub struct DetectedTradeOutcome {
     /// Multi-item trades that partly matched a logged trade and were skipped whole.
     #[serde(default)]
     pub needs_a_look: i64,
+    /// Purchases this import marked as kept. `None` when it was not asked to.
+    #[serde(default)]
+    pub marked_kept: Option<i64>,
 }
 
 /// How many of the batch's trades the reconciled log still holds. A multi-item trade the set
@@ -6954,6 +6957,61 @@ fn entries_representing_batch(
     represented
 }
 
+/// The purchases a batch added that nothing has been sold from, by row id.
+///
+/// `reconciled` must carry statuses derived before any of these rows is flagged: `keep_item`
+/// outranks every other status, so afterwards a flipped purchase would read `Kept` too.
+fn open_purchases_from_batch(
+    reconciled: &[PortfolioTradeLogEntry],
+    new_entries: &[PortfolioTradeLogEntry],
+) -> Vec<String> {
+    entries_representing_batch(reconciled, new_entries)
+        .into_iter()
+        .filter(|entry| entry.order_type == "buy" && entry.status.as_deref() == Some("Open"))
+        .map(|entry| entry.id)
+        .collect()
+}
+
+/// Flags an import's open purchases as kept and returns how many. Call it once the batch is
+/// saved and reconciled, then reconcile again.
+///
+/// An open purchase has had nothing consumed from it, so taking it out of the matching cannot
+/// change what any other row was matched with.
+fn mark_open_purchases_kept<F>(
+    connection: &mut Connection,
+    username: &str,
+    new_entries: &[PortfolioTradeLogEntry],
+    load_components: F,
+) -> Result<i64>
+where
+    F: FnMut(&str) -> Vec<TradeSetComponentRecord>,
+{
+    let records = load_stored_trade_log_records_inner(connection, username)?;
+    let reconciled = derive_trade_log_entries_with_components(&records, load_components);
+    let order_ids = open_purchases_from_batch(&reconciled, new_entries);
+
+    let transaction = connection
+        .transaction()
+        .context("failed to start keep override transaction")?;
+    for order_id in &order_ids {
+        transaction
+            .execute(
+                "
+                INSERT INTO portfolio_trade_log_overrides (username, order_id, keep_item)
+                VALUES (?1, ?2, 1)
+                ON CONFLICT(username, order_id) DO UPDATE SET
+                  keep_item = excluded.keep_item
+                ",
+                params![username, order_id],
+            )
+            .context("failed to mark an imported purchase as kept")?;
+    }
+    transaction
+        .commit()
+        .context("failed to commit keep overrides")?;
+    Ok(order_ids.len() as i64)
+}
+
 fn trade_log_write_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
@@ -6965,6 +7023,8 @@ pub(crate) fn apply_detected_trade_entries(
     incoming: &[PortfolioTradeLogEntry],
     source: &str,
     session_started_at: Option<&OffsetDateTime>,
+    // The import dialogs' "Mark open buys as kept". Live detection always passes `false`.
+    mark_open_kept: bool,
 ) -> Result<DetectedTradeOutcome> {
     let trimmed_username = username.trim();
     if trimmed_username.is_empty() {
@@ -7006,13 +7066,44 @@ pub(crate) fn apply_detected_trade_entries(
         return Ok(DetectedTradeOutcome {
             already_in_log: counts.already_in_log,
             needs_a_look: counts.needs_a_look,
+            marked_kept: mark_open_kept.then_some(0),
             ..DetectedTradeOutcome::default()
         });
     }
 
     let updated_at = save_trade_log_rows_inner(&mut connection, trimmed_username, &combined)?;
     drop(write_guard);
-    let state = reconcile_trade_log_state_inner(app, &mut connection, trimmed_username)?;
+    let mut state = reconcile_trade_log_state_inner(app, &mut connection, trimmed_username)?;
+
+    // Before the owned-component deltas below, which leave kept purchases out.
+    let mut marked_kept = None;
+    if mark_open_kept {
+        // The catalog fallback matters here: without a set's components its sold parts look open.
+        let marked = {
+            let _write_guard = trade_log_write_lock()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            mark_open_purchases_kept(&mut connection, trimmed_username, &new_entries, |set_slug| {
+                load_trade_set_components_anywhere(app, set_slug).unwrap_or_default()
+            })
+        };
+        // The trades are already saved, so a failure here must not fail the import.
+        let marked = marked.unwrap_or_else(|error| {
+            crate::error_log::log_feature_error_best_effort(
+                app,
+                "trade-log",
+                "mark-imported-kept",
+                "Imported trades were saved, but could not be marked as kept.",
+                &error,
+            );
+            0
+        });
+        if marked > 0 {
+            state = reconcile_trade_log_state_inner(app, &mut connection, trimmed_username)?;
+        }
+        marked_kept = Some(marked);
+    }
+
     let added = count_surviving_trades(&state.entries, &new_entries);
 
     // Everything downstream works from what the trade log actually holds, not from the rows we
@@ -7056,6 +7147,7 @@ pub(crate) fn apply_detected_trade_entries(
         last_updated_at: Some(updated_at),
         already_in_log: counts.already_in_log + (counts.added - added),
         needs_a_look: counts.needs_a_look,
+        marked_kept,
     })
 }
 
@@ -7216,6 +7308,7 @@ fn settle_listings_for_detected_trades(
 fn import_wfm_trade_log_inner(
     app: &tauri::AppHandle,
     username: &str,
+    mark_open_kept: bool,
 ) -> Result<DetectedTradeOutcome> {
     let trimmed_username = username.trim();
     if trimmed_username.is_empty() {
@@ -7229,7 +7322,14 @@ fn import_wfm_trade_log_inner(
 
     // No session start: an import is backfill, so its rows are historical by definition and
     // must not fire notifications for trades the user already knows about.
-    apply_detected_trade_entries(app, trimmed_username, &fetched_entries, "wfm", None)
+    apply_detected_trade_entries(
+        app,
+        trimmed_username,
+        &fetched_entries,
+        "wfm",
+        None,
+        mark_open_kept,
+    )
 }
 
 fn normalize_portfolio_pnl_period(value: &str) -> String {
@@ -11162,11 +11262,14 @@ pub async fn get_cached_wfm_profile_trade_log(
 pub async fn import_wfm_trade_log(
     app: tauri::AppHandle,
     username: String,
+    mark_open_kept: bool,
 ) -> Result<DetectedTradeOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || import_wfm_trade_log_inner(&app, username.trim()))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        import_wfm_trade_log_inner(&app, username.trim(), mark_open_kept)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -13083,6 +13186,143 @@ mod tests {
             profit_formula: None,
             duplicate_risk: false,
         }
+    }
+
+    const IMPORTER: &str = "tester";
+
+    /// A trade log holding `existing`, then `imported` saved and collapsed on top, as
+    /// `apply_detected_trade_entries` leaves it before it marks anything.
+    fn log_after_import(
+        existing: &[PortfolioTradeLogEntry],
+        imported: &[PortfolioTradeLogEntry],
+    ) -> Connection {
+        let mut connection = Connection::open_in_memory().expect("in-memory trades cache");
+        initialize_trades_cache_schema(&connection).expect("schema");
+        let combined = [existing, imported].concat();
+        save_trade_log_rows_inner(&mut connection, IMPORTER, &combined).expect("save");
+        let records = load_stored_trade_log_records_inner(&connection, IMPORTER).expect("load");
+        let (collapsed, _) =
+            collapse_grouped_trade_sets(&records, &duo_set_definition(), &no_listings);
+        let rows: Vec<_> = collapsed.iter().map(build_portfolio_entry_from_stored_record).collect();
+        replace_trade_log_rows_inner(&mut connection, IMPORTER, &rows).expect("replace");
+        connection
+    }
+
+    fn duo_components(set_slug: &str) -> Vec<TradeSetComponentRecord> {
+        duo_set_definition()
+            .into_iter()
+            .find(|(root, _)| root.slug == set_slug)
+            .map(|(_, components)| components)
+            .unwrap_or_default()
+    }
+
+    /// Every row's status and matched cost, by id.
+    fn ledger(connection: &Connection) -> std::collections::BTreeMap<String, (Option<String>, Option<i64>)> {
+        let records = load_stored_trade_log_records_inner(connection, IMPORTER).expect("load");
+        derive_trade_log_entries_with_components(&records, duo_components)
+            .into_iter()
+            .map(|entry| (entry.id, (entry.status, entry.matched_cost)))
+            .collect()
+    }
+
+    fn trade(id: &str, slug: &str, order_type: &str, quantity: i64, hour: u8) -> PortfolioTradeLogEntry {
+        let mut entry = log_entry(id, slug, "alecaframe", &format!("2026-03-10T{hour:02}:00:00.000+00:00"));
+        entry.order_type = order_type.to_string();
+        entry.quantity = quantity;
+        entry
+    }
+
+    #[test]
+    fn an_import_keeps_only_the_purchases_it_added_that_are_still_open() {
+        let existing = vec![
+            trade("old-open", "forma", "buy", 1, 1),
+            trade("old-sale", "flipped_mod", "sell", 1, 20),
+        ];
+        let imported = vec![
+            trade("open", "kept_mod", "buy", 2, 2),
+            // Sold by a sale that was already in the log.
+            trade("flipped", "flipped_mod", "buy", 1, 3),
+            trade("partial", "stack_arcane", "buy", 6, 4),
+            trade("stack-sale", "stack_arcane", "sell", 2, 5),
+            // Bought apart, sold together.
+            trade("barrel", "bronco_prime_barrel", "buy", 1, 6),
+            trade("blueprint", "bronco_prime_blueprint", "buy", 1, 7),
+            trade("set-sale", "bronco_prime_set", "sell", 1, 8),
+            // A third barrel the set sale did not need.
+            trade("spare-barrel", "bronco_prime_barrel", "buy", 1, 9),
+            trade("unmatched-sale", "other_mod", "sell", 1, 10),
+        ];
+        let mut connection = log_after_import(&existing, &imported);
+        let before = ledger(&connection);
+        let status = |id: &str| before[id].0.clone().unwrap_or_default();
+        // What an import with the option off leaves behind.
+        assert_eq!(status("open"), "Open");
+        assert_eq!(status("spare-barrel"), "Open");
+        assert_eq!(status("flipped"), "Flip");
+        assert_eq!(status("partial"), "Partial");
+        assert_eq!(status("barrel"), "Sold As Set");
+        assert_eq!(status("blueprint"), "Sold As Set");
+
+        let marked =
+            super::mark_open_purchases_kept(&mut connection, IMPORTER, &imported, duo_components)
+                .expect("mark");
+
+        assert_eq!(marked, 2);
+        let after = ledger(&connection);
+        for (id, row) in &before {
+            if ["open", "spare-barrel"].contains(&id.as_str()) {
+                assert_eq!(after[id].0.as_deref(), Some("Kept"), "{id}");
+            } else {
+                // Includes every sale's matched cost: no match moved to another row.
+                assert_eq!(&after[id], row, "{id}");
+            }
+        }
+        assert_eq!(after["old-open"].0.as_deref(), Some("Open"));
+    }
+
+    #[test]
+    fn a_bought_set_is_kept_as_its_collapsed_row() {
+        let part = |id: &str, slug: &str, group: &str, hour: u8| {
+            let mut entry = trade(id, slug, "buy", 1, hour);
+            entry.group_id = Some(group.to_string());
+            entry.group_total_platinum = Some(14);
+            entry.group_item_count = Some(2);
+            entry.allocation_total_platinum = Some(7);
+            entry
+        };
+        // g1 was sold on as a set, g2 was not.
+        let imported = vec![
+            part("a1", "bronco_prime_barrel", "g1", 1),
+            part("a2", "bronco_prime_blueprint", "g1", 1),
+            part("b1", "bronco_prime_barrel", "g2", 3),
+            part("b2", "bronco_prime_blueprint", "g2", 3),
+            trade("set-sale", "bronco_prime_set", "sell", 1, 2),
+        ];
+        let mut connection = log_after_import(&[], &imported);
+
+        let marked =
+            super::mark_open_purchases_kept(&mut connection, IMPORTER, &imported, duo_components)
+                .expect("mark");
+
+        assert_eq!(marked, 1);
+        let after = ledger(&connection);
+        assert_eq!(after.len(), 3, "both groups are single set rows");
+        assert_eq!(after["af-set-g1"].0.as_deref(), Some("Flip"));
+        assert_eq!(after["af-set-g2"].0.as_deref(), Some("Kept"));
+    }
+
+    #[test]
+    fn an_imported_trade_that_did_not_reach_the_log_is_not_kept() {
+        let existing = vec![trade("logged", "kept_mod", "buy", 1, 1)];
+        let mut connection = log_after_import(&existing, &[]);
+        let dropped = vec![trade("dropped", "kept_mod", "buy", 1, 1)];
+
+        let marked =
+            super::mark_open_purchases_kept(&mut connection, IMPORTER, &dropped, duo_components)
+                .expect("mark");
+
+        assert_eq!(marked, 0);
+        assert_eq!(ledger(&connection)["logged"].0.as_deref(), Some("Open"));
     }
 
     #[test]

@@ -1,14 +1,17 @@
 /**
- * "Import from AlecaFrame" on the Portfolio trade log.
+ * The Portfolio trade log's two imports: a button each, opening the same small dialog.
  *
- * AlecaFrame keeps trade history on its server, read with the player's public link, so this is
- * a button plus a dialog holding that one field. The link the last successful import used comes
- * back from settings (`tradeImportLink`), so a re-import is Import → Import.
+ * AlecaFrame keeps trade history on its server, read with the player's public link, so its dialog
+ * also holds that field. The link the last successful import used comes back from settings
+ * (`tradeImportLink`), so a re-import is Import → Import. Only shown while AlecaFrame is turned
+ * on in Settings.
  *
- * Only shown while AlecaFrame is turned on in Settings. De-duplication happens in the backend
- * (`trades::append_trade_entries_counted`); this only reports what it did.
+ * De-duplication and "Mark open buys as kept" happen in the backend
+ * (`trades::apply_detected_trade_entries`); this only reports what it did.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+
+import { SettingRow } from '../Settings/parts';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -19,25 +22,31 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { useTranslation } from '../../i18n';
 import type { TranslateFn } from '../../i18n/translate';
-import { importAlecaframeTradeLog } from '../../lib/tauriClient';
+import { importAlecaframeTradeLog, importWfmTradeLog } from '../../lib/tauriClient';
 import { useAppStore } from '../../stores/useAppStore';
 import type { DetectedTradeOutcome } from '../../types';
 
-/** One line for either import: what was added, what was already there, what needs a look. */
+/** One line for either import: added, already there, marked as kept, needs a look. */
 export function formatTradeImportSummary(
   outcome: DetectedTradeOutcome,
   t: TranslateFn,
 ): string {
-  const summary = t('pf.importSummary', {
-    added: String(outcome.added),
-    skipped: String(outcome.alreadyInLog ?? 0),
-  });
-  const needsALook = outcome.needsALook ?? 0;
-  return needsALook > 0
-    ? `${summary}. ${t('pf.importNeedsALook', { count: String(needsALook) })}`
-    : summary;
+  const parts = [
+    t('pf.importSummary', {
+      added: String(outcome.added),
+      skipped: String(outcome.alreadyInLog ?? 0),
+    }),
+  ];
+  if (outcome.markedKept != null) {
+    parts.push(t('pf.importMarkedKept', { count: String(outcome.markedKept) }));
+  }
+  if ((outcome.needsALook ?? 0) > 0) {
+    parts.push(t('pf.importNeedsALook', { count: String(outcome.needsALook) }));
+  }
+  return parts.join('. ');
 }
 
 function errorText(error: unknown): string {
@@ -47,48 +56,61 @@ function errorText(error: unknown): string {
   return typeof error === 'string' && error.trim() ? error.trim() : String(error);
 }
 
-interface AlecaframeTradeImportProps {
+interface TradeImportProps {
   username: string | null;
-  /** The page is loading or running the other import. */
+  /** The page is loading. */
   disabled: boolean;
   /** Called after a successful import, to reload the log and show the summary. */
   onImported: (outcome: DetectedTradeOutcome) => Promise<void> | void;
 }
 
-export function AlecaframeTradeImport({ username, disabled, onImported }: AlecaframeTradeImportProps) {
+/** The button and dialog both imports share. */
+function TradeImport({
+  id,
+  label,
+  hint,
+  username,
+  disabled,
+  ready = true,
+  onOpen,
+  runImport,
+  onImported,
+  children,
+}: TradeImportProps & {
+  id: string;
+  label: string;
+  hint: string;
+  /** The import's own fields are filled in. */
+  ready?: boolean;
+  onOpen?: () => void;
+  runImport: (username: string, markOpenKept: boolean) => Promise<DetectedTradeOutcome>;
+  /** The import's own fields, above the switch. */
+  children?: (form: { importing: boolean; submit: () => void }) => ReactNode;
+}) {
   const { t } = useTranslation();
-  const enabled = useAppStore((state) => state.appSettings.alecaframe.enabled);
-  const savedLink = useAppStore((state) => state.appSettings.alecaframe.tradeImportLink ?? '');
-  const loadAppSettings = useAppStore((state) => state.loadAppSettings);
-
   const [open, setOpen] = useState(false);
-  const [link, setLink] = useState('');
+  const [markOpenKept, setMarkOpenKept] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!enabled) {
-    return null;
-  }
-
   const openDialog = () => {
-    setLink(savedLink);
+    onOpen?.();
+    setMarkOpenKept(false);
     setError(null);
     setOpen(true);
   };
 
-  const canImport = Boolean(username) && link.trim().length > 0 && !importing;
+  const canImport = Boolean(username) && ready && !importing;
 
-  const runImport = async () => {
+  const submit = async () => {
     if (!username || !canImport) {
       return;
     }
     setImporting(true);
     setError(null);
     try {
-      const outcome = await importAlecaframeTradeLog(username, link.trim());
+      const outcome = await runImport(username, markOpenKept);
       setOpen(false);
-      // The backend saved the link; pick it up for next time.
-      void loadAppSettings();
       await onImported(outcome);
     } catch (importError) {
       setError(errorText(importError));
@@ -97,6 +119,8 @@ export function AlecaframeTradeImport({ username, disabled, onImported }: Alecaf
     }
   };
 
+  const switchId = `${id}-mark-kept`;
+
   return (
     <>
       <Button
@@ -104,37 +128,35 @@ export function AlecaframeTradeImport({ username, disabled, onImported }: Alecaf
         size="sm"
         onClick={openDialog}
         disabled={disabled || importing || !username}
-        title={t('pf.importFromAlecaHint')}
+        title={hint}
       >
-        {importing ? t('pf.importing') : t('pf.importFromAleca')}
+        {importing ? t('pf.importing') : label}
       </Button>
 
       {/* Outside clicks may close it, except mid-import: closing would hide the result. */}
       <Dialog open={open} onOpenChange={(next) => !next && !importing && setOpen(false)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>{t('pf.importFromAleca')}</DialogTitle>
+            <DialogTitle>{label}</DialogTitle>
           </DialogHeader>
 
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <label className="font-mono text-xs text-ink-dim" htmlFor="alecaframe-import-link">
-              {t('pf.alecaLink')}
-            </label>
-            <Input
-              id="alecaframe-import-link"
-              type="url"
-              autoFocus
-              spellCheck={false}
-              placeholder="https://stats.alecaframe.com/…"
-              value={link}
-              onChange={(event) => setLink(event.target.value)}
-              disabled={importing}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void runImport();
-              }}
-            />
-            <span className="text-2xs text-ink-dim">{t('pf.alecaLinkHelp')}</span>
-          </div>
+          {children?.({ importing, submit: () => void submit() })}
+
+          <SettingRow
+            label={t('pf.importMarkKept')}
+            help={t('pf.importMarkKeptHelp')}
+            htmlFor={switchId}
+            control={
+              <Switch
+                id={switchId}
+                tone="positive"
+                checked={markOpenKept}
+                disabled={importing}
+                aria-label={t('pf.importMarkKept')}
+                onCheckedChange={setMarkOpenKept}
+              />
+            }
+          />
 
           {error ? (
             <p role="alert" className="text-xs leading-relaxed text-accent-red">
@@ -146,12 +168,78 @@ export function AlecaframeTradeImport({ username, disabled, onImported }: Alecaf
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={importing}>
               {t('common.cancel')}
             </Button>
-            <Button size="sm" onClick={() => void runImport()} disabled={!canImport}>
+            <Button size="sm" onClick={() => void submit()} disabled={!canImport}>
               {importing ? t('pf.importing') : t('pf.import')}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** Manual backfill for trades made while WarStonks was closed: the game clears its log on every
+ *  launch, so live detection can never recover those. */
+export function WfmTradeImport(props: TradeImportProps) {
+  const { t } = useTranslation();
+  return (
+    <TradeImport
+      {...props}
+      id="wfm-import"
+      label={t('pf.importFromWfm')}
+      hint={t('pf.importFromWfmHint')}
+      runImport={importWfmTradeLog}
+    />
+  );
+}
+
+export function AlecaframeTradeImport(props: TradeImportProps) {
+  const { t } = useTranslation();
+  const enabled = useAppStore((state) => state.appSettings.alecaframe.enabled);
+  const savedLink = useAppStore((state) => state.appSettings.alecaframe.tradeImportLink ?? '');
+  const loadAppSettings = useAppStore((state) => state.loadAppSettings);
+  const [link, setLink] = useState('');
+
+  if (!enabled) {
+    return null;
+  }
+
+  return (
+    <TradeImport
+      {...props}
+      id="alecaframe-import"
+      label={t('pf.importFromAleca')}
+      hint={t('pf.importFromAlecaHint')}
+      ready={link.trim().length > 0}
+      onOpen={() => setLink(savedLink)}
+      runImport={async (username, markOpenKept) => {
+        const outcome = await importAlecaframeTradeLog(username, link.trim(), markOpenKept);
+        // The backend saved the link; pick it up for next time.
+        void loadAppSettings();
+        return outcome;
+      }}
+    >
+      {({ importing, submit }) => (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <label className="font-mono text-xs text-ink-dim" htmlFor="alecaframe-import-link">
+            {t('pf.alecaLink')}
+          </label>
+          <Input
+            id="alecaframe-import-link"
+            type="url"
+            autoFocus
+            spellCheck={false}
+            placeholder="https://stats.alecaframe.com/…"
+            value={link}
+            onChange={(event) => setLink(event.target.value)}
+            disabled={importing}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') submit();
+            }}
+          />
+          <span className="text-2xs text-ink-dim">{t('pf.alecaLinkHelp')}</span>
+        </div>
+      )}
+    </TradeImport>
   );
 }

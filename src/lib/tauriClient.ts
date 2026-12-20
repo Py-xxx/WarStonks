@@ -564,7 +564,14 @@ export async function recordEeLogTradesToLog(
   sessionStartedAt: string | null,
 ): Promise<DetectedTradeOutcome> {
   if (!isTauriRuntime() || trades.length === 0) {
-    return { added: 0, notificationCount: 0, lastUpdatedAt: null, alreadyInLog: 0, needsALook: 0 };
+    return {
+      added: 0,
+      notificationCount: 0,
+      lastUpdatedAt: null,
+      alreadyInLog: 0,
+      needsALook: 0,
+      markedKept: null,
+    };
   }
 
   return invoke<DetectedTradeOutcome>('record_ee_log_trades_to_log', {
@@ -752,8 +759,11 @@ export async function importMarketData(path: string): Promise<TransferSummary> {
  * Manual backfill of trades from Warframe.Market. WFM is never polled for trades — this is
  * only for the gap case, trades made while WarStonks was closed.
  */
-export async function importWfmTradeLog(username: string): Promise<DetectedTradeOutcome> {
-  return invoke<DetectedTradeOutcome>('import_wfm_trade_log', { username });
+export async function importWfmTradeLog(
+  username: string,
+  markOpenKept: boolean,
+): Promise<DetectedTradeOutcome> {
+  return invoke<DetectedTradeOutcome>('import_wfm_trade_log', { username, markOpenKept });
 }
 
 /**
@@ -763,8 +773,13 @@ export async function importWfmTradeLog(username: string): Promise<DetectedTrade
 export async function importAlecaframeTradeLog(
   username: string,
   publicLink: string | null,
+  markOpenKept: boolean,
 ): Promise<DetectedTradeOutcome> {
-  return invoke<DetectedTradeOutcome>('import_alecaframe_trade_log', { username, publicLink });
+  return invoke<DetectedTradeOutcome>('import_alecaframe_trade_log', {
+    username,
+    publicLink,
+    markOpenKept,
+  });
 }
 
 export async function getCachedWfmProfileTradeLog(

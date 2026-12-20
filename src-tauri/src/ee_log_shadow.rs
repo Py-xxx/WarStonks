@@ -561,6 +561,7 @@ pub fn record_ee_log_trades_to_log(
         &incoming,
         TRADE_SOURCE_EELOG,
         session_started_at.as_ref(),
+        false,
     )
     .map_err(|error| error.to_string())?;
 

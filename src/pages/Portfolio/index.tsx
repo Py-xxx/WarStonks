@@ -22,7 +22,6 @@ import {
   getCachedWfmProfileTradeLog,
   getPortfolioInventoryValue,
   getPortfolioPnlSummary,
-  importWfmTradeLog,
   setWfmTradeLogKeepItem,
   updateTradeGroupAllocations,
 } from '../../lib/tauriClient';
@@ -36,6 +35,7 @@ import { intlLocaleCode } from '../../lib/language';
 import { tActive, useTranslation } from '../../i18n';
 import type { TranslationKey } from '../../i18n/en';
 import type {
+  DetectedTradeOutcome,
   PortfolioPnlSummary,
   PortfolioTradeLogEntry,
   SetCompletionInventoryValue,
@@ -45,7 +45,15 @@ import { ShareCardButton } from './ShareCard';
 import {
   AlecaframeTradeImport,
   formatTradeImportSummary,
+  WfmTradeImport,
 } from '../../components/AlecaframeTradeImport';
+import {
+  filterTradeLogEntries,
+  holdStatuses,
+  NO_TRADE_LOG_FILTERS,
+  type HeldStatuses,
+  type TradeLogFilters,
+} from '../../lib/tradeLogFilter';
 
 // Safe error → message: never surfaces "[object Object]" from a non-Error throw, and falls
 // back to friendly copy when there's no usable message.
@@ -58,8 +66,6 @@ function formatPortfolioError(error: unknown): string {
   }
   return tActive('pf.somethingWentWrong');
 }
-
-type TradeSourceFilter = 'all' | 'eelog' | 'wfm' | 'alecaframe';
 
 /**
  * Where a trade-log row came from.
@@ -632,22 +638,6 @@ function formatMarginValue(value: number | null): string {
 }
 
 
-function normalizeFilterDate(value: string): number | null {
-  if (!value) {
-    return null;
-  }
-  const timestamp = Date.parse(`${value}T00:00:00`);
-  return Number.isFinite(timestamp) ? timestamp : null;
-}
-
-function buildEndFilterDate(value: string): number | null {
-  if (!value) {
-    return null;
-  }
-  const timestamp = Date.parse(`${value}T23:59:59`);
-  return Number.isFinite(timestamp) ? timestamp : null;
-}
-
 type TradeLogDisplayRow =
   | { kind: 'single'; entry: PortfolioTradeLogEntry }
   | {
@@ -881,66 +871,42 @@ function TradeLogTab({ username }: { username: string | null }) {
   const [loading, setLoading] = useState(false);
   // Optimistic "Keep item" toggle state. `keepOverrides` is what the UI shows
   // immediately; `keepDesiredRef` holds the value we still need to persist and
-  // `keepInFlightRef` serialises writes per order so rapid spam-clicking collapses
-  // into the latest value without races or data loss.
+  // `keepWritingRef` serialises the writes so rapid spam-clicking collapses into the
+  // latest value without races or data loss.
   const [keepOverrides, setKeepOverrides] = useState<Record<string, boolean>>({});
   const keepDesiredRef = useRef<Map<string, boolean>>(new Map());
-  const keepInFlightRef = useRef<Set<string>>(new Set());
+  const keepWritingRef = useRef(false);
   const [savingAllocations, setSavingAllocations] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [expandedGroupIds, setExpandedGroupIds] = useState<string[]>([]);
   const [allocationGroupId, setAllocationGroupId] = useState<string | null>(null);
   const [allocationDrafts, setAllocationDrafts] = useState<Record<string, string>>({});
-  const [searchQuery, setSearchQuery] = useState('');
-  const [orderTypeFilter, setOrderTypeFilter] = useState<'all' | 'buy' | 'sell'>('all');
-  const [statusFilter, setStatusFilter] =
-    useState<'all' | 'Flip' | 'Sold As Set' | 'Partial' | 'Open' | 'Kept' | 'none'>('all');
-  const [sourceFilter, setSourceFilter] = useState<TradeSourceFilter>('all');
+  const [filters, setFilters] = useState<TradeLogFilters>(NO_TRADE_LOG_FILTERS);
+  // Set by the first keep toggle, so marked rows stay in the list they were marked from. Only a
+  // filter change or the Refresh button lets go of it, never the 4 s reload.
+  const [heldStatuses, setHeldStatuses] = useState<HeldStatuses | null>(null);
   const [onlyNeedsPricing, setOnlyNeedsPricing] = useState(false);
-  const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState<string | null>(null);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
 
-  const filteredEntries = useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLowerCase();
-    const fromTimestamp = normalizeFilterDate(fromDate);
-    const toTimestamp = buildEndFilterDate(toDate);
+  const changeFilters = (patch: Partial<TradeLogFilters>) => {
+    setFilters((current) => ({ ...current, ...patch }));
+    setHeldStatuses(null);
+  };
 
-    return entries.filter((entry) => {
-      if (orderTypeFilter !== 'all' && entry.orderType !== orderTypeFilter) {
-        return false;
-      }
-      if (statusFilter !== 'all') {
-        if (statusFilter === 'none') {
-          if (entry.status != null) {
-            return false;
-          }
-        } else if (entry.status !== statusFilter) {
-          return false;
-        }
-      }
-      if (sourceFilter !== 'all' && entry.source !== sourceFilter) {
-        return false;
-      }
-      if (normalizedQuery) {
-        const haystack = `${entry.itemName} ${entry.slug}`.toLowerCase();
-        if (!haystack.includes(normalizedQuery)) {
-          return false;
-        }
-      }
-
-      const closedTimestamp = Date.parse(entry.closedAt);
-      if (fromTimestamp != null && Number.isFinite(closedTimestamp) && closedTimestamp < fromTimestamp) {
-        return false;
-      }
-      if (toTimestamp != null && Number.isFinite(closedTimestamp) && closedTimestamp > toTimestamp) {
-        return false;
-      }
-      return true;
-    });
-  }, [entries, fromDate, orderTypeFilter, searchQuery, sourceFilter, statusFilter, toDate]);
+  // A mark still being saved already reads as Kept. An unmark has to wait for its write: only
+  // the backend knows whether the item was sold.
+  const shownEntries = useMemo(
+    () =>
+      entries.map((entry) =>
+        keepOverrides[entry.id] ? { ...entry, status: 'Kept' } : entry,
+      ),
+    [entries, keepOverrides],
+  );
+  const filteredEntries = useMemo(
+    () => filterTradeLogEntries(shownEntries, filters, heldStatuses),
+    [shownEntries, filters, heldStatuses],
+  );
 
   const allDisplayRows = useMemo(() => buildTradeLogDisplayRows(filteredEntries), [filteredEntries]);
   const needsPricingCount = useMemo(
@@ -989,6 +955,7 @@ function TradeLogTab({ username }: { username: string | null }) {
 
     setLoading(true);
     setErrorMessage(null);
+    setHeldStatuses(null);
 
     try {
       // Reloads what is already stored. EE.log is the trade-log source, so there is
@@ -1002,69 +969,55 @@ function TradeLogTab({ username }: { username: string | null }) {
     }
   };
 
-  // Manual backfill for trades made while WarStonks was closed — the one gap EE.log
-  // cannot cover, because the game truncates its log on every launch.
-  const handleImportFromWfm = async () => {
+  // Either import: reload the log and say what it did.
+  const handleImported = async (outcome: DetectedTradeOutcome) => {
+    setErrorMessage(null);
+    setImportMessage(formatTradeImportSummary(outcome, t));
     if (!username) {
-      setErrorMessage(t('pf.connectFirst2'));
       return;
     }
-
-    setImporting(true);
-    setErrorMessage(null);
-    setImportMessage(null);
-
     try {
-      const outcome = await importWfmTradeLog(username);
       applyTradeLogState(await getCachedWfmProfileTradeLog(username));
-      setImportMessage(formatTradeImportSummary(outcome, t));
     } catch (error) {
       setErrorMessage(formatPortfolioError(error));
-    } finally {
-      setImporting(false);
     }
   };
 
-  // Persists the latest desired keep value for an order, serialised so concurrent
-  // spam-clicks on the same order never race. Each write returns the fully reconciled
-  // trade-log state; we apply it but keep any still-pending optimistic overrides.
-  const flushKeepWrites = async (orderId: string) => {
-    if (!username || keepInFlightRef.current.has(orderId)) {
+  // Persists the desired keep values one at a time, newest value per order. Each write returns
+  // the whole reconciled log; in parallel, an older answer could land last and undo a newer mark.
+  const flushKeepWrites = async () => {
+    if (!username || keepWritingRef.current) {
       return;
     }
-    keepInFlightRef.current.add(orderId);
+    keepWritingRef.current = true;
+    const desiredByOrder = keepDesiredRef.current;
+    const clearOverride = (orderId: string) => {
+      desiredByOrder.delete(orderId);
+      setKeepOverrides((prev) => {
+        const next = { ...prev };
+        delete next[orderId];
+        return next;
+      });
+    };
     try {
-      while (keepDesiredRef.current.has(orderId)) {
-        const desired = keepDesiredRef.current.get(orderId) as boolean;
-        let nextState: { entries: PortfolioTradeLogEntry[]; lastUpdatedAt: string | null };
+      while (desiredByOrder.size > 0) {
+        const [orderId, desired] = desiredByOrder.entries().next().value!;
         try {
-          nextState = await setWfmTradeLogKeepItem(username, orderId, desired);
+          const nextState = await setWfmTradeLogKeepItem(username, orderId, desired);
+          // Only accept the server state if the user hasn't clicked again mid-flight;
+          // otherwise the loop re-sends the newest value.
+          if (desiredByOrder.get(orderId) === desired) {
+            applyTradeLogState(nextState);
+            clearOverride(orderId);
+          }
         } catch (error) {
           // Roll back this order's optimistic state and surface the error.
-          keepDesiredRef.current.delete(orderId);
-          setKeepOverrides((prev) => {
-            const next = { ...prev };
-            delete next[orderId];
-            return next;
-          });
+          clearOverride(orderId);
           setErrorMessage(formatPortfolioError(error));
-          break;
         }
-        // Only accept the server state if the user hasn't clicked again mid-flight.
-        if (keepDesiredRef.current.get(orderId) === desired) {
-          keepDesiredRef.current.delete(orderId);
-          setEntries(nextState.entries);
-          setLastUpdatedAt(nextState.lastUpdatedAt);
-          setKeepOverrides((prev) => {
-            const next = { ...prev };
-            delete next[orderId];
-            return next;
-          });
-        }
-        // Otherwise loop and re-send the newest desired value.
       }
     } finally {
-      keepInFlightRef.current.delete(orderId);
+      keepWritingRef.current = false;
     }
   };
 
@@ -1078,8 +1031,9 @@ function TradeLogTab({ username }: { username: string | null }) {
     // Instant optimistic flip; the backend write happens in the background.
     setKeepOverrides((prev) => ({ ...prev, [orderId]: next }));
     keepDesiredRef.current.set(orderId, next);
+    setHeldStatuses((held) => holdStatuses(shownEntries, held));
     setErrorMessage(null);
-    void flushKeepWrites(orderId);
+    void flushKeepWrites();
   };
 
   const handleToggleGroupExpanded = (groupId: string) => {
@@ -1233,26 +1187,8 @@ function TradeLogTab({ username }: { username: string | null }) {
               </time>
             </span>
           ) : null}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void handleImportFromWfm()}
-            disabled={loading || importing || !username}
-            title={t('pf.importFromWfmHint')}
-          >
-            {importing ? t('pf.importing') : t('pf.importFromWfm')}
-          </Button>
-          <AlecaframeTradeImport
-            username={username}
-            disabled={loading || importing}
-            onImported={async (outcome) => {
-              setErrorMessage(null);
-              if (username) {
-                applyTradeLogState(await getCachedWfmProfileTradeLog(username));
-              }
-              setImportMessage(formatTradeImportSummary(outcome, t));
-            }}
-          />
+          <WfmTradeImport username={username} disabled={loading} onImported={handleImported} />
+          <AlecaframeTradeImport username={username} disabled={loading} onImported={handleImported} />
           <Button variant="outline" size="sm" onClick={() => void handleRefresh()} disabled={loading}>
             <i className="ti ti-refresh" aria-hidden="true" />
             {loading ? t('common.refreshing') : t('common.refresh')}
@@ -1266,7 +1202,10 @@ function TradeLogTab({ username }: { username: string | null }) {
             variant="secondary"
             size="sm"
             aria-pressed={onlyNeedsPricing}
-            onClick={() => setOnlyNeedsPricing((current) => !current)}
+            onClick={() => {
+              setOnlyNeedsPricing((current) => !current);
+              setHeldStatuses(null);
+            }}
             className="ml-auto h-6 border-line text-xs"
           >
             {onlyNeedsPricing ? t('pf.showAllTrades') : t('pf.showOnlyNeedsPricing')}
@@ -1311,16 +1250,16 @@ function TradeLogTab({ username }: { username: string | null }) {
                 <span>{t('pf.search')}</span>
                 <Input
                   type="text"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  value={filters.search}
+                  onChange={(event) => changeFilters({ search: event.target.value })}
                   placeholder={t('pf.searchPlaceholder')}
                 />
               </label>
               <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.type')}</span>
                 <Select
-                  value={orderTypeFilter}
-                  onValueChange={setOrderTypeFilter}
+                  value={filters.orderType}
+                  onValueChange={(orderType) => changeFilters({ orderType })}
                   options={[
                     { value: 'all' as const, label: t('oppf.all') },
                     { value: 'buy' as const, label: t('pf.buy') },
@@ -1331,8 +1270,8 @@ function TradeLogTab({ username }: { username: string | null }) {
               <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.status')}</span>
                 <Select
-                  value={statusFilter}
-                  onValueChange={setStatusFilter}
+                  value={filters.status}
+                  onValueChange={(status) => changeFilters({ status })}
                   options={[
                     { value: 'all' as const, label: t('oppf.all') },
                     { value: 'Flip' as const, label: t('pf.flip') },
@@ -1346,9 +1285,9 @@ function TradeLogTab({ username }: { username: string | null }) {
               </label>
               <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.source')}</span>
-                <Select<TradeSourceFilter>
-                  value={sourceFilter}
-                  onValueChange={setSourceFilter}
+                <Select<TradeLogFilters['source']>
+                  value={filters.source}
+                  onValueChange={(source) => changeFilters({ source })}
                   options={[
                     { value: 'all', label: t('oppf.all') },
                     { value: 'eelog', label: t('pf.sourceInGame') },
@@ -1359,11 +1298,11 @@ function TradeLogTab({ username }: { username: string | null }) {
               </label>
               <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.from')}</span>
-                <Input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} />
+                <Input type="date" value={filters.from} onChange={(event) => changeFilters({ from: event.target.value })} />
               </label>
               <label className="grid min-w-0 gap-1.5 font-mono text-xs text-ink-dim">
                 <span>{t('pf.to')}</span>
-                <Input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} />
+                <Input type="date" value={filters.to} onChange={(event) => changeFilters({ to: event.target.value })} />
               </label>
             </div>
           </Panel>

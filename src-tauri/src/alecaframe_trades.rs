@@ -277,6 +277,7 @@ fn import_alecaframe_trade_log_inner(
     app: &tauri::AppHandle,
     username: &str,
     public_link: Option<&str>,
+    mark_open_kept: bool,
 ) -> Result<crate::trades::DetectedTradeOutcome> {
     let username = username.trim();
     if username.is_empty() {
@@ -324,6 +325,7 @@ fn import_alecaframe_trade_log_inner(
         &entries,
         TRADE_SOURCE_ALECAFRAME,
         None,
+        mark_open_kept,
     )?;
     crate::settings::remember_alecaframe_trade_import_link(
         app,
@@ -338,20 +340,25 @@ pub async fn import_alecaframe_trade_log(
     app: tauri::AppHandle,
     username: String,
     public_link: Option<String>,
+    mark_open_kept: bool,
 ) -> Result<crate::trades::DetectedTradeOutcome, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        import_alecaframe_trade_log_inner(&app, &username, public_link.as_deref()).map_err(
-            |error| {
-                crate::error_log::log_feature_error_best_effort(
-                    &app,
-                    "trade-log",
-                    "alecaframe-import",
-                    "Import from AlecaFrame failed.",
-                    &error,
-                );
-                format!("{error:#}")
-            },
+        import_alecaframe_trade_log_inner(
+            &app,
+            &username,
+            public_link.as_deref(),
+            mark_open_kept,
         )
+        .map_err(|error| {
+            crate::error_log::log_feature_error_best_effort(
+                &app,
+                "trade-log",
+                "alecaframe-import",
+                "Import from AlecaFrame failed.",
+                &error,
+            );
+            format!("{error:#}")
+        })
     })
     .await
     .map_err(|error| error.to_string())?
