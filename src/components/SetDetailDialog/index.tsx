@@ -243,6 +243,8 @@ function SetDetailBody({
   const held = parts.filter((part) => part.missing === 0);
   const pct = holdings.total > 0 ? Math.round((holdings.held / holdings.total) * 100) : 0;
   const figures = props.figures;
+  // The sales are often newer than the scan that found the set.
+  const pricedAt = entry.pricedAt ?? props.pricedAt;
 
   return (
     <DialogContent className="max-w-[720px] gap-0 p-0">
@@ -313,9 +315,9 @@ function SetDetailBody({
             text={tConfidence(t, entry.confidenceSummary)}
             className="text-xs"
           />
-          {props.pricedAt ? (
+          {pricedAt ? (
             <span className="ml-auto">
-              {t('set.pricedAgo', { time: formatElapsedTime(props.pricedAt) })}
+              {t('set.pricedAgo', { time: formatElapsedTime(pricedAt) })}
             </span>
           ) : null}
         </div>

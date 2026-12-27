@@ -3286,6 +3286,17 @@ fn traded_item_spellings(query: &str) -> Vec<String> {
             spellings.push(base.to_string());
         }
     }
+
+    // The game and Warframe.Market disagree on "Blueprint", in both directions (2026-12-20/22):
+    // the game's "Cinta Lower Limb" is WFM's "Cinta Lower Limb Blueprint", and the game's
+    // "Hinta Stabilizer Blueprint" is WFM's "Hinta Stabilizer". Tried last, so an exact name wins.
+    if !query.contains('/') {
+        let lower = query.to_ascii_lowercase();
+        match lower.strip_suffix(" blueprint") {
+            Some(base) => spellings.push(query[..base.len()].trim_end().to_string()),
+            None => spellings.push(format!("{query} Blueprint")),
+        }
+    }
     spellings
 }
 
@@ -4120,6 +4131,27 @@ mod tests {
         }
         // An unveiled riven has no listing of its own.
         assert_eq!(slug("Hexa-toxitin"), None);
+    }
+
+    /// Real trades on 2026-12-20 and 2026-12-22 that were logged without an item.
+    #[test]
+    fn the_game_and_wfm_may_disagree_on_blueprint() {
+        let connection = open_test_db();
+        write_test_catalog(&connection, &[
+            ("cinta_lower_limb_blueprint", "Cinta Lower Limb Blueprint", "/Lotus/Types/Recipes/Weapons/WeaponParts/DaxDuviriAsymmetricalLongBowLowerLimbBlueprint"),
+            ("cinta_blueprint", "Cinta Blueprint", "/Lotus/Types/Recipes/Weapons/DaxDuviriAsymmetricalLongBowPlayerWeaponBlueprint"),
+            ("hinta_stabilizer", "Hinta Stabilizer", "/Lotus/Types/Friendly/Pets/ZanukaPets/ZanukaPetParts/ZanukaPetPartTailB"),
+            ("xaku_prime_blueprint", "Xaku Prime Blueprint", "/Lotus/Types/Recipes/WarframeRecipes/XakuPrimeBlueprint"),
+            ("xaku_prime_set", "Xaku Prime Set", "/Lotus/Powersuits/Xaku/XakuPrime"),
+        ]);
+        let slug = |query: &str| lookup_traded_item(&connection, query).unwrap().map(|item| item.slug);
+
+        assert_eq!(slug("Cinta Lower Limb").as_deref(), Some("cinta_lower_limb_blueprint"));
+        assert_eq!(slug("Hinta Stabilizer Blueprint").as_deref(), Some("hinta_stabilizer"));
+        // An exact name always wins over the other spelling.
+        assert_eq!(slug("Cinta Blueprint").as_deref(), Some("cinta_blueprint"));
+        assert_eq!(slug("Xaku Prime Blueprint").as_deref(), Some("xaku_prime_blueprint"));
+        assert_eq!(slug("Cinta Grip"), None);
     }
 
     #[test]

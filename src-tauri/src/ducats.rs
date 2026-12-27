@@ -4,9 +4,9 @@
 //! Nothing here fetches and nothing here scores. It joins four things the app already holds:
 //!
 //! - **Ducat values and set makeup** from the v2 catalog (`items.ducats`, `set_parts`).
-//! - **Prices** through [`market_observatory::cached_item_prices`]: live WFM statistics when a scan
-//!   or Analysis fetched them recently, else the relics.run 30-day backfill. Pricing every prime
-//!   part live would be ~1,000 WFM calls; this costs none.
+//! - **Prices** through [`market_observatory::cached_item_prices`]: what each part really sells
+//!   for, from stored sales (`sale_price`). Pricing every prime part live would be ~1,000 WFM
+//!   calls; this costs none.
 //! - **Trades per day** from the relics.run backfill's `closed` volume over the last week — the
 //!   honest answer to "how many of these can I actually buy".
 //! - **Owned quantities** from `owned_set_components`, which AlecaFrame keeps in sync when it is
@@ -392,11 +392,12 @@ fn build_ducat_board_from(catalog: &Connection, observatory: &Connection) -> Res
     let held_relics = load_held_relics(catalog, observatory)?;
     let relic_copies = held_relics.as_deref().map(relic_copies);
 
-    let price_for = |item_key: &str| -> Result<(Option<f64>, Option<f64>, bool, Option<f64>)> {
-        let prices = market_observatory::cached_item_prices(observatory, item_key)?;
+    let mut prices = crate::sale_price::SalePrices::new(observatory);
+    let mut price_for = |item_key: &str| -> Result<(Option<f64>, Option<f64>, bool, Option<f64>)> {
+        let found = market_observatory::cached_item_prices(observatory, &mut prices, item_key)?;
         let volume = trades_per_day(observatory, item_key, &window_start, window_days)?;
-        Ok(match prices {
-            Some(prices) => (prices.buy, prices.sell, prices.live, volume.map(round_tenth)),
+        Ok(match found {
+            Some(found) => (found.buy, found.sell, found.live, volume.map(round_tenth)),
             None => (None, None, false, volume.map(round_tenth)),
         })
     };

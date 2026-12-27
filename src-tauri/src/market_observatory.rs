@@ -842,6 +842,14 @@ pub struct ArbitrageScannerSetEntry {
     pub set_exit_low: Option<f64>,
     pub set_exit_high: Option<f64>,
     pub recommended_set_exit_price: Option<f64>,
+    /// The set's median sale over the last 7 days, and how many sold in them (`sale_price`).
+    #[serde(default)]
+    pub median_sale_price: Option<f64>,
+    #[serde(default)]
+    pub sold_week: Option<i64>,
+    /// How recent the sales behind these prices are. Newer than the scan when stored sales are.
+    #[serde(default)]
+    pub priced_at: Option<String>,
     pub gross_margin: Option<f64>,
     pub roi_pct: Option<f64>,
     pub liquidity_score: f64,
@@ -2586,41 +2594,29 @@ fn history_only_price_model(connection: &Connection, item_key: &str) -> Result<O
 
 /// Buy and sell prices for one item, from data already on disk — never a network call.
 pub(crate) struct CachedItemPrices {
-    /// What a patient buyer pays (the scanner's recommended entry).
+    /// What buying one costs: the median sale (`sale_price`).
     pub buy: Option<f64>,
-    /// What a patient seller receives (the scanner's recommended exit).
+    /// What selling one brings.
     pub sell: Option<f64>,
-    /// True when the numbers come from live WFM statistics fetched within the scanner's
-    /// freshness window, false when they come from the relics.run daily backfill.
+    /// True when Warframe.Market's statistics were fetched within the scanner's freshness window,
+    /// false when the price rests on the daily files.
     pub live: bool,
 }
 
-/// Picks the same source the arbitrage scanner would without fetching: live WFM statistics when
-/// a scan or Analysis fetched them recently, otherwise the 30-day relics.run history. Used by the
-/// Ducats board, which has to price every prime part at once and so cannot afford a WFM call each.
+/// Prices one item for the Ducats board, which has to price every prime part at once and so
+/// cannot afford a WFM call each.
 pub(crate) fn cached_item_prices(
     connection: &Connection,
+    prices: &mut crate::sale_price::SalePrices<'_>,
     item_key: &str,
 ) -> Result<Option<CachedItemPrices>> {
-    let live_is_fresh =
-        statistics_cache_is_usable(connection, item_key, "base", AnalyticsDomainKey::ThirtyDays)?
-            && latest_statistics_fetch_timestamp(connection, item_key, "base")?
-                .map(|ts| (now_utc() - ts) < TimeDuration::hours(SCANNER_STATS_FRESHNESS_HOURS))
-                .unwrap_or(false);
-    if live_is_fresh {
-        if let Some(model) = build_statistics_price_model(connection, item_key, "base")? {
-            return Ok(Some(CachedItemPrices {
-                buy: model.recommended_entry_price,
-                sell: model.recommended_exit_price,
-                live: true,
-            }));
-        }
-    }
-    Ok(history_only_price_model(connection, item_key)?.map(|model| CachedItemPrices {
-        buy: model.recommended_entry_price,
-        sell: model.recommended_exit_price,
-        live: false,
-    }))
+    let Some(sale) = prices.get(item_key, "base") else {
+        return Ok(None);
+    };
+    let live = latest_statistics_fetch_timestamp(connection, item_key, "base")?
+        .map(|ts| (now_utc() - ts) < TimeDuration::hours(SCANNER_STATS_FRESHNESS_HOURS))
+        .unwrap_or(false);
+    Ok(Some(CachedItemPrices { buy: Some(sale.median), sell: Some(sale.sell), live }))
 }
 
 /// Populates the Set Completion Planner from the durable 30-day price-history backfill
@@ -2637,6 +2633,7 @@ pub(crate) fn build_set_completion_from_history(
     let observatory_connection = open_market_observatory_database(app)?;
     let scanned_sets = load_scanner_sets_from_map(app, &catalog_connection)?;
 
+    let mut prices = crate::sale_price::SalePrices::new(&observatory_connection);
     let mut results = Vec::with_capacity(scanned_sets.len());
     for (set_root, components) in &scanned_sets {
         let set_model = history_only_price_model(&observatory_connection, &set_root.item_key)?;
@@ -2648,12 +2645,14 @@ pub(crate) fn build_set_completion_from_history(
             };
             component_models.push(model);
         }
-        results.push(build_arbitrage_set_entry(
+        let mut entry = build_arbitrage_set_entry(
             set_root,
             set_model.as_ref(),
             components,
             &component_models,
-        ));
+        );
+        reprice_set_entry(&mut entry, &mut prices);
+        results.push(entry);
     }
     Ok(results)
 }
@@ -2822,20 +2821,6 @@ fn score_stats_liquidity(rows: &[InternalStatsRow]) -> (f64, String) {
     .to_string();
 
     (liquidity_score, sale_state)
-}
-
-/// Zone-model recommended exit for an item variant, cache-only. Exposed for the trades module so
-/// holding valuations (Portfolio unrealized P&L, sell/stale-hold detectors) can anchor on the
-/// 30-day zone model instead of the single latest stats bucket.
-pub(crate) fn zone_recommended_exit_price(
-    connection: &Connection,
-    item_key: &str,
-    variant_key: &str,
-) -> Option<f64> {
-    build_statistics_price_model(connection, item_key, variant_key)
-        .ok()
-        .flatten()
-        .and_then(|model| model.recommended_exit_price)
 }
 
 fn build_statistics_price_model(
@@ -7630,21 +7615,20 @@ pub struct SetCompletionOwnedItemValue {
     pub recommended_exit_price: Option<i64>,
 }
 
-/// Cache-only recommended *exit* (realistic sell) prices for a set of catalog item ids. Used by
-/// the opportunities engine's reprice detector to judge whether an active listing is overpriced.
-pub(crate) fn recommended_exit_prices_for_items(
+/// What a set of items really sells for, by (item key, variant). Cache-only. Used by the
+/// opportunities engine for listings and holdings.
+pub(crate) fn sale_prices_for_items(
     app: &tauri::AppHandle,
-    item_keys: &[String],
-) -> Result<HashMap<String, i64>> {
+    items: &[(String, String)],
+) -> Result<HashMap<(String, String), crate::sale_price::SalePrice>> {
     let observatory = open_market_observatory_database(app)?;
-    let mut memo: HashMap<String, Option<f64>> = HashMap::new();
-    let mut out = HashMap::new();
-    for item_key in item_keys {
-        if let Some(price) = cached_recommended_exit_price(&observatory, &mut memo, item_key) {
-            out.insert(item_key.clone(), price.round() as i64);
-        }
-    }
-    Ok(out)
+    let mut prices = crate::sale_price::SalePrices::new(&observatory);
+    Ok(items
+        .iter()
+        .filter_map(|(key, variant)| {
+            prices.get(key, variant).map(|price| ((key.clone(), variant.clone()), price))
+        })
+        .collect())
 }
 
 pub fn compute_set_completion_owned_item_prices(
@@ -7652,14 +7636,14 @@ pub fn compute_set_completion_owned_item_prices(
 ) -> Result<Vec<SetCompletionOwnedItemValue>> {
     let observatory = open_market_observatory_database(app)?;
     let owned = load_set_completion_owned_items(&observatory)?;
-    let mut exit_cache: HashMap<String, Option<f64>> = HashMap::new();
+    let mut prices = crate::sale_price::SalePrices::new(&observatory);
     let mut values = Vec::with_capacity(owned.len());
     for item in &owned {
         let price = item
             .item_key
             .as_deref()
-            .and_then(|key| cached_recommended_exit_price(&observatory, &mut exit_cache, key))
-            .map(|price| price.round() as i64);
+            .and_then(|key| prices.get(key, "base"))
+            .map(|price| price.sell.round() as i64);
         values.push(SetCompletionOwnedItemValue {
             slug: item.slug.clone(),
             item_key: item.item_key.clone(),
@@ -7682,35 +7666,16 @@ pub fn scan_recommended_exit_prices(
     for (item_key, slug) in items {
         let _ =
             ensure_statistics_cached_for_scan(&observatory, item_key, slug, "base", || false);
-        let price = build_statistics_price_model(&observatory, item_key, "base")
-            .ok()
-            .flatten()
-            .and_then(|model| model.recommended_exit_price)
-            .map(|value| value.round() as i64);
-        prices.push(price);
+    }
+    let mut sales = crate::sale_price::SalePrices::new(&observatory);
+    for (item_key, _) in items {
+        prices.push(sales.get(item_key, "base").map(|price| price.sell.round() as i64));
     }
     Ok(prices)
 }
 
-/// Cache-only recommended exit price for an item (no network), memoized per call.
-fn cached_recommended_exit_price(
-    observatory: &Connection,
-    cache: &mut HashMap<String, Option<f64>>,
-    item_key: &str,
-) -> Option<f64> {
-    if let Some(value) = cache.get(item_key) {
-        return *value;
-    }
-    let value = build_statistics_price_model(observatory, item_key, "base")
-        .ok()
-        .flatten()
-        .and_then(|model| model.recommended_exit_price);
-    cache.insert(item_key.to_string(), value);
-    value
-}
-
 /// Values the owned prime-part inventory (from the most recent Set Completion scan) at
-/// recommended exit prices, using cached statistics only. When a complete set is owned it is
+/// what they really sell for, using stored sales only. When a complete set is owned it is
 /// valued at the higher of the full-set exit price vs. the sum of its parts (the arbitrage
 /// comparison); leftover loose parts are valued individually. Items with no cached price are
 /// skipped from the total and reported via `unpriced_count`.
@@ -7730,7 +7695,8 @@ pub fn compute_set_completion_inventory_value(
 
     let last_scan_at = owned.iter().map(|item| item.updated_at.clone()).max();
 
-    let mut exit_cache: HashMap<String, Option<f64>> = HashMap::new();
+    let mut sales = crate::sale_price::SalePrices::new(&observatory);
+    let mut sell_price = |item_key: &str| sales.get(item_key, "base").map(|price| price.sell);
 
     // Distinct-item priced/unpriced counts (honesty note for the UI).
     let mut priced_count = 0_i64;
@@ -7739,9 +7705,7 @@ pub fn compute_set_completion_inventory_value(
         let priced = item
             .item_key
             .as_deref()
-            .map(|key| {
-                cached_recommended_exit_price(&observatory, &mut exit_cache, key).is_some()
-            })
+            .map(|key| sell_price(key).is_some())
             .unwrap_or(false);
         if priced {
             priced_count += 1;
@@ -7788,14 +7752,10 @@ pub fn compute_set_completion_inventory_value(
                     continue;
                 }
 
-                let set_exit =
-                    cached_recommended_exit_price(&observatory, &mut exit_cache, set_item_key);
+                let set_exit = sell_price(set_item_key);
                 let parts_exit: Option<f64> = comp
                     .iter()
-                    .map(|(key, req)| {
-                        cached_recommended_exit_price(&observatory, &mut exit_cache, key)
-                            .map(|price| price * *req as f64)
-                    })
+                    .map(|(key, req)| sell_price(key).map(|price| price * *req as f64))
                     .sum();
                 let per_set = match (set_exit, parts_exit) {
                     (Some(set), Some(parts)) => Some(set.max(parts)),
@@ -7821,8 +7781,7 @@ pub fn compute_set_completion_inventory_value(
         if *qty <= 0 {
             continue;
         }
-        if let Some(price) = cached_recommended_exit_price(&observatory, &mut exit_cache, item_key)
-        {
+        if let Some(price) = sell_price(item_key) {
             total += price * *qty as f64;
         }
     }
@@ -8325,13 +8284,25 @@ fn load_arbitrage_scanner_cache(
         .transpose()
 }
 
-/// Latest cached arbitrage scan (no network). Used by the opportunities engine as its price book:
-/// per-set exit prices and per-component entry prices + liquidity all come from here.
+/// Latest cached arbitrage scan (no network), as scanned: which parts make which set.
 pub(crate) fn load_latest_arbitrage_scanner(
     app: &tauri::AppHandle,
 ) -> Result<Option<ArbitrageScannerResponse>> {
     let connection = open_market_observatory_database(app)?;
     load_arbitrage_scanner_cache(&connection)
+}
+
+/// The latest scan at today's prices. The opportunities engine's price book: the sets, liquidity
+/// and confidence are the scan's, every price comes from the newest stored sales.
+pub(crate) fn load_repriced_arbitrage_scanner(
+    app: &tauri::AppHandle,
+) -> Result<Option<ArbitrageScannerResponse>> {
+    let connection = open_market_observatory_database(app)?;
+    let mut scan = load_arbitrage_scanner_cache(&connection)?;
+    if let Some(scan) = &mut scan {
+        reprice_scan(&connection, scan);
+    }
+    Ok(scan)
 }
 
 /// The user's owned prime-part inventory (quantities), from the Set Completion Planner store.
@@ -8646,6 +8617,8 @@ pub(crate) fn refresh_price_history_and_book(app: &tauri::AppHandle) {
                         hourly.newest_day.as_deref().unwrap_or("-")
                     ),
                 );
+                // Every sell price comes from stored sales, so new days move the board.
+                crate::opportunities::signal_stale(app);
             }
         }
         Err(error) => log_feature_event_best_effort(
@@ -9216,14 +9189,7 @@ fn build_arbitrage_set_entry(
             None
         };
     let recommended_set_exit_price = set_model.and_then(|entry| entry.recommended_exit_price);
-    let gross_margin = match (recommended_set_exit_price, basket_entry_cost) {
-        (Some(exit), Some(entry)) => Some(round_platinum(exit - entry)),
-        _ => None,
-    };
-    let roi_pct = match (gross_margin, basket_entry_cost) {
-        (Some(margin), Some(entry)) if entry > 0.0 => Some(((margin / entry) * 100.0).round()),
-        _ => None,
-    };
+    let (gross_margin, roi_pct) = set_margin(recommended_set_exit_price, basket_entry_cost);
     let liquidity_score = set_model.map(|entry| entry.liquidity_score).unwrap_or(20.0);
     let sale_state = set_model
         .map(|entry| entry.sale_state.clone())
@@ -9253,6 +9219,9 @@ fn build_arbitrage_set_entry(
         set_exit_low: set_model.and_then(|entry| entry.exit_low),
         set_exit_high: set_model.and_then(|entry| entry.exit_high),
         recommended_set_exit_price,
+        median_sale_price: None,
+        sold_week: None,
+        priced_at: None,
         gross_margin,
         roi_pct,
         liquidity_score,
@@ -9262,6 +9231,146 @@ fn build_arbitrage_set_entry(
         note,
         components,
     }
+}
+
+/// Replaces a set's scanned prices with what it and its parts really sell for (`sale_price`), and
+/// everything worked out from them. The scan keeps what only it knows: liquidity, sale state,
+/// confidence and the entry zone, which stays the target to buy at.
+fn reprice_set_entry(
+    entry: &mut ArbitrageScannerSetEntry,
+    prices: &mut crate::sale_price::SalePrices<'_>,
+) {
+    let mut basket = Some(0.0);
+    let mut priced_component_count = 0;
+    let mut oldest: Option<OffsetDateTime> = None;
+    let mut seen = |through: OffsetDateTime| {
+        oldest = Some(oldest.map_or(through, |known| known.min(through)));
+    };
+    for component in &mut entry.components {
+        let sale = component.item_key.as_deref().and_then(|key| prices.get(key, "base"));
+        component.recommended_entry_price = sale.map(|sale| sale.median);
+        match sale {
+            Some(sale) => {
+                seen(sale.through);
+                priced_component_count += 1;
+                basket = basket.map(|cost| cost + sale.median * component.quantity_in_set as f64);
+            }
+            None => basket = None,
+        }
+    }
+    let sale = prices.get(&entry.set_item_key, "base");
+    if let Some(sale) = sale {
+        seen(sale.through);
+    }
+
+    entry.basket_entry_cost = basket.filter(|_| !entry.components.is_empty());
+    entry.recommended_set_exit_price = sale.map(|sale| sale.sell);
+    entry.set_exit_low = sale.map(|sale| sale.low);
+    entry.set_exit_high = sale.map(|sale| sale.high);
+    entry.median_sale_price = sale.map(|sale| sale.median);
+    entry.sold_week = sale.map(|sale| sale.sold_week);
+    entry.priced_at = oldest.and_then(|moment| format_timestamp(moment).ok());
+    (entry.gross_margin, entry.roi_pct) =
+        set_margin(entry.recommended_set_exit_price, entry.basket_entry_cost);
+    entry.arbitrage_score = build_arbitrage_score(
+        entry.gross_margin,
+        entry.roi_pct,
+        entry.liquidity_score,
+        &entry.components,
+        &entry.confidence_summary,
+    );
+    entry.note = build_arbitrage_note(
+        priced_component_count,
+        entry.components.len(),
+        0,
+        &entry.sale_state,
+        &entry.confidence_summary,
+    );
+}
+
+/// The same for a relic: each drop's sell price, then the value of a run at every refinement.
+fn reprice_relic_entry(entry: &mut RelicRoiEntry, prices: &mut crate::sale_price::SalePrices<'_>) {
+    for drop in &mut entry.drops {
+        let sale = drop.item_key.as_deref().and_then(|key| prices.get(key, "base"));
+        drop.recommended_exit_price = sale.map(|sale| sale.sell);
+        drop.recommended_exit_low = sale.map(|sale| sale.low);
+        drop.recommended_exit_high = sale.map(|sale| sale.high);
+    }
+    entry.refinements = relic_refinement_summaries(&entry.drops);
+    if let Some((confidence, note)) = intact_summary(entry)
+        .map(|summary| (summary.confidence_summary.clone(), summary.note.clone()))
+    {
+        entry.confidence_summary = confidence;
+        entry.note = note;
+    }
+}
+
+/// A saved scan at today's prices. The stored payload keeps the scan's own figures, because the
+/// underpriced-listings radar compares listings with the entry zone, not with the median sale.
+fn reprice_scan(connection: &Connection, response: &mut ArbitrageScannerResponse) {
+    let mut prices = crate::sale_price::SalePrices::new(connection);
+    for entry in &mut response.results {
+        reprice_set_entry(entry, &mut prices);
+    }
+    for entry in &mut response.relic_roi_results {
+        reprice_relic_entry(entry, &mut prices);
+    }
+    sort_set_entries(&mut response.results);
+    sort_relic_entries(&mut response.relic_roi_results);
+    response.opportunity_count = profitable_set_count(&response.results);
+    response.relic_opportunity_count = valuable_relic_count(&response.relic_roi_results);
+}
+
+fn set_margin(exit: Option<f64>, cost: Option<f64>) -> (Option<f64>, Option<f64>) {
+    let margin = exit.zip(cost).map(|(exit, cost)| round_platinum(exit - cost));
+    let roi = margin
+        .zip(cost)
+        .filter(|(_, cost)| *cost > 0.0)
+        .map(|(margin, cost)| ((margin / cost) * 100.0).round());
+    (margin, roi)
+}
+
+fn sort_set_entries(entries: &mut [ArbitrageScannerSetEntry]) {
+    entries.sort_by(|left, right| {
+        right
+            .arbitrage_score
+            .total_cmp(&left.arbitrage_score)
+            .then_with(|| {
+                right
+                    .gross_margin
+                    .unwrap_or_default()
+                    .total_cmp(&left.gross_margin.unwrap_or_default())
+            })
+            .then_with(|| left.name.cmp(&right.name))
+    });
+}
+
+fn intact_summary(entry: &RelicRoiEntry) -> Option<&RelicRoiRefinementSummary> {
+    entry
+        .refinements
+        .iter()
+        .find(|summary| summary.refinement_key == RELIC_REFINEMENT_INTACT)
+}
+
+fn sort_relic_entries(entries: &mut [RelicRoiEntry]) {
+    let score =
+        |entry: &RelicRoiEntry| intact_summary(entry).map(|summary| summary.relic_roi_score).unwrap_or_default();
+    entries.sort_by(|left, right| {
+        score(right).total_cmp(&score(left)).then_with(|| left.name.cmp(&right.name))
+    });
+}
+
+fn profitable_set_count(entries: &[ArbitrageScannerSetEntry]) -> usize {
+    entries.iter().filter(|entry| entry.gross_margin.unwrap_or_default() > 0.0).count()
+}
+
+fn valuable_relic_count(entries: &[RelicRoiEntry]) -> usize {
+    entries
+        .iter()
+        .filter(|entry| {
+            intact_summary(entry).and_then(|summary| summary.run_value).unwrap_or_default() > 0.0
+        })
+        .count()
 }
 
 fn get_or_build_scanner_price_model<C>(
@@ -9549,49 +9658,10 @@ fn build_relic_roi_note(
     parts.join(" · ")
 }
 
-fn build_relic_roi_entry<F>(
-    catalog_connection: &Connection,
-    relic_root: &RelicRootCatalogRecord,
-    slug_to_item_key: &HashMap<String, String>,
-    mut fetch_price_model: F,
-) -> Result<Option<RelicRoiEntry>>
-where
-    F: FnMut(&str, &str, &str) -> Result<Option<ScannerPriceModel>>,
-{
-    let mut drops =
-        load_relic_reward_profiles(catalog_connection, &relic_root.item_key, slug_to_item_key)?;
-    if drops.is_empty() {
-        return Ok(None);
-    }
-
-    let mut entry_confidence_refs = Vec::new();
-    for drop in &mut drops {
-        let reward_model = match drop.item_key.clone() {
-            Some(reward_item_key) => {
-                fetch_price_model(&reward_item_key, &drop.slug, &drop.name)?
-            }
-            None => None,
-        };
-        drop.recommended_exit_low = reward_model.as_ref().and_then(|entry| entry.exit_low);
-        drop.recommended_exit_high = reward_model.as_ref().and_then(|entry| entry.exit_high);
-        drop.recommended_exit_price = reward_model
-            .as_ref()
-            .and_then(|entry| entry.recommended_exit_price);
-        drop.current_stats_price = reward_model
-            .as_ref()
-            .and_then(|entry| entry.current_stats_price);
-        drop.liquidity_score = reward_model
-            .as_ref()
-            .map(|entry| entry.liquidity_score)
-            .unwrap_or(20.0);
-        drop.confidence_summary = reward_model
-            .as_ref()
-            .map(|entry| entry.confidence_summary.clone())
-            .unwrap_or_else(|| build_confidence_summary("low", vec!["Missing stats".to_string()]));
-        entry_confidence_refs.push(drop.confidence_summary.clone());
-    }
-
-    let confidence_refs = entry_confidence_refs.iter().collect::<Vec<_>>();
+/// What a run is worth at each refinement, from the drops' sell prices and chances.
+fn relic_refinement_summaries(drops: &[RelicRoiDropEntry]) -> Vec<RelicRoiRefinementSummary> {
+    let confidence_refs =
+        drops.iter().map(|drop| &drop.confidence_summary).collect::<Vec<_>>();
     let mut refinement_summaries = Vec::new();
 
     for refinement_key in all_relic_refinement_keys() {
@@ -9601,7 +9671,7 @@ where
         let mut weighted_liquidity_denominator = 0.0;
         let mut extra_reasons = Vec::new();
 
-        for drop in &drops {
+        for drop in drops {
             let Some(chance) = chance_for_refinement(&drop.chance_profile, refinement_key) else {
                 continue;
             };
@@ -9657,7 +9727,50 @@ where
             note,
         });
     }
+    refinement_summaries
+}
 
+fn build_relic_roi_entry<F>(
+    catalog_connection: &Connection,
+    relic_root: &RelicRootCatalogRecord,
+    slug_to_item_key: &HashMap<String, String>,
+    mut fetch_price_model: F,
+) -> Result<Option<RelicRoiEntry>>
+where
+    F: FnMut(&str, &str, &str) -> Result<Option<ScannerPriceModel>>,
+{
+    let mut drops =
+        load_relic_reward_profiles(catalog_connection, &relic_root.item_key, slug_to_item_key)?;
+    if drops.is_empty() {
+        return Ok(None);
+    }
+
+    for drop in &mut drops {
+        let reward_model = match drop.item_key.clone() {
+            Some(reward_item_key) => {
+                fetch_price_model(&reward_item_key, &drop.slug, &drop.name)?
+            }
+            None => None,
+        };
+        drop.recommended_exit_low = reward_model.as_ref().and_then(|entry| entry.exit_low);
+        drop.recommended_exit_high = reward_model.as_ref().and_then(|entry| entry.exit_high);
+        drop.recommended_exit_price = reward_model
+            .as_ref()
+            .and_then(|entry| entry.recommended_exit_price);
+        drop.current_stats_price = reward_model
+            .as_ref()
+            .and_then(|entry| entry.current_stats_price);
+        drop.liquidity_score = reward_model
+            .as_ref()
+            .map(|entry| entry.liquidity_score)
+            .unwrap_or(20.0);
+        drop.confidence_summary = reward_model
+            .as_ref()
+            .map(|entry| entry.confidence_summary.clone())
+            .unwrap_or_else(|| build_confidence_summary("low", vec!["Missing stats".to_string()]));
+    }
+
+    let refinement_summaries = relic_refinement_summaries(&drops);
     let default_confidence = refinement_summaries
         .iter()
         .find(|entry| entry.refinement_key == RELIC_REFINEMENT_INTACT)
@@ -10103,56 +10216,15 @@ fn build_arbitrage_scanner_inner(
                     reason: "The item catalog has no relic reward tables. Restart WarStonks to rebuild it, then scan again.".to_string(),
                 });
             }
-            relic_entries.sort_by(|left, right| {
-                let right_score = right
-                    .refinements
-                    .iter()
-                    .find(|entry| entry.refinement_key == RELIC_REFINEMENT_INTACT)
-                    .map(|entry| entry.relic_roi_score)
-                    .unwrap_or_default();
-                let left_score = left
-                    .refinements
-                    .iter()
-                    .find(|entry| entry.refinement_key == RELIC_REFINEMENT_INTACT)
-                    .map(|entry| entry.relic_roi_score)
-                    .unwrap_or_default();
-                right_score
-                    .total_cmp(&left_score)
-                    .then_with(|| left.name.cmp(&right.name))
-            });
+            sort_relic_entries(&mut relic_entries);
             relic_entries
         }
     };
 
-    results.sort_by(|left, right| {
-        right
-            .arbitrage_score
-            .total_cmp(&left.arbitrage_score)
-            .then_with(|| {
-                right
-                    .gross_margin
-                    .unwrap_or_default()
-                    .total_cmp(&left.gross_margin.unwrap_or_default())
-            })
-            .then_with(|| left.name.cmp(&right.name))
-    });
+    sort_set_entries(&mut results);
 
-    let opportunity_count = results
-        .iter()
-        .filter(|entry| entry.gross_margin.unwrap_or_default() > 0.0)
-        .count();
-    let relic_opportunity_count = relic_roi_results
-        .iter()
-        .filter(|entry| {
-            entry
-                .refinements
-                .iter()
-                .find(|summary| summary.refinement_key == RELIC_REFINEMENT_INTACT)
-                .and_then(|summary| summary.run_value)
-                .unwrap_or_default()
-                > 0.0
-        })
-        .count();
+    let opportunity_count = profitable_set_count(&results);
+    let relic_opportunity_count = valuable_relic_count(&relic_roi_results);
 
     let computed_at = format_timestamp(now_utc())?;
     let skipped_summary_text = if skipped_entries.is_empty() {
@@ -12140,7 +12212,9 @@ pub async fn get_arbitrage_scanner(
 ) -> Result<ArbitrageScannerResponse, String> {
     let app_for_work = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        build_arbitrage_scanner_inner(app_for_work, |_| {}).map(|outcome| outcome.response)
+        let mut response = build_arbitrage_scanner_inner(app_for_work.clone(), |_| {})?.response;
+        reprice_scan(&open_market_observatory_database(&app_for_work)?, &mut response);
+        Ok(response)
     })
     .await
     .map_err(|error| {
@@ -12171,7 +12245,11 @@ pub async fn get_arbitrage_scanner_state(
     let app_for_work = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let connection = open_market_observatory_database(&app_for_work)?;
-        load_arbitrage_scanner_state(&connection)
+        let mut state = load_arbitrage_scanner_state(&connection)?;
+        if let Some(scan) = &mut state.latest_scan {
+            reprice_scan(&connection, scan);
+        }
+        Ok(state)
     })
     .await
     .map_err(|error| {
@@ -12859,6 +12937,10 @@ pub async fn start_arbitrage_scanner(app: tauri::AppHandle) -> Result<bool, Stri
                 let _ = persist_arbitrage_scanner_cache(&progress_connection, &response);
                 // Feed the fresh recommended prices into the underpriced-listings radar.
                 update_recommended_prices_from_scan(&worker_app, &response);
+                // Saved as scanned; from here on it is only counted for the status line, which has
+                // to agree with the page.
+                let mut response = response;
+                reprice_scan(&progress_connection, &mut response);
                 // Fresh prices → the opportunity board's price book moved; recompute it.
                 crate::opportunities::signal_stale(&worker_app);
                 let progress = ArbitrageScannerProgress {
@@ -14633,6 +14715,113 @@ mod tests {
         assert_eq!(entry.gross_margin, Some(12.0));
         assert_eq!(entry.components[0].quantity_in_set, 2);
         assert!(entry.note.contains("Set sale state: Fast mover"));
+    }
+
+    /// The scan promised 42p for a set costing 30p; its sales since say otherwise.
+    #[test]
+    fn a_scanned_set_and_relic_are_shown_at_what_they_sell_for() {
+        let connection = Connection::open_in_memory().expect("in-memory connection");
+        crate::stats_history::ensure_schema(&connection).unwrap();
+        crate::hourly_history::ensure_schema(&connection).unwrap();
+        crate::price_history::ensure_schema(&connection).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE statistics_cache (item_key TEXT, variant_key TEXT, domain_key TEXT, bucket_at TEXT, source_kind TEXT, volume REAL, median REAL, wa_price REAL, avg_price REAL, fetched_at TEXT);",
+            )
+            .unwrap();
+        let yesterday = (super::now_utc().unix_timestamp() / 86_400 - 1) * 86_400;
+        for (key, price) in [("set", 40.0), ("part", 14.0)] {
+            connection
+                .execute(
+                    "INSERT INTO stats_history (item_key, variant_key, source_kind, bucket_hours, bucket_at, volume, median, origin, fetched_at)
+                     VALUES (?1, 'base', 'closed', 24, ?2, 20, ?3, 'wsh', 1)",
+                    rusqlite::params![key, yesterday, price],
+                )
+                .unwrap();
+        }
+        let confidence = super::build_confidence_summary("high", Vec::new());
+        let mut entry = super::ArbitrageScannerSetEntry {
+            set_item_key: "set".to_string(),
+            slug: "example_set".to_string(),
+            name: "Example Set".to_string(),
+            image_path: None,
+            component_count: 1,
+            basket_entry_cost: Some(20.0),
+            set_exit_low: Some(70.0),
+            set_exit_high: Some(80.0),
+            recommended_set_exit_price: Some(73.0),
+            median_sale_price: None,
+            sold_week: None,
+            priced_at: None,
+            gross_margin: Some(53.0),
+            roi_pct: Some(265.0),
+            liquidity_score: 80.0,
+            arbitrage_score: 90.0,
+            sale_state: "Fast mover".to_string(),
+            confidence_summary: confidence.clone(),
+            note: String::new(),
+            components: vec![super::ArbitrageScannerComponentEntry {
+                item_key: Some("part".to_string()),
+                slug: "example_part".to_string(),
+                name: "Example Part".to_string(),
+                image_path: None,
+                quantity_in_set: 2,
+                recommended_entry_low: Some(9.0),
+                recommended_entry_high: Some(11.0),
+                recommended_entry_price: Some(10.0),
+                current_stats_price: Some(10.0),
+                entry_at_or_below_price: true,
+                liquidity_score: 70.0,
+                confidence_summary: confidence.clone(),
+            }],
+        };
+        let mut prices = crate::sale_price::SalePrices::new(&connection);
+        super::reprice_set_entry(&mut entry, &mut prices);
+        assert_eq!(entry.recommended_set_exit_price, Some(40.0));
+        assert_eq!(entry.basket_entry_cost, Some(28.0));
+        assert_eq!((entry.gross_margin, entry.roi_pct), (Some(12.0), Some(43.0)));
+        assert_eq!((entry.median_sale_price, entry.sold_week), (Some(40.0), Some(20)));
+        assert_eq!(entry.components[0].recommended_entry_low, Some(9.0), "the zone stays the target");
+        assert!(entry.priced_at.is_some());
+        let priced_score = entry.arbitrage_score;
+
+        // A part nobody sold in a month leaves the cost unknown, never too low.
+        entry.components[0].item_key = Some("unsold".to_string());
+        super::reprice_set_entry(&mut entry, &mut prices);
+        assert_eq!((entry.basket_entry_cost, entry.gross_margin), (None, None));
+        assert!(entry.arbitrage_score < priced_score);
+
+        let mut relic = super::RelicRoiEntry {
+            relic_item_id: "relic".to_string(),
+            slug: "relic".to_string(),
+            name: "Relic".to_string(),
+            image_path: None,
+            is_unvaulted: true,
+            drop_count: 1,
+            confidence_summary: confidence.clone(),
+            note: String::new(),
+            refinements: Vec::new(),
+            drops: vec![super::RelicRoiDropEntry {
+                item_key: Some("part".to_string()),
+                slug: "example_part".to_string(),
+                name: "Example Part".to_string(),
+                image_path: None,
+                rarity: None,
+                chance_profile: RelicRefinementChanceProfile {
+                    intact: Some(50.0),
+                    ..Default::default()
+                },
+                recommended_exit_low: None,
+                recommended_exit_high: None,
+                recommended_exit_price: Some(30.0),
+                current_stats_price: None,
+                liquidity_score: 70.0,
+                confidence_summary: confidence,
+            }],
+        };
+        super::reprice_relic_entry(&mut relic, &mut prices);
+        assert_eq!(relic.drops[0].recommended_exit_price, Some(14.0));
+        assert_eq!(super::intact_summary(&relic).and_then(|summary| summary.run_value), Some(7.0));
     }
 
     #[test]

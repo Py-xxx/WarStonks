@@ -1424,6 +1424,11 @@ export interface ArbitrageScannerSetEntry {
   setExitLow: number | null;
   setExitHigh: number | null;
   recommendedSetExitPrice: number | null;
+  /** The set's median sale over the last 7 days, and how many sold in them. */
+  medianSalePrice?: number | null;
+  soldWeek?: number | null;
+  /** How recent the sales behind these prices are; newer than the scan when stored sales are. */
+  pricedAt?: string | null;
   grossMargin: number | null;
   roiPct: number | null;
   liquidityScore: number;

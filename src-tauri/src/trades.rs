@@ -7524,18 +7524,16 @@ fn classify_portfolio_category(
 
 fn latest_local_market_estimate(
     connection: &Connection,
+    prices: &mut crate::sale_price::SalePrices<'_>,
     item_key: &str,
     rank: Option<i64>,
 ) -> Result<Option<i64>> {
     let variant_key = build_trade_variant_key(rank);
 
-    // Prefer the 30-day zone model's recommended exit — anchored on weighted history, so one
-    // spiky latest bucket can't swing every holding's valuation. The single-bucket reference
-    // chain below stays as the fallback for items with too little history for a zone model.
-    if let Some(value) =
-        crate::market_observatory::zone_recommended_exit_price(connection, item_key, &variant_key)
-    {
-        return Ok(Some(round_money(value)));
+    // What it really sells for, the same figure as everywhere else. The single-bucket reference
+    // chain below stays as the fallback for items nothing sold of in 30 days.
+    if let Some(price) = prices.get(item_key, &variant_key) {
+        return Ok(Some(round_money(price.sell)));
     }
 
     for (domain_key, source_kind) in [
@@ -7612,6 +7610,8 @@ fn build_portfolio_pnl_summary_inner(
 
     let metadata_by_slug = load_portfolio_catalog_meta_map(app, &records)?;
     let market_connection = open_market_observatory_database(app).ok();
+    let mut sale_prices =
+        market_connection.as_ref().map(crate::sale_price::SalePrices::new);
 
     let mut realized_profit = 0_i64;
     let mut turnover_bought = 0_i64;
@@ -7697,9 +7697,11 @@ fn build_portfolio_pnl_summary_inner(
                             .or_insert_with(|| {
                                 market_connection
                                     .as_ref()
-                                    .and_then(|connection| {
+                                    .zip(sale_prices.as_mut())
+                                    .and_then(|(connection, prices)| {
                                         latest_local_market_estimate(
                                             connection,
+                                            prices,
                                             &item_key,
                                             record.rank,
                                         )

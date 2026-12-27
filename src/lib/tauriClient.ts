@@ -1556,8 +1556,12 @@ export interface Opportunity {
   /** Upfront plat needed to act (0 for sell/reprice/farm). Drives the budget filter. */
   cost: number;
   valueBasis: 'profit' | 'liquidation' | 'savings' | 'unlock' | string;
-  /** When the prices were last computed (scan time) — for the freshness indicator. */
+  /** How recent the sales behind the prices are — for the freshness indicator. */
   pricedAt: string | null;
+  /** 7-day median sale of the one item this play sells, and how many sold in those days. Missing
+   *  on live snipes, on plays that sell several parts, and on plays pinned before 3.1.1. */
+  medianSale?: number | null;
+  soldWeek?: number | null;
   confidence: number;
   confidenceLabel: string;
   urgency: 'persistent' | 'expiring' | 'timed' | string;

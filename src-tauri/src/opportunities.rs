@@ -44,8 +44,12 @@ pub struct Opportunity {
     pub cost: i64,
     /// `profit` (complete & sell), `liquidation` (sell parts you hold).
     pub value_basis: String,
-    /// When the underlying prices were last computed (the scan time) — for a freshness indicator.
+    /// How recent the sales behind the prices are — for a freshness indicator.
     pub priced_at: Option<String>,
+    /// The 7-day median sale of the one item this play sells, and how many sold in those days, so
+    /// the promise can be checked at a glance. Empty when a play sells several different parts.
+    pub median_sale: Option<i64>,
+    pub sold_week: Option<i64>,
     /// 0..1 — how much to trust the numbers (data freshness / liquidity / price completeness).
     pub confidence: f64,
     pub confidence_label: String,
@@ -215,6 +219,8 @@ pub fn evaluate_reprice(
         cost: 0,
         value_basis: "unlock".into(),
         priced_at: None,
+        median_sale: None,
+        sold_week: None,
         confidence,
         confidence_label: confidence_label(confidence).into(),
         urgency: "persistent".into(),
@@ -297,6 +303,8 @@ pub fn evaluate_set_flip(flip: &FlipInput, config: &EvalConfig) -> Option<Opport
         cost: round_plat(cost),
         value_basis: "profit".into(),
         priced_at: None,
+        median_sale: None,
+        sold_week: None,
         confidence,
         confidence_label: confidence_label(confidence).into(),
         urgency: "persistent".into(),
@@ -380,6 +388,8 @@ pub fn evaluate_holding(holding: &HoldingInput, config: &EvalConfig) -> Option<O
         cost: 0,
         value_basis: "profit".into(),
         priced_at: None,
+        median_sale: None,
+        sold_week: None,
         confidence,
         confidence_label: confidence_label(confidence).into(),
         urgency: "persistent".into(),
@@ -460,6 +470,8 @@ pub fn evaluate_stale_hold(hold: &StaleHoldInput, config: &EvalConfig) -> Option
         cost: 0,
         value_basis: "liquidation".into(),
         priced_at: None,
+        median_sale: None,
+        sold_week: None,
         confidence,
         confidence_label: confidence_label(confidence).into(),
         urgency: "persistent".into(),
@@ -816,6 +828,8 @@ pub fn evaluate_set(input: &SetEvalInput, config: &EvalConfig) -> Option<Opportu
             cost: round_plat(plan.completion_cost),
             value_basis: "profit".into(),
             priced_at: None,
+            median_sale: None,
+            sold_week: None,
             confidence,
             confidence_label: confidence_label(confidence).into(),
             urgency: "persistent".into(),
@@ -905,6 +919,8 @@ pub fn evaluate_set(input: &SetEvalInput, config: &EvalConfig) -> Option<Opportu
         cost: 0,
         value_basis: "liquidation".into(),
         priced_at: None,
+        median_sale: None,
+        sold_week: None,
         confidence,
         confidence_label: confidence_label(confidence).into(),
         urgency: "persistent".into(),
@@ -952,26 +968,31 @@ pub fn rank_and_diversify(opportunities: Vec<Opportunity>, config: &EvalConfig) 
 // Data gathering — joins the persisted caches into evaluator inputs (no WFM calls).
 // ---------------------------------------------------------------------------------------------
 
-/// Computes the current opportunity board. Reads only from caches; safe to call frequently.
-/// Buy cost for a missing part: the live floor when it sits inside the zone-derived entry band,
-/// otherwise clamped to that band. The floor comes from the single most recent stats bucket, so
-/// one dumped/overpriced listing would otherwise flow straight into the completion math as truth.
-fn clamped_buy_price(
-    live_floor: Option<f64>,
-    entry_low: Option<f64>,
-    entry_high: Option<f64>,
-    recommended_entry: Option<f64>,
-) -> Option<f64> {
-    match (live_floor, entry_low, entry_high) {
-        (Some(live), Some(low), Some(high)) if low <= high => Some(live.clamp(low, high)),
-        (Some(live), _, _) => Some(recommended_entry.unwrap_or(live)),
-        (None, _, _) => recommended_entry,
+/// Stamps a set play with the set's own sales. Selling the parts you hold is about the parts, so
+/// that play only takes the freshness.
+fn stamp_set(
+    opportunity: &mut Opportunity,
+    set: &crate::market_observatory::ArbitrageScannerSetEntry,
+) {
+    opportunity.priced_at = set.priced_at.clone();
+    if opportunity.category != "sellInventory" {
+        opportunity.median_sale = set.median_sale_price.map(round_plat);
+        opportunity.sold_week = set.sold_week;
     }
 }
 
+/// A play sells this one item: show what it really goes for, and how fresh that is.
+fn stamp_sale(opportunity: &mut Opportunity, price: &crate::sale_price::SalePrice) {
+    use time::format_description::well_known::Rfc3339;
+    opportunity.median_sale = Some(round_plat(price.median));
+    opportunity.sold_week = Some(price.sold_week);
+    opportunity.priced_at = price.through.format(&Rfc3339).ok();
+}
+
+/// Computes the current opportunity board. Reads only from caches; safe to call frequently.
 pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Opportunity>> {
-    let Some(scanner) = crate::market_observatory::load_latest_arbitrage_scanner(app)? else {
-        return Ok(Vec::new()); // No priced data yet — nothing to evaluate.
+    let Some(scanner) = crate::market_observatory::load_repriced_arbitrage_scanner(app)? else {
+        return Ok(Vec::new()); // No scan yet — nothing to evaluate.
     };
 
     let owned_qty: HashMap<String, i64> = crate::market_observatory::load_owned_set_components(app)?
@@ -1014,7 +1035,8 @@ pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Oppor
                 set_sell_price: set.recommended_set_exit_price,
                 liquidity: set.liquidity_score,
             };
-            if let Some(opportunity) = evaluate_set_flip(&flip, &config) {
+            if let Some(mut opportunity) = evaluate_set_flip(&flip, &config) {
+                stamp_set(&mut opportunity, set);
                 opportunities.push(opportunity);
             }
             continue;
@@ -1028,16 +1050,9 @@ pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Oppor
                 name: component.name.clone(),
                 quantity_in_set: component.quantity_in_set.max(1),
                 owned_qty: owned_qty.get(&component.slug).copied().unwrap_or(0),
-                // Cost to buy now: the live floor is what you'd actually pay, but it comes from a
-                // single latest bucket and one weird listing can spike it either way. Clamp it to
-                // the zone-derived entry band so a one-bucket outlier can't distort the completion
-                // math; with no zone band, fall back to recommended entry, then the raw floor.
-                buy_price: clamped_buy_price(
-                    component.current_stats_price,
-                    component.recommended_entry_low,
-                    component.recommended_entry_high,
-                    component.recommended_entry_price,
-                ),
+                // The median sale: what buying one really costs. The entry zone below it is what a
+                // patient buyer hopes for, and pricing plays on it promised profit nobody made.
+                buy_price: component.recommended_entry_price,
                 sell_price: owned_exit.get(&component.slug).map(|price| *price as f64),
                 liquidity: component.liquidity_score,
                 farmable_from_relics: farmable.contains(&component.slug),
@@ -1053,7 +1068,8 @@ pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Oppor
             components,
         };
 
-        if let Some(opportunity) = evaluate_set(&eval_input, &config) {
+        if let Some(mut opportunity) = evaluate_set(&eval_input, &config) {
+            stamp_set(&mut opportunity, set);
             opportunities.push(opportunity);
         }
     }
@@ -1077,25 +1093,33 @@ pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Oppor
         .map(|order| order.slug.clone())
         .collect();
 
-    // Reprice: active sell listings sitting well above where the item actually sells. Cached
-    // orders only carry the OLD catalog's item_id, so resolve each listing's slug to the new
-    // catalog's item_key before pricing.
+    // What every listing and holding really sells for, at its own rank: a maxed arcane priced as an
+    // unranked one would always look overpriced. Cached orders only carry the OLD catalog's
+    // item_id, so each is resolved from its slug.
     let slug_to_item_key = crate::item_catalog_v2::load_slug_to_item_key_map(app).unwrap_or_default();
-    let order_item_keys: Vec<String> = cached_orders
+    let holdings = crate::trades::load_portfolio_holdings(app).unwrap_or_default();
+    let price_key = |slug: &str, rank: Option<i64>| {
+        slug_to_item_key
+            .get(slug)
+            .map(|key| (key.clone(), crate::recommended_prices::variant_key_for_rank(rank)))
+    };
+    let wanted: Vec<(String, String)> = cached_orders
         .iter()
-        .filter_map(|o| slug_to_item_key.get(&o.slug).cloned())
+        .filter_map(|order| price_key(&order.slug, order.rank))
+        .chain(holdings.iter().filter_map(|row| price_key(&row.slug, row.rank)))
         .collect();
-    let order_exits =
-        crate::market_observatory::recommended_exit_prices_for_items(app, &order_item_keys)
-            .unwrap_or_default();
+    let sale_prices =
+        crate::market_observatory::sale_prices_for_items(app, &wanted).unwrap_or_default();
+    let sale_price =
+        |slug: &str, rank: Option<i64>| price_key(slug, rank).and_then(|key| sale_prices.get(&key));
+
+    // Reprice: active sell listings sitting well above where the item actually sells.
     for order in &cached_orders {
-        let Some(exit) = slug_to_item_key
-            .get(&order.slug)
-            .and_then(|key| order_exits.get(key).copied())
-        else {
+        let Some(price) = sale_price(&order.slug, order.rank) else {
             continue;
         };
-        if let Some(opportunity) = evaluate_reprice(order, exit, &config) {
+        if let Some(mut opportunity) = evaluate_reprice(order, round_plat(price.sell), &config) {
+            stamp_sale(&mut opportunity, price);
             opportunities.push(opportunity);
         }
     }
@@ -1107,10 +1131,11 @@ pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Oppor
         .flat_map(|opp| opp.actions.iter().filter_map(|a| a.item_slug.clone()))
         .collect();
 
-    for row in crate::trades::load_portfolio_holdings(app).unwrap_or_default() {
+    for row in holdings {
         if covered_slugs.contains(&row.slug) {
             continue;
         }
+        let price = sale_price(&row.slug, row.rank).copied();
         let holding = HoldingInput {
             id: row.id.clone(),
             item_name: row.item_name.clone(),
@@ -1123,7 +1148,10 @@ pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Oppor
         };
         // Appreciated → "good exit" takes precedence; otherwise an old, unlisted, sellable
         // position → "stale hold" nudge.
-        if let Some(opportunity) = evaluate_holding(&holding, &config) {
+        if let Some(mut opportunity) = evaluate_holding(&holding, &config) {
+            if let Some(price) = &price {
+                stamp_sale(&mut opportunity, price);
+            }
             opportunities.push(opportunity);
             continue;
         }
@@ -1138,14 +1166,12 @@ pub fn compute_opportunities(app: &tauri::AppHandle) -> anyhow::Result<Vec<Oppor
             days_held: days_since(&row.last_updated_at),
             is_listed: listed_slugs.contains(&row.slug),
         };
-        if let Some(opportunity) = evaluate_stale_hold(&stale, &config) {
+        if let Some(mut opportunity) = evaluate_stale_hold(&stale, &config) {
+            if let Some(price) = &price {
+                stamp_sale(&mut opportunity, price);
+            }
             opportunities.push(opportunity);
         }
-    }
-
-    // Stamp every play with the price-data freshness (the scan time) for the UI's "priced X ago".
-    for opportunity in &mut opportunities {
-        opportunity.priced_at = Some(scanner.computed_at.clone());
     }
 
     // New items: launch prices fall for weeks, so a play priced on one overstates it. Best-effort:
@@ -1468,21 +1494,6 @@ mod tests {
     }
 
     #[test]
-    fn clamps_spiky_live_floor_to_the_entry_band() {
-        // Floor inside the band → trusted as-is.
-        assert_eq!(clamped_buy_price(Some(12.0), Some(10.0), Some(15.0), Some(11.0)), Some(12.0));
-        // One dumped listing far below the band → clamped up to the band floor.
-        assert_eq!(clamped_buy_price(Some(2.0), Some(10.0), Some(15.0), Some(11.0)), Some(10.0));
-        // Floor cleared out / spiked high → clamped down to the band ceiling.
-        assert_eq!(clamped_buy_price(Some(40.0), Some(10.0), Some(15.0), Some(11.0)), Some(15.0));
-        // No zone band → recommended entry, then the raw floor, then nothing.
-        assert_eq!(clamped_buy_price(Some(12.0), None, None, Some(11.0)), Some(11.0));
-        assert_eq!(clamped_buy_price(Some(12.0), None, None, None), Some(12.0));
-        assert_eq!(clamped_buy_price(None, None, None, Some(11.0)), Some(11.0));
-        assert_eq!(clamped_buy_price(None, None, None, None), None);
-    }
-
-    #[test]
     fn recommends_building_when_all_parts_owned() {
         // Own every part — completion cost is 0, just build and sell.
         let input = set(
@@ -1614,6 +1625,8 @@ mod tests {
             cost: 0,
             value_basis: "profit".into(),
             priced_at: None,
+            median_sale: None,
+            sold_week: None,
             confidence: 1.0,
             confidence_label: "High".into(),
             urgency: "persistent".into(),

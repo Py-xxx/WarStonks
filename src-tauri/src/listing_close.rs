@@ -52,6 +52,17 @@ pub enum NoCloseReason {
     QuantityExceedsListing { traded: i64, listed: i64 },
     /// Nonsense input — a zero quantity or a non-positive price.
     Unusable,
+    /// The game logged no rank (it no longer writes arcane ranks) and the one listing of the
+    /// item is ranked, but the price is too far from it to be that listing's sale.
+    UnknownRankPriceTooFar { traded: i64, listed: i64 },
+}
+
+/// How far a sale of unknown rank may be from a ranked listing's price and still be its sale:
+/// a quarter of the listed price. A rank-0 and a max-rank arcane differ far more than that.
+const UNKNOWN_RANK_PRICE_TOLERANCE_DIVISOR: i64 = 4;
+
+fn close_enough_for_unknown_rank(traded: i64, listed: i64) -> bool {
+    (traded - listed).abs() * UNKNOWN_RANK_PRICE_TOLERANCE_DIVISOR <= listed
 }
 
 /// The write (or writes) that settle a listing. Ordered: every step assumes the previous one
@@ -106,7 +117,8 @@ pub struct MirrorListing {
 /// Decides what to do about a detected trade, given every listing the user currently holds.
 ///
 /// Matching is deliberately strict — same item, same rank, same direction, and exactly one
-/// candidate. §4.5 of the plan treats a wrong auto-close as destructive, and the cost of
+/// candidate. The one allowance: a trade the game logged without a rank may settle the item's
+/// only ranked listing when its price is within a quarter of that listing's. §4.5 of the plan treats a wrong auto-close as destructive, and the cost of
 /// declining to act is merely that the user closes the listing themselves.
 pub fn plan_listing_close(
     trade: &DetectedTrade<'_>,
@@ -122,7 +134,8 @@ pub fn plan_listing_close(
             listing.order_type.eq_ignore_ascii_case(trade.order_type)
                 && listing.slug.eq_ignore_ascii_case(trade.slug)
                 // A rank-0 arcane and a rank-5 one are different goods at different prices.
-                && listing.rank == trade.rank
+                // A trade of unknown rank may still be a ranked listing's: checked below.
+                && (listing.rank == trade.rank || (trade.rank.is_none() && listing.rank.is_some()))
                 && listing.quantity > 0
         })
         .collect();
@@ -136,6 +149,17 @@ pub fn plan_listing_close(
             })
         }
     };
+
+    // The game no longer writes arcane ranks. The only listing of the item is then the likely
+    // one, but only at a price near its own: that is what tells a rank-5 sale from a rank-0 one.
+    if listing.rank != trade.rank
+        && !close_enough_for_unknown_rank(trade.unit_price, listing.your_price)
+    {
+        return Err(NoCloseReason::UnknownRankPriceTooFar {
+            traded: trade.unit_price,
+            listed: listing.your_price,
+        });
+    }
 
     if trade.quantity > listing.quantity {
         return Err(NoCloseReason::QuantityExceedsListing {
@@ -424,7 +448,9 @@ pub async fn settle_listing_for_manual_trade(
             }
             // Nothing to settle is a normal outcome, not a failure: the caller still recorded
             // the purchase. Hand back the overview unchanged.
-            Err(NoCloseReason::NoMatchingListing) => Ok(overview),
+            Err(NoCloseReason::NoMatchingListing | NoCloseReason::UnknownRankPriceTooFar { .. }) => {
+                Ok(overview)
+            }
             Err(reason) => Err(anyhow::anyhow!(
                 "left the {slug} listing open rather than risk closing the wrong one: {reason:?}"
             )),
@@ -630,6 +656,42 @@ mod tests {
 
     /// Two listings for the same item at different prices: there is no way to know which one
     /// the trade came from, and closing the wrong one destroys it.
+    /// Melee Duplicate on 2026-12-20: the game logged no rank, the listing was rank 5 at 107p.
+    #[test]
+    fn a_sale_of_unknown_rank_closes_the_only_ranked_listing_near_its_price() {
+        let mut ranked = listing("o1", "melee_duplicate", 110, 1);
+        ranked.rank = Some(5);
+        let sold_at = |unit_price| DetectedTrade {
+            slug: "melee_duplicate",
+            order_type: "sell",
+            rank: None,
+            quantity: 1,
+            unit_price,
+        };
+
+        assert_eq!(
+            plan_listing_close(&sold_at(107), std::slice::from_ref(&ranked)),
+            Ok(ListingClosePlan::RepriceThenClose { order_id: "o1".to_string(), price: 107, quantity: 1 })
+        );
+        // Within a quarter of the listed price, either way.
+        assert!(plan_listing_close(&sold_at(83), std::slice::from_ref(&ranked)).is_ok());
+        assert!(plan_listing_close(&sold_at(137), std::slice::from_ref(&ranked)).is_ok());
+        // A rank-0 copy sells for a fraction of it.
+        assert_eq!(
+            plan_listing_close(&sold_at(20), std::slice::from_ref(&ranked)),
+            Err(NoCloseReason::UnknownRankPriceTooFar { traded: 20, listed: 110 })
+        );
+        assert!(plan_listing_close(&sold_at(82), std::slice::from_ref(&ranked)).is_err());
+
+        // Two ranks listed: no guessing which one sold.
+        let mut unranked = listing("o2", "melee_duplicate", 15, 1);
+        unranked.rank = Some(0);
+        assert_eq!(
+            plan_listing_close(&sold_at(107), &[ranked, unranked]),
+            Err(NoCloseReason::AmbiguousListing { candidates: 2 })
+        );
+    }
+
     #[test]
     fn two_candidate_listings_stop_rather_than_guess() {
         let listings = vec![

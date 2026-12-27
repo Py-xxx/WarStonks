@@ -454,7 +454,7 @@ export function OpportunityCard({
         ) : null}
       </div>
 
-      {opportunity.reasons.length > 0 ? (
+      {opportunity.reasons.length > 0 || opportunity.medianSale ? (
         <ul className="flex flex-col gap-1.5">
           {opportunity.reasons.slice(0, 3).map((reason, index) => (
             <li key={index} className="flex items-start gap-2 text-xs text-ink-soft">
@@ -470,6 +470,18 @@ export function OpportunityCard({
               </span>
             </li>
           ))}
+          {/* What it really goes for, beside whatever the play promises. */}
+          {opportunity.medianSale ? (
+            <li className="flex items-start gap-2 text-xs text-ink-soft tabular-nums">
+              <i className="ti ti-chart-line mt-px shrink-0 text-ink-faint" aria-hidden="true" />
+              <span className="min-w-0">
+                {t('opp.medianSold', {
+                  price: opportunity.medianSale,
+                  n: opportunity.soldWeek ?? 0,
+                })}
+              </span>
+            </li>
+          ) : null}
         </ul>
       ) : null}
 

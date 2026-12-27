@@ -27,6 +27,7 @@ mod order_flow;
 mod price_book;
 mod price_history;
 mod recommended_prices;
+mod sale_price;
 mod smart_manage;
 mod stats_history;
 mod settings;
