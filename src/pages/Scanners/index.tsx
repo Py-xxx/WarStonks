@@ -13,6 +13,7 @@ import { formatElapsedTime, formatShortLocalDateTime } from '../../lib/dateTime'
 import { useItemQueryMatcher } from '../../hooks/useItemSearch';
 import { useTranslation } from '../../i18n';
 import { ArcanePrices } from './ArcanePrices';
+import { VosforPacks } from './VosforPacks';
 import {
   ARBITRAGE_SORT_LABEL,
   ArbitrageCard,
@@ -103,8 +104,11 @@ let lastLoadedScan: ArbitrageScannerResponse | null = null;
 
 export function ScannersPage() {
   const activeTab = useAppStore((s) => s.scannersSubTab);
-  // Arcane prices come from stored sales, not a scan, so none of the scan's controls apply.
-  return activeTab === 'arcanes' ? <ArcanePrices /> : <ScanBoards />;
+  // The arcane views come from stored sales, not a scan, so none of the scan's controls apply.
+  if (activeTab === 'arcanes') {
+    return <ArcanePrices />;
+  }
+  return activeTab === 'vosfor-packs' ? <VosforPacks /> : <ScanBoards />;
 }
 
 function ScanBoards() {

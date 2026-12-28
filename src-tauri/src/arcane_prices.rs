@@ -87,11 +87,11 @@ pub async fn get_arcane_prices(app: tauri::AppHandle) -> Result<ArcanePriceList,
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use time::macros::datetime;
 
-    fn catalog(items: &str) -> Connection {
+    pub(crate) fn catalog(items: &str) -> Connection {
         let connection = Connection::open_in_memory().unwrap();
         connection
             .execute_batch(&format!(
@@ -102,7 +102,7 @@ mod tests {
         connection
     }
 
-    fn observatory(sales: &str) -> Connection {
+    pub(crate) fn observatory(sales: &str) -> Connection {
         let connection = Connection::open_in_memory().unwrap();
         connection
             .execute_batch(&format!(
@@ -171,11 +171,8 @@ mod tests {
         assert!(build_arcane_prices(&catalog(""), &mut prices).is_err());
     }
 
-    /// The real list as JSON, from copies of the two databases: `WARSTONKS_CATALOG=…
-    /// WARSTONKS_DB=… WARSTONKS_NOW=<unix seconds> cargo test dump_arcane_prices -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn dump_arcane_prices() {
+    /// Copies of the two databases, opened read-only, and the moment to price them at.
+    pub(crate) fn database_copies() -> (Connection, Connection, time::OffsetDateTime) {
         let open = |name: &str| {
             Connection::open_with_flags(
                 format!("file:{}?mode=ro&immutable=1", std::env::var(name).expect(name)),
@@ -183,9 +180,20 @@ mod tests {
             )
             .unwrap()
         };
-        let (catalog, observatory) = (open("WARSTONKS_CATALOG"), open("WARSTONKS_DB"));
         let now = std::env::var("WARSTONKS_NOW").expect("WARSTONKS_NOW").parse().unwrap();
-        let now = time::OffsetDateTime::from_unix_timestamp(now).unwrap();
+        (
+            open("WARSTONKS_CATALOG"),
+            open("WARSTONKS_DB"),
+            time::OffsetDateTime::from_unix_timestamp(now).unwrap(),
+        )
+    }
+
+    /// The real list as JSON, from copies of the two databases: `WARSTONKS_CATALOG=…
+    /// WARSTONKS_DB=… WARSTONKS_NOW=<unix seconds> cargo test dump_arcane_prices -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn dump_arcane_prices() {
+        let (catalog, observatory, now) = database_copies();
         let started = std::time::Instant::now();
         let list = build_arcane_prices(&catalog, &mut SalePrices::at(&observatory, now)).unwrap();
         eprintln!("{} arcanes in {:?}", list.arcanes.len(), started.elapsed());

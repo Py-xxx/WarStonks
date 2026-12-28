@@ -1,5 +1,6 @@
 mod alecaframe;
 mod alecaframe_trades;
+mod arcane_packs;
 mod arcane_prices;
 mod arcane_vosfor;
 mod commands;
@@ -180,6 +181,7 @@ pub fn run() {
             market_observatory::get_arbitrage_scanner_state,
             market_observatory::get_set_completion_catalog,
             ducats::get_ducat_board,
+            arcane_packs::get_arcane_packs,
             arcane_prices::get_arcane_prices,
             market_observatory::get_set_completion_owned_items,
             market_observatory::set_set_completion_owned_item_quantity,

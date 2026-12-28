@@ -23,7 +23,7 @@ export type InventorySubTab =
   | 'arcanes'
   | 'inventory'
   | 'owned-relics';
-export type ScannersSubTab = 'arbitrage' | 'relic-roi' | 'arcanes';
+export type ScannersSubTab = 'arbitrage' | 'relic-roi' | 'arcanes' | 'vosfor-packs';
 export type PortfolioSubTab = 'pnl' | 'log';
 
 export interface NavSubItem {
@@ -58,6 +58,7 @@ export const NAV_SUB_ITEMS: Partial<Record<PageId, NavSubItem[]>> = {
     { id: 'arbitrage', labelKey: 'scan.arbitrage' },
     { id: 'relic-roi', labelKey: 'scan.tab.relicRoi' },
     { id: 'arcanes', labelKey: 'inv.tabArcanes' },
+    { id: 'vosfor-packs', labelKey: 'packs.title' },
   ],
   // Opportunities is a single view (like Strategy): What to farm moved to Inventory, layout pass
   // 2026-12 (`.claude/design/layout-pass-2026-12.md` §3), because it is built from your relics.

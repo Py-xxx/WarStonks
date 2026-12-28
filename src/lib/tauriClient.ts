@@ -44,6 +44,7 @@ import type {
   TradeSignInInput,
   TradeUpdateListingInput,
   SetCompletionOwnedItem,
+  ArcanePackBoard,
   ArcanePriceList,
   DucatBoard,
   OwnedRelicInventoryCache,
@@ -1255,6 +1256,12 @@ export async function getDucatBoard(): Promise<DucatBoard> {
  *  See `src-tauri/src/arcane_prices.rs`. */
 export async function getArcanePrices(): Promise<ArcanePriceList> {
   return invoke<ArcanePriceList>('get_arcane_prices');
+}
+
+/** Loid's packs and what every arcane costs, sells for and dissolves into, from data on disk.
+ *  See `src-tauri/src/arcane_packs.rs`. */
+export async function getArcanePacks(): Promise<ArcanePackBoard> {
+  return invoke<ArcanePackBoard>('get_arcane_packs');
 }
 
 export async function getSetCompletionOwnedItems(): Promise<SetCompletionOwnedItem[]> {
