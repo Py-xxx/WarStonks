@@ -44,6 +44,7 @@ import type {
   TradeSignInInput,
   TradeUpdateListingInput,
   SetCompletionOwnedItem,
+  ArcanePriceList,
   DucatBoard,
   OwnedRelicInventoryCache,
   PriceBookEntry,
@@ -1248,6 +1249,12 @@ export async function getSetCompletionCatalog(): Promise<ArbitrageScannerSetEntr
  *  Scored by `lib/ducats.ts`. See `src-tauri/src/ducats.rs`. */
 export async function getDucatBoard(): Promise<DucatBoard> {
   return invoke<DucatBoard>('get_ducat_board');
+}
+
+/** Every rank 5 arcane with its usual price, cheapest first, from sales on disk.
+ *  See `src-tauri/src/arcane_prices.rs`. */
+export async function getArcanePrices(): Promise<ArcanePriceList> {
+  return invoke<ArcanePriceList>('get_arcane_prices');
 }
 
 export async function getSetCompletionOwnedItems(): Promise<SetCompletionOwnedItem[]> {

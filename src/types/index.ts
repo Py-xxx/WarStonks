@@ -1908,6 +1908,25 @@ export interface DucatBoard {
   relics: DucatBoardRelic[] | null;
 }
 
+export interface ArcanePrice {
+  itemKey: string;
+  slug: string;
+  name: string;
+  imagePath: string | null;
+  /** The 7-day median sale at rank 5; null when nothing sold in 30 days. */
+  price: number | null;
+  soldWeek: number | null;
+  /** What dissolving it at rank 5 gives; null for an arcane newer than the app's table. */
+  vosfor: number | null;
+}
+
+export interface ArcanePriceList {
+  /** How recent the sales are; null when nothing is priced. */
+  through: string | null;
+  /** Cheapest first, unpriced last. */
+  arcanes: ArcanePrice[];
+}
+
 /** A world event that touched an item, as `event_history.rs` remembers it (Market › Charts). */
 export interface ItemEventRecord {
   kind: 'baro' | 'primeResurgence' | string;
