@@ -44,6 +44,8 @@ import type {
   TradeSignInInput,
   TradeUpdateListingInput,
   SetCompletionOwnedItem,
+  ArcanePackBoard,
+  ArcanePriceList,
   DucatBoard,
   OwnedRelicInventoryCache,
   PriceBookEntry,
@@ -1248,6 +1250,18 @@ export async function getSetCompletionCatalog(): Promise<ArbitrageScannerSetEntr
  *  Scored by `lib/ducats.ts`. See `src-tauri/src/ducats.rs`. */
 export async function getDucatBoard(): Promise<DucatBoard> {
   return invoke<DucatBoard>('get_ducat_board');
+}
+
+/** Every rank 5 arcane with its usual price, cheapest first, from sales on disk.
+ *  See `src-tauri/src/arcane_prices.rs`. */
+export async function getArcanePrices(): Promise<ArcanePriceList> {
+  return invoke<ArcanePriceList>('get_arcane_prices');
+}
+
+/** Loid's packs and what every arcane costs, sells for and dissolves into, from data on disk.
+ *  See `src-tauri/src/arcane_packs.rs`. */
+export async function getArcanePacks(): Promise<ArcanePackBoard> {
+  return invoke<ArcanePackBoard>('get_arcane_packs');
 }
 
 export async function getSetCompletionOwnedItems(): Promise<SetCompletionOwnedItem[]> {
