@@ -1943,8 +1943,6 @@ export interface PackArcane {
   cost: number | null;
   sell: number | null;
   soldWeek: number;
-  unrankedSell: number | null;
-  unrankedSoldWeek: number;
 }
 
 export interface ArcanePack {

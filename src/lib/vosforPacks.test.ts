@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import type { ArcanePack, PackArcane } from '../types';
-import { drawPacks, planPurchase, rankReached, spreadProfits, tradeTax, valuePack } from './vosforPacks.ts';
+import { drawPacks, planPurchase, spreadProfits, tradeTax, valuePack } from './vosforPacks.ts';
 
 function arcane(slug: string, facts: Partial<PackArcane> = {}): PackArcane {
   return {
     itemKey: slug, slug, name: slug, imagePath: null, rarity: 'rare', maxRank: 5, copies: 21, vosfor: 20,
-    cost: 10, sell: 10, soldWeek: 100, unrankedSell: null, unrankedSoldWeek: 0, ...facts,
+    cost: 10, sell: 10, soldWeek: 100, ...facts,
   };
 }
 const bySlug = (list: PackArcane[]) => new Map(list.map((entry) => [entry.slug, entry]));
@@ -61,43 +61,45 @@ test('a drop the catalog does not know takes its chance with it', () => {
   near(counts.reduce((sum, count) => sum + count, 0) / runs, 150, 2);
 });
 
-test('sells what beats its Vosfor and sells often, and puts the rest back', () => {
-  const plan = planPurchase([ESCAPIST], 100, false)!; // 420 Vosfor is worth 5.7p
+test('sells what is worth far more than its Vosfor, and puts the cheap ones back', () => {
+  const plan = planPurchase([ESCAPIST], 100, false)!; // 420 Vosfor costs 5.7p
   const drops = [
     arcane('a', { sell: 165 }),
-    arcane('b', { sell: 5 }),
-    arcane('c', { sell: 90, soldWeek: 6 }),
-    arcane('d', { sell: null, soldWeek: 0, unrankedSell: 3, unrankedSoldWeek: 60 }),
+    arcane('b', { sell: 11 }),
+    // Dear but slow to sell: still not one to dissolve.
+    arcane('c', { sell: 90, soldWeek: 3 }),
+    arcane('d', { sell: null, soldWeek: 0 }),
   ];
-  const draws = drawPacks(EVEN, 100);
-  const uses = (extras: boolean) =>
-    Object.fromEntries(valuePack(EVEN, bySlug(drops), draws, plan, extras).drops.map((drop) => [drop.arcane.slug, drop.use]));
-  assert.deepEqual(uses(false), { a: 'rankUp', b: 'reinvest', c: 'reinvest', d: 'reinvest' });
-  assert.deepEqual(uses(true), { a: 'rankUp', b: 'reinvest', c: 'reinvest', d: 'sellUnranked' });
+  const result = valuePack(EVEN, bySlug(drops), drawPacks(EVEN, 100), plan);
+  assert.deepEqual(
+    Object.fromEntries(result.drops.map((drop) => [drop.arcane.slug, drop.use])),
+    { a: 'rankUp', b: 'reinvest', c: 'rankUp', d: 'reinvest' },
+  );
+  // 75 copies make 3 of `a`; none of `c` count, as a quarter of 3 sales a week is none.
+  near(result.arcanesSold, 3, 0.5);
+  near(result.copiesKept, 150 - result.arcanesSold * 21, 3);
 });
 
 test('the figures of a certain pack work out by hand', () => {
-  // One arcane, always: 100 packs hold 300 copies, 14 full ranks and 6 loose.
+  // One arcane, always: 100 packs hold 300 copies, 14 full ranks and 6 to keep.
   const pack: ArcanePack = { id: 'p', drops: [{ slug: 'a', chance: 1 }] };
-  const list = [arcane('a', { sell: 30, unrankedSell: 2, unrankedSoldWeek: 50 })];
   const plan = planPurchase([ESCAPIST], 100, false)!;
   const draws = drawPacks(pack, 100, 10);
+  const spare = plan.vosfor - 20_000;
 
-  const dissolved = valuePack(pack, bySlug(list), draws, plan, false);
-  const leftover = plan.vosfor - 20_000 + 6 * 20;
-  assert.equal(dissolved.sales, 420);
-  assert.equal(dissolved.leftoverVosfor, leftover);
-  near(dissolved.profit, 420 - 288 + leftover * plan.platPerVosfor, 1e-9);
-  assert.equal(dissolved.credits, 5_000_000 + 25_200_000 + 420 * 500);
+  const sold = valuePack(pack, bySlug([arcane('a', { sell: 30 })]), draws, plan);
+  assert.deepEqual([sold.sales, sold.arcanesSold, sold.copiesKept, sold.winShare], [420, 14, 6, 1]);
+  assert.equal(sold.leftoverVosfor, spare);
+  // The 6 kept copies are worth nothing here.
+  near(sold.profit, 420 - 288 + spare * plan.platPerVosfor, 1e-9);
+  assert.equal(sold.credits, 5_000_000 + 25_200_000 + 420 * 500);
 
-  const sold = valuePack(pack, bySlug(list), draws, plan, true);
-  assert.deepEqual([sold.extraSales, sold.extraTrades, sold.winShare], [12, 6, 1]);
-  near(sold.profit, 432 - 288 + (plan.vosfor - 20_000) * plan.platPerVosfor, 1e-9);
-});
+  // 20 sell in a week, so only 5 of the 14 count.
+  const slow = valuePack(pack, bySlug([arcane('a', { sell: 30, soldWeek: 20 })]), draws, plan);
+  assert.deepEqual([slow.sales, slow.arcanesSold, slow.copiesKept], [150, 5, 300 - 5 * 21]);
 
-test('copies make ranks the way the game counts them', () => {
-  assert.deepEqual([0, 1, 2, 3, 8, 10, 20, 21, 64].map((copies) => rankReached(copies, 5)), [-1, 0, 0, 1, 2, 3, 4, 5, 5]);
-  assert.equal(rankReached(56, 3), 3);
+  const cheap = valuePack(pack, bySlug([arcane('a', { sell: 7 })]), draws, plan);
+  assert.deepEqual([cheap.sales, cheap.copiesKept, cheap.leftoverVosfor], [0, 0, spare + 300 * 20]);
 });
 
 test('the spread keeps 0 in view and colours losses by side', () => {

@@ -15,13 +15,12 @@ export const ARCANES_PER_PACK = 3;
 /** Trade tax on the platinum a sale brings in. */
 export const CREDITS_PER_PLAT = 500;
 
-/** Under a sale a day, a price is one or two people's idea, for buying and selling alike. */
+/** Under a sale a day, a price is one or two people's idea: nothing to plan a purchase on. */
 const MIN_SOLD_WEEK = 7;
-/** Buying more than this share of a week's sales would move the price. */
+/** Buying or selling more than this share of a week's sales would move the price. */
 const MAX_SHARE_OF_WEEK = 1 / 4;
-/** Extras are sold one trade at a time, so only where a buyer is always there and pays something. */
-const MIN_EXTRA_SOLD_WEEK = 50;
-const MIN_EXTRA_PLAT = 2;
+/** Below this many times what its Vosfor costs, a sale is not worth the ranking up and the trade. */
+const MIN_SALE_OVER_VOSFOR = 2;
 
 /**
  * Credits the buyer pays for one arcane at full rank (Warframe wiki, Trading, 2026-12-28).
@@ -143,7 +142,7 @@ export function drawPacks(pack: ArcanePack, packs: number, runs = packs > 100 ? 
   return { runs, counts };
 }
 
-export type DropUse = 'rankUp' | 'sellUnranked' | 'reinvest';
+export type DropUse = 'rankUp' | 'reinvest';
 
 export interface DropResult {
   arcane: PackArcane;
@@ -151,8 +150,6 @@ export interface DropResult {
   /** Average copies over the run. */
   copies: number;
   use: DropUse;
-  /** What the Vosfor of one at full rank would cost to buy. */
-  vosforWorth: number;
 }
 
 export interface PackResult {
@@ -164,97 +161,78 @@ export interface PackResult {
   profit: number;
   winShare: number;
   sales: number;
-  extraSales: number;
-  extraTrades: number;
+  arcanesSold: number;
+  /** Copies of arcanes worth selling that no counted sale used. They add nothing to the profit. */
+  copiesKept: number;
   leftoverVosfor: number;
   /** Packs, trade tax on the arcanes bought, and on the platinum received. */
   credits: number;
 }
 
 /**
- * What opening the plan's packs earns. Each drop is ranked up and sold when that brings more than
- * its Vosfor costs to buy and it sells often enough; otherwise it goes back into packs. Copies that
- * do not fill a rank are sold unranked where there is a market (`sellExtras`) or dissolved, and
- * Vosfor left over counts at what the plan paid for it.
+ * What opening the plan's packs earns. A drop is worth selling when full rank brings well over what
+ * its Vosfor costs to buy; every other one is dissolved for more packs, at what the plan paid for
+ * Vosfor. Only full ranks count as sales, and no more of them than the market takes: copies left
+ * over are kept for next time and are worth nothing here.
  */
 export function valuePack(
   pack: ArcanePack,
   arcanes: ReadonlyMap<string, PackArcane>,
   draws: PackDraws,
   plan: BuyPlan,
-  sellExtras: boolean,
 ): PackResult {
   const { runs, counts } = draws;
   const drops = pack.drops.flatMap(({ slug, chance }, index) => {
     const arcane = arcanes.get(slug);
     if (!arcane) return [];
-    const copyWorth = arcane.vosfor * plan.platPerVosfor;
-    const vosforWorth = copyWorth * arcane.copies;
-    const rankUp = arcane.soldWeek >= MIN_SOLD_WEEK && (arcane.sell ?? 0) > vosforWorth;
-    const extraPlat =
-      sellExtras &&
-      arcane.unrankedSoldWeek >= MIN_EXTRA_SOLD_WEEK &&
-      (arcane.unrankedSell ?? 0) >= Math.max(MIN_EXTRA_PLAT, copyWorth)
-        ? arcane.unrankedSell
-        : null;
-    const use: DropUse = rankUp ? 'rankUp' : extraPlat !== null ? 'sellUnranked' : 'reinvest';
-    return [{ index, arcane, chance, copies: 0, use, vosforWorth, extraPlat }];
+    const vosforCost = arcane.vosfor * arcane.copies * plan.platPerVosfor;
+    const use: DropUse = (arcane.sell ?? 0) >= MIN_SALE_OVER_VOSFOR * vosforCost ? 'rankUp' : 'reinvest';
+    return [{ index, arcane, chance, copies: 0, use, mostSales: Math.floor(arcane.soldWeek * MAX_SHARE_OF_WEEK) }];
   });
   const profits = new Float64Array(runs);
-  const totals = { sales: 0, extraSales: 0, extraTrades: 0, leftoverVosfor: 0, profit: 0, wins: 0 };
+  const totals = { sales: 0, arcanesSold: 0, copiesKept: 0, leftoverVosfor: 0, profit: 0, wins: 0 };
   for (let run = 0; run < runs; run += 1) {
     let sales = 0;
-    let extraSales = 0;
     let vosfor = plan.vosfor - plan.packs * PACK_VOSFOR;
     for (const drop of drops) {
       const count = counts[run * pack.drops.length + drop.index];
       drop.copies += count / runs;
-      const full = drop.use === 'rankUp' ? Math.floor(count / drop.arcane.copies) : 0;
-      const loose = count - full * drop.arcane.copies;
-      sales += full * (drop.arcane.sell ?? 0);
-      if (drop.extraPlat !== null) {
-        extraSales += loose * drop.extraPlat;
-        totals.extraTrades += loose;
-      } else {
-        vosfor += loose * drop.arcane.vosfor;
+      if (drop.use === 'reinvest') {
+        vosfor += count * drop.arcane.vosfor;
+        continue;
       }
+      const sold = Math.min(Math.floor(count / drop.arcane.copies), drop.mostSales);
+      sales += sold * (drop.arcane.sell ?? 0);
+      totals.arcanesSold += sold;
+      totals.copiesKept += count - sold * drop.arcane.copies;
     }
-    const profit = sales + extraSales + vosfor * plan.platPerVosfor - plan.cost;
+    const profit = sales + vosfor * plan.platPerVosfor - plan.cost;
     profits[run] = profit;
     totals.sales += sales;
-    totals.extraSales += extraSales;
     totals.leftoverVosfor += vosfor;
     totals.profit += profit;
     totals.wins += profit > 0 ? 1 : 0;
   }
   const sales = totals.sales / runs;
-  const extraSales = totals.extraSales / runs;
   return {
     id: pack.id,
     drops: drops
-      .map(({ arcane, chance, copies, use, vosforWorth }) => ({ arcane, chance, copies, use, vosforWorth }))
+      .map(({ arcane, chance, copies, use }) => ({ arcane, chance, copies, use }))
       .sort((a, b) => dropValue(b) - dropValue(a)),
     profits: profits.sort(),
     profit: totals.profit / runs,
     winShare: totals.wins / runs,
     sales,
-    extraSales,
-    extraTrades: totals.extraTrades / runs,
+    arcanesSold: totals.arcanesSold / runs,
+    copiesKept: totals.copiesKept / runs,
     leftoverVosfor: totals.leftoverVosfor / runs,
-    credits: plan.packs * PACK_CREDITS + plan.tax + (sales + extraSales) * CREDITS_PER_PLAT,
+    credits: plan.packs * PACK_CREDITS + plan.tax + sales * CREDITS_PER_PLAT,
   };
 }
 
 /** How much a drop adds per pack at its full-rank price, for ordering. */
 function dropValue({ arcane, chance }: DropResult): number {
   return (chance * (arcane.sell ?? 0)) / arcane.copies;
-}
-
-/** The highest rank this many copies make; -1 for none. */
-export function rankReached(copies: number, maxRank: number): number {
-  let rank = -1;
-  while (rank < maxRank && copies >= ((rank + 2) * (rank + 3)) / 2) rank += 1;
-  return rank;
 }
 
 export interface ProfitSpread {

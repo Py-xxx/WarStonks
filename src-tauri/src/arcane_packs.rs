@@ -152,8 +152,6 @@ pub struct PackArcane {
     pub cost: Option<f64>,
     pub sell: Option<f64>,
     pub sold_week: i64,
-    pub unranked_sell: Option<f64>,
-    pub unranked_sold_week: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -211,8 +209,7 @@ fn build_arcane_packs(catalog: &Connection, prices: &mut SalePrices) -> Result<A
         let Some((vosfor, rarity)) = arcane_facts(&slug) else { continue };
         let max_rank: i64 = row.get(4)?;
         let ranked = prices.get(&item_key, &format!("rank:{max_rank}"));
-        let unranked = prices.get(&item_key, "rank:0");
-        for sale in [ranked, unranked].into_iter().flatten() {
+        if let Some(sale) = ranked {
             through = Some(through.map_or(sale.through, |known| sale.through.min(known)));
         }
         arcanes.push(PackArcane {
@@ -225,8 +222,6 @@ fn build_arcane_packs(catalog: &Connection, prices: &mut SalePrices) -> Result<A
             cost: ranked.map(|sale| sale.median),
             sell: ranked.map(|sale| sale.sell),
             sold_week: ranked.map_or(0, |sale| sale.sold_week),
-            unranked_sell: unranked.map(|sale| sale.sell),
-            unranked_sold_week: unranked.map_or(0, |sale| sale.sold_week),
             item_key,
             slug,
         });
@@ -280,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn carries_both_ranks_prices_and_skips_what_it_cannot_value() {
+    fn carries_full_rank_prices_and_skips_what_it_cannot_value() {
         let catalog = catalog(
             "INSERT INTO items VALUES ('s','arcane_sculptor','Arcane Sculptor','arcane',5,NULL,NULL);
              INSERT INTO items VALUES ('p','pax_charge','Pax Charge','arcane',3,NULL,NULL);
@@ -290,7 +285,7 @@ mod tests {
             format!("INSERT INTO price_history_daily VALUES ('s','{variant}','closed','2026-12-{day}',10,{price},NULL,NULL,1);")
         };
         let observatory = observatory(
-            &[sale("rank:5", 11, 200), sale("rank:5", 12, 200), sale("rank:5", 16, 160), sale("rank:0", 15, 6)].concat(),
+            &[sale("rank:5", 11, 200), sale("rank:5", 12, 200), sale("rank:5", 16, 160)].concat(),
         );
         let mut prices = SalePrices::at(&observatory, datetime!(2026-12-18 00:00 UTC));
         let board = build_arcane_packs(&catalog, &mut prices).unwrap();
@@ -298,7 +293,6 @@ mod tests {
         let sculptor = &board.arcanes[0];
         // Falling: still 200 to buy one this week, but only 160 to expect when selling.
         assert_eq!((sculptor.cost, sculptor.sell), (Some(200.0), Some(160.0)));
-        assert_eq!((sculptor.unranked_sell, sculptor.unranked_sold_week), (Some(6.0), 10));
         assert_eq!((sculptor.copies, sculptor.vosfor), (21, 24));
         let pax = &board.arcanes[1];
         assert_eq!((pax.copies, pax.cost, pax.sold_week), (10, None, 0));

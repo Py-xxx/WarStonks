@@ -24,7 +24,6 @@ import {
   PACK_VOSFOR,
   drawPacks,
   planPurchase,
-  rankReached,
   spreadProfits,
   valuePack,
   type BuyPlan,
@@ -39,12 +38,11 @@ import type { ArcanePackBoard, PackArcane } from '../../types';
 
 /** The last board read and the choices made on it, so returning to the tab picks up where it was. */
 let lastLoadedBoard: ArcanePackBoard | null = null;
-let lastChoices: Choices = { packs: 100, skipLegendary: false, sellExtras: true, selected: null };
+let lastChoices: Choices = { packs: 100, skipLegendary: false, selected: null };
 
 interface Choices {
   packs: number;
   skipLegendary: boolean;
-  sellExtras: boolean;
   /** Pack id; `null` follows the best one. */
   selected: string | null;
 }
@@ -57,7 +55,6 @@ const SHELF_LENGTH_NARROW = 4;
 
 const DROP_GROUPS: { use: DropUse; label: TranslationKey }[] = [
   { use: 'rankUp', label: 'packs.rankUpSell' },
-  { use: 'sellUnranked', label: 'packs.sellUnranked' },
   { use: 'reinvest', label: 'packs.reinvest' },
 ];
 
@@ -126,9 +123,9 @@ export function VosforPacks() {
     }
     const arcanes = new Map(board.arcanes.map((arcane) => [arcane.slug, arcane]));
     return board.packs
-      .map((pack, index) => valuePack(pack, arcanes, draws[index], plan, choices.sellExtras))
+      .map((pack, index) => valuePack(pack, arcanes, draws[index], plan))
       .sort((a, b) => b.profit - a.profit);
-  }, [board, plan, draws, choices.sellExtras]);
+  }, [board, plan, draws]);
   const selected = results?.find((result) => result.id === choices.selected) ?? results?.[0];
 
   return (
@@ -196,13 +193,7 @@ export function VosforPacks() {
               </section>
               {plan && results && selected ? (
                 <section className="flex flex-col gap-3">
-                  <SectionHeader title={t('packs.packs')}>
-                    <SwitchLabel
-                      label={t('packs.sellExtras')}
-                      checked={choices.sellExtras}
-                      onChange={(sellExtras) => choose({ sellExtras })}
-                    />
-                  </SectionHeader>
+                  <SectionHeader title={t('packs.packs')} />
                   <div className="grid grid-cols-[222px_minmax(0,1fr)] items-start gap-4 @4xl:grid-cols-[292px_minmax(0,1fr)] @4xl:gap-5">
                     <PackRail
                       results={results}
@@ -210,7 +201,7 @@ export function VosforPacks() {
                       onSelect={(id) => choose({ selected: id })}
                     />
                     <div className="flex min-w-0 flex-col gap-5">
-                      <PackHero result={selected} plan={plan} sellExtras={choices.sellExtras} />
+                      <PackHero result={selected} plan={plan} />
                       {DROP_GROUPS.map(({ use, label }) => (
                         <DropGroup
                           key={use}
@@ -231,7 +222,7 @@ export function VosforPacks() {
   );
 }
 
-function SectionHeader({ title, children }: { title: string; children: React.ReactNode }) {
+function SectionHeader({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div className="flex min-h-6 flex-wrap items-center gap-x-4 gap-y-1">
       <PanelTitle variant="section">{title}</PanelTitle>
@@ -404,7 +395,7 @@ function PackRail({
   );
 }
 
-function PackHero({ result, plan, sellExtras }: { result: PackResult; plan: BuyPlan; sellExtras: boolean }) {
+function PackHero({ result, plan }: { result: PackResult; plan: BuyPlan }) {
   const { t } = useTranslation();
   return (
     <Card className="gap-0 overflow-hidden p-0 @4xl:flex-row">
@@ -435,16 +426,10 @@ function PackHero({ result, plan, sellExtras }: { result: PackResult; plan: BuyP
           <MetricGrid variant="rows">
             <Metric label={t('packs.vosforCost')} value={wholePlat(plan.cost)} />
             <Metric label={t('packs.fullRankSales')} value={wholePlat(result.sales)} />
+            <Metric label={t('packs.arcanesSold')} value={count(result.arcanesSold)} />
+            <Metric label={t('packs.copiesKept')} value={count(result.copiesKept)} />
             <Metric
-              label={t('packs.extraSales')}
-              value={sellExtras ? wholePlat(result.extraSales) : '—'}
-            />
-            <Metric
-              label={t('packs.extraTrades')}
-              value={sellExtras ? count(result.extraTrades) : '—'}
-            />
-            <Metric
-              label={t('packs.leftoverVosfor')}
+              label={t('packs.reinvest')}
               value={t('packs.packCount', { n: count(result.leftoverVosfor / PACK_VOSFOR) })}
             />
             <Metric label={t('bal.credits')} value={shortCount(result.credits)} />
@@ -538,50 +523,28 @@ function RankUpTile({ drop: { arcane, chance, copies } }: { drop: DropResult }) 
         <span className="text-lg font-semibold text-ink">{formatPlatinumValue(arcane.sell)}</span>
         <span className="text-xs text-ink-dim">{t('packs.perWeek', { n: count(arcane.soldWeek) })}</span>
       </div>
-      <RankPips copies={Math.round(copies)} arcane={arcane} />
+      <div className="flex flex-wrap justify-between gap-x-2 text-xs text-ink-dim tabular-nums">
+        <span>{t('packs.copies', { n: count(copies) })}</span>
+        <span>{t('packs.copiesNeeded', { n: arcane.copies })}</span>
+      </div>
     </Card>
   );
 }
 
-/** Warframe's rank diamonds, filled to the rank the average number of copies makes. */
-function RankPips({ copies, arcane }: { copies: number; arcane: PackArcane }) {
-  const { t } = useTranslation();
-  const reached = rankReached(copies, arcane.maxRank);
-  const label = t('packs.copies', { n: count(copies), needed: arcane.copies });
-  return (
-    <div className="flex items-center gap-1.5 pt-1 text-xs text-ink-dim tabular-nums" title={label}>
-      {Array.from({ length: arcane.maxRank }, (_, index) => (
-        <i
-          key={index}
-          aria-hidden="true"
-          className={cn('size-2 rotate-45 rounded-[1.5px]', index < reached ? 'bg-ink' : 'bg-fill-hover')}
-        />
-      ))}
-      <span className="ml-auto" aria-label={label}>
-        {count(copies)} / {arcane.copies}
-      </span>
-    </div>
-  );
-}
-
-/** A drop not worth ranking up: what is done with it instead, or why it goes back. */
-function SmallDrop({ drop: { arcane, use, vosforWorth } }: { drop: DropResult }) {
+/** A drop not worth ranking up: the little it sells for next to the Vosfor it gives. */
+function SmallDrop({ drop: { arcane } }: { drop: DropResult }) {
   const { t } = useTranslation();
   const name = useLocalizedName()(arcane);
-  const full = arcane.sell ?? 0;
   return (
     <div className="flex min-w-0 items-center gap-2.5 rounded-md border border-line px-2.5 py-2">
       <ArcaneArt arcane={arcane} name={name} size="size-9" />
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm font-semibold text-ink" title={name}>
           {name}
         </span>
-        <span className="truncate text-xs text-ink-dim tabular-nums">
-          {use === 'sellUnranked'
-            ? t('packs.unrankedPrice', { n: formatPlatinumValue(arcane.unrankedSell) })
-            : full > vosforWorth || full === 0
-              ? t('packs.soldInWeek', { n: count(arcane.soldWeek) })
-              : t('packs.vosforWorth', { n: wholePlat(vosforWorth) })}
+        <span className="flex justify-between gap-2 text-xs text-ink-dim tabular-nums">
+          <span>{formatPlatinumValue(arcane.sell)}</span>
+          <span>{t('packs.vosfor', { n: count(arcane.vosfor * arcane.copies) })}</span>
         </span>
       </div>
     </div>
