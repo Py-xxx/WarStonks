@@ -5,7 +5,7 @@ import { PageContent } from '../../components/PageContent';
 import { PageHeading } from '../../components/PageHeading';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Panel } from '@/components/ui/panel';
+import { Panel, PanelHeader, PanelTitle } from '@/components/ui/panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { useTranslation } from '../../i18n';
@@ -21,23 +21,26 @@ import { formatElapsedTime, formatShortLocalDateTime } from '../../lib/dateTime'
 import { formatPlatinumValue } from '../../lib/portfolioFormat';
 import { getArcanePrices } from '../../lib/tauriClient';
 import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
-import { useAppStore } from '../../stores/useAppStore';
+import { selectAlecaframeInventoryAvailable, useAppStore } from '../../stores/useAppStore';
 import type { ArcanePriceList } from '../../types';
+import { OwnedArcanes } from './OwnedArcanes';
 
 /** The last list read, so returning to the tab shows it while it is read again. */
 let lastLoadedList: ArcanePriceList | null = null;
 
 const COLUMNS: { key: ArcaneSortKey; label: TranslationKey; width?: string }[] = [
   { key: 'name', label: 'wl.item' },
-  { key: 'price', label: 'mkt.strip.buyAt', width: 'w-24' },
-  { key: 'soldWeek', label: 'scan.soldWeek', width: 'w-24' },
-  { key: 'vosfor', label: 'scan.vosfor', width: 'w-22' },
-  { key: 'vosforPerPlat', label: 'scan.vosforPerPlat', width: 'w-26' },
+  { key: 'price', label: 'mkt.strip.buyAt', width: 'w-18' },
+  { key: 'soldWeek', label: 'scan.soldWeek', width: 'w-18' },
+  { key: 'vosfor', label: 'scan.vosfor', width: 'w-18' },
+  { key: 'vosforPerPlat', label: 'scan.vosforPerPlat', width: 'w-22' },
 ];
 
 /**
  * Every rank 5 arcane with what buying one usually costs and the Vosfor it dissolves into,
  * cheapest first until a column label is clicked.
+ *
+ * With AlecaFrame on, the arcanes you hold stand beside it, split into what to dissolve and sell.
  *
  * A plain price list on purpose (user, 2026-12-27). Names are not links: Market opens an arcane at
  * rank 0, whose price would contradict the one beside the name here.
@@ -46,6 +49,7 @@ export function ArcanePrices() {
   const { t } = useTranslation();
   const localizedName = useLocalizedName();
   const catalogEpoch = useAppStore((s) => s.catalogEpoch);
+  const showsOwned = useAppStore(selectAlecaframeInventoryAvailable);
   const [list, setList] = useState(lastLoadedList);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -96,7 +100,16 @@ export function ArcanePrices() {
           )
         }
       />
-      <PageContent className="flex min-h-0 flex-col">
+      {/* Side by side where a name still fits next to its figures, otherwise one above the other,
+          each with its own scroll. */}
+      <PageContent
+        className={
+          showsOwned
+            ? 'grid min-h-0 grid-rows-2 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:grid-rows-1'
+            : 'flex min-h-0 flex-col'
+        }
+      >
+        {showsOwned ? <OwnedArcanes /> : null}
         {/* A list already on screen stays when a later read fails. */}
         {failed && !list ? (
           <EmptyState
@@ -119,7 +132,12 @@ export function ArcanePrices() {
           // Held to a reading width, so a name stays near its price on a wide window.
           // The table scrolls inside the panel so its column labels stay in view; `border-separate`
           // because collapsed borders do not travel with a sticky header.
-          <Panel className="min-h-0 w-full max-w-3xl">
+          <Panel className={showsOwned ? 'min-h-0' : 'min-h-0 w-full max-w-3xl'}>
+            {showsOwned ? (
+              <PanelHeader>
+                <PanelTitle variant="heading">{t('scan.allArcanes')}</PanelTitle>
+              </PanelHeader>
+            ) : null}
             <div className="min-h-0 overflow-y-auto px-3 pb-1">
               <table className="w-full table-fixed border-separate border-spacing-0">
                 <thead className="sticky top-0 z-(--z-raised) bg-bg-elevated">

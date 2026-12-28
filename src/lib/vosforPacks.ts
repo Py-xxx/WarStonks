@@ -169,6 +169,11 @@ export interface PackResult {
   credits: number;
 }
 
+/** Whether one at full rank sells for well over what its Vosfor would cost to buy. */
+export function worthSelling(arcane: PackArcane, platPerVosfor: number): boolean {
+  return (arcane.sell ?? 0) >= MIN_SALE_OVER_VOSFOR * arcane.vosfor * arcane.copies * platPerVosfor;
+}
+
 /**
  * What opening the plan's packs earns. A drop is worth selling when full rank brings well over what
  * its Vosfor costs to buy; every other one is dissolved for more packs, at what the plan paid for
@@ -185,8 +190,7 @@ export function valuePack(
   const drops = pack.drops.flatMap(({ slug, chance }, index) => {
     const arcane = arcanes.get(slug);
     if (!arcane) return [];
-    const vosforCost = arcane.vosfor * arcane.copies * plan.platPerVosfor;
-    const use: DropUse = (arcane.sell ?? 0) >= MIN_SALE_OVER_VOSFOR * vosforCost ? 'rankUp' : 'reinvest';
+    const use: DropUse = worthSelling(arcane, plan.platPerVosfor) ? 'rankUp' : 'reinvest';
     return [{ index, arcane, chance, copies: 0, use, mostSales: Math.floor(arcane.soldWeek * MAX_SHARE_OF_WEEK) }];
   });
   const profits = new Float64Array(runs);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { packImages } from '../../assets/packImages';
 import { walletIcons } from '../../assets/wallet';
@@ -12,14 +12,12 @@ import { Metric, MetricGrid } from '@/components/ui/metric';
 import { PanelTitle, PanelWell } from '@/components/ui/panel';
 import { SegmentedControl } from '@/components/ui/segmented';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { useTranslation } from '../../i18n';
 import type { TranslationKey } from '../../i18n/en';
 import { formatElapsedTime, formatShortLocalDateTime } from '../../lib/dateTime';
 import { formatPlatinumValue, formatSignedPlatinumValue } from '../../lib/portfolioFormat';
-import { getArcanePacks } from '../../lib/tauriClient';
 import {
   PACK_VOSFOR,
   drawPacks,
@@ -33,11 +31,11 @@ import {
   type PackResult,
 } from '../../lib/vosforPacks';
 import { resolveWfmAssetUrl } from '../../lib/wfmAssets';
-import { useAppStore } from '../../stores/useAppStore';
-import type { ArcanePackBoard, PackArcane } from '../../types';
+import type { PackArcane } from '../../types';
+import { SwitchLabel } from './SwitchLabel';
+import { useArcanePackBoard } from './useArcanePackBoard';
 
-/** The last board read and the choices made on it, so returning to the tab picks up where it was. */
-let lastLoadedBoard: ArcanePackBoard | null = null;
+/** The last choices made, so returning to the tab picks up where it was. */
 let lastChoices: Choices = { packs: 100, skipLegendary: false, selected: null };
 
 interface Choices {
@@ -75,32 +73,8 @@ const winShareText = (share: number) =>
  */
 export function VosforPacks() {
   const { t } = useTranslation();
-  const catalogEpoch = useAppStore((s) => s.catalogEpoch);
-  const [board, setBoard] = useState(lastLoadedBoard);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const { board, failed, retry } = useArcanePackBoard();
   const [choices, setChoices] = useState(lastChoices);
-
-  useEffect(() => {
-    let cancelled = false;
-    getArcanePacks()
-      .then((next) => {
-        lastLoadedBoard = next;
-        if (!cancelled) {
-          setBoard(next);
-          setFailed(false);
-        }
-      })
-      .catch((error) => {
-        console.error('[scanners] arcane packs failed to load', error);
-        if (!cancelled) {
-          setFailed(true);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [catalogEpoch, attempt]);
 
   const choose = (change: Partial<Choices>) => {
     // From the latest, not this render's: two quick changes must both count.
@@ -163,14 +137,7 @@ export function VosforPacks() {
             icon="ti-alert-triangle"
             title={t('scan.arcanesLoadError')}
             action={
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setFailed(false);
-                  setAttempt((value) => value + 1);
-                }}
-              >
+              <Button variant="outline" size="sm" onClick={retry}>
                 {t('common.retry')}
               </Button>
             }
@@ -230,23 +197,6 @@ function SectionHeader({ title, children }: { title: string; children?: React.Re
         {children}
       </div>
     </div>
-  );
-}
-
-function SwitchLabel({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 text-ink-soft">
-      {label}
-      <Switch checked={checked} aria-label={label} onCheckedChange={onChange} />
-    </label>
   );
 }
 
